@@ -1,0 +1,50 @@
+"""jangada — camada fina e adaptável sobre os SDKs de LLM.
+
+Troque provider/model/api_key sem mudar o resto do código. Suporta texto e
+vision, streaming e structured output (sync e async), fluxos encadeados e
+fallback automático entre modelos/providers conforme o tipo de erro da API.
+"""
+from . import errors, pricing, profiles
+from .client import LLM
+from .env import _auto_load, load_env
+from .files import Document, DocumentError
+from .flow import Flow, FlowResult, Step
+from .graph import Graph, GraphResult
+from .message import Completion, Image, ImagePart, Message, TextPart
+from .pricing import compute_cost, price_for, register_price
+from .profiles import Profile, apply_profile, register_profile
+from .providers import Provider, available_providers, register
+from .template import Template
+
+_auto_load()  # detecta .env (não-destrutivo; desative com JANGADA_NO_DOTENV=1)
+
+__all__ = [
+    "LLM",
+    "Flow",
+    "Step",
+    "FlowResult",
+    "Graph",
+    "GraphResult",
+    "Template",
+    "Message",
+    "Completion",
+    "Image",
+    "ImagePart",
+    "TextPart",
+    "Document",
+    "DocumentError",
+    "Provider",
+    "register",
+    "available_providers",
+    "load_env",
+    "register_price",
+    "price_for",
+    "compute_cost",
+    "errors",
+    "pricing",
+    "profiles",
+    "Profile",
+    "apply_profile",
+    "register_profile",
+]
+__version__ = "0.6.0"

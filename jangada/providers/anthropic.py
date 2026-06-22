@@ -1,0 +1,166 @@
+"""Provider Anthropic (Claude): texto, vision, streaming e structured via tool-forcing.
+
+Structured output usa a estratégia de forçar uma ferramenta cujo input_schema é
+o JSON Schema do modelo Pydantic — confiável em todos os modelos Claude.
+"""
+from __future__ import annotations
+
+import json
+from collections.abc import AsyncIterator, Iterator
+from typing import Any
+
+from ..errors import classify
+from ..message import Completion, ImagePart, Message, TextPart
+from ..profiles import apply_profile
+from .base import Provider
+
+
+class AnthropicProvider(Provider):
+    name = "anthropic"
+    env_key = "ANTHROPIC_API_KEY"
+
+    def _build_client(self) -> Any:
+        try:
+            from anthropic import Anthropic
+        except ImportError as exc:  # pragma: no cover
+            raise ImportError("Instale o SDK: pip install anthropic") from exc
+        return Anthropic(api_key=self._resolve_api_key(), **self.client_kwargs)
+
+    def _build_async_client(self) -> Any:
+        try:
+            from anthropic import AsyncAnthropic
+        except ImportError as exc:  # pragma: no cover
+            raise ImportError("Instale o SDK: pip install anthropic") from exc
+        return AsyncAnthropic(api_key=self._resolve_api_key(), **self.client_kwargs)
+
+    # --- tradução de mensagens (com vision) ---
+    def _content(self, content) -> Any:
+        if isinstance(content, str):
+            return content
+        blocks: list[dict[str, Any]] = []
+        for p in content:
+            if isinstance(p, TextPart):
+                blocks.append({"type": "text", "text": p.text})
+            elif isinstance(p, ImagePart):
+                blocks.append(
+                    {
+                        "type": "image",
+                        "source": {"type": "base64", "media_type": p.mime_type, "data": p.b64},
+                    }
+                )
+        return blocks
+
+    def _split(self, messages) -> tuple[str | None, list[dict[str, Any]]]:
+        system = "\n\n".join(
+            m.content for m in messages if m.role == "system" and isinstance(m.content, str)
+        ) or None
+        convo = [
+            {"role": m.role, "content": self._content(m.content)}
+            for m in messages
+            if m.role != "system"
+        ]
+        return system, convo
+
+    # canonical -> nativo: stop -> stop_sequences; seed não existe na Anthropic.
+    def _translate(self, params) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        for k, v in params.items():
+            if v is None or k == "seed":
+                continue
+            out["stop_sequences" if k == "stop" else k] = v
+        return out
+
+    def _kwargs(self, messages, params) -> dict[str, Any]:
+        system, convo = self._split(messages)
+        native = self._translate(params)
+        native, _ = apply_profile(self.name, self.model, native)
+        native.setdefault("max_tokens", 1024)  # obrigatório na Anthropic
+        kw: dict[str, Any] = {"model": self.model, "messages": convo, **native}
+        if system:
+            kw["system"] = system
+        return kw
+
+    def _completion(self, resp, parsed=None) -> Completion:
+        text = "".join(
+            b.text for b in resp.content if getattr(b, "type", None) == "text"
+        )
+        usage = None
+        if getattr(resp, "usage", None):
+            usage = {
+                "input_tokens": resp.usage.input_tokens,
+                "output_tokens": resp.usage.output_tokens,
+            }
+        return Completion(
+            text=text, model=self.model, provider=self.name, raw=resp, usage=usage, parsed=parsed
+        )
+
+    def _tool_kwargs(self, messages, schema, params) -> dict[str, Any]:
+        kw = self._kwargs(messages, params)
+        kw["tools"] = [
+            {
+                "name": "extract",
+                "description": f"Retorne um objeto {schema.__name__} estruturado.",
+                "input_schema": schema.model_json_schema(),
+            }
+        ]
+        kw["tool_choice"] = {"type": "tool", "name": "extract"}
+        return kw
+
+    def _parse_tool(self, resp, schema) -> Completion:
+        tool_use = next(b for b in resp.content if getattr(b, "type", None) == "tool_use")
+        comp = self._completion(resp)
+        comp.text = json.dumps(tool_use.input, ensure_ascii=False)
+        comp.parsed = schema.model_validate(tool_use.input)
+        return comp
+
+    # --- texto ---
+    def complete(self, messages, **params) -> Completion:
+        kw = self._kwargs(messages, params)
+        try:
+            resp = self.client.messages.create(**kw)
+        except Exception as e:
+            raise classify(e, self.name) from e
+        return self._completion(resp)
+
+    async def acomplete(self, messages, **params) -> Completion:
+        kw = self._kwargs(messages, params)
+        try:
+            resp = await self.aclient.messages.create(**kw)
+        except Exception as e:
+            raise classify(e, self.name) from e
+        return self._completion(resp)
+
+    # --- structured (tool-forcing) ---
+    def parse(self, messages, schema, **params) -> Completion:
+        kw = self._tool_kwargs(messages, schema, params)
+        try:
+            resp = self.client.messages.create(**kw)
+        except Exception as e:
+            raise classify(e, self.name) from e
+        return self._parse_tool(resp, schema)
+
+    async def aparse(self, messages, schema, **params) -> Completion:
+        kw = self._tool_kwargs(messages, schema, params)
+        try:
+            resp = await self.aclient.messages.create(**kw)
+        except Exception as e:
+            raise classify(e, self.name) from e
+        return self._parse_tool(resp, schema)
+
+    # --- streaming ---
+    def stream(self, messages, **params) -> Iterator[str]:
+        kw = self._kwargs(messages, params)
+        try:
+            with self.client.messages.stream(**kw) as stream:
+                yield from stream.text_stream
+        except Exception as e:
+            raise classify(e, self.name) from e
+
+    async def astream(self, messages, **params) -> AsyncIterator[str]:
+        kw = self._kwargs(messages, params)
+        try:
+            async with self.aclient.messages.stream(**kw) as stream:
+                async for text in stream.text_stream:
+                    yield text
+        except Exception as e:
+            raise classify(e, self.name) from e

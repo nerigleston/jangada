@@ -1,0 +1,70 @@
+"""Contrato base do provider: texto, streaming e structured output, sync e async."""
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from collections.abc import AsyncIterator, Iterator
+from typing import Any
+
+from ..message import Completion, Message
+
+
+class Provider(ABC):
+    name: str = "base"
+    env_key: str | None = None
+
+    def __init__(self, model: str, api_key: str | None = None, **client_kwargs: Any) -> None:
+        self.model = model
+        self.api_key = api_key
+        self.client_kwargs = client_kwargs
+        self._client: Any = None
+        self._aclient: Any = None
+
+    # --- clientes nativos (lazy) ---
+    @property
+    def client(self) -> Any:
+        if self._client is None:
+            self._client = self._build_client()
+        return self._client
+
+    @property
+    def aclient(self) -> Any:
+        if self._aclient is None:
+            self._aclient = self._build_async_client()
+        return self._aclient
+
+    def _resolve_api_key(self) -> str | None:
+        if self.api_key:
+            return self.api_key
+        import os
+
+        return os.environ.get(self.env_key) if self.env_key else None
+
+    @abstractmethod
+    def _build_client(self) -> Any: ...
+
+    @abstractmethod
+    def _build_async_client(self) -> Any: ...
+
+    # --- texto ---
+    @abstractmethod
+    def complete(self, messages: list[Message], **opts: Any) -> Completion: ...
+
+    @abstractmethod
+    async def acomplete(self, messages: list[Message], **opts: Any) -> Completion: ...
+
+    # --- structured output (schema = classe Pydantic BaseModel) ---
+    @abstractmethod
+    def parse(self, messages: list[Message], schema: Any, **opts: Any) -> Completion: ...
+
+    @abstractmethod
+    async def aparse(self, messages: list[Message], schema: Any, **opts: Any) -> Completion: ...
+
+    # --- streaming (texto incremental) ---
+    @abstractmethod
+    def stream(self, messages: list[Message], **opts: Any) -> Iterator[str]: ...
+
+    @abstractmethod
+    def astream(self, messages: list[Message], **opts: Any) -> AsyncIterator[str]: ...
+
+    def __repr__(self) -> str:  # pragma: no cover
+        return f"<{self.__class__.__name__} model={self.model!r}>"

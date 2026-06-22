@@ -77,7 +77,7 @@ class LLM:
             return None
         return Template(text, strict=self.template_strict).render(**variables) if variables else text
 
-    def _messages(self, prompt, system, history, images, variables) -> list[Message]:
+    def _messages(self, prompt, system, history, images, variables, files=None) -> list[Message]:
         rendered = self._render(prompt, variables) or ""
         sys = self._render(system if system is not None else self.system, variables)
         messages: list[Message] = []
@@ -85,11 +85,15 @@ class LLM:
             messages.append(Message("system", sys))
         if history:
             messages.extend(history)
+        parts: list[Any] = []
+        if files:
+            from .files import to_part
+            parts.extend(to_part(f) for f in files)
         if images:
-            parts: list[Any] = [TextPart(rendered)]
             for img in images:
                 parts.append(img if isinstance(img, ImagePart) else Image.from_path(img))
-            messages.append(Message("user", parts))
+        if parts:
+            messages.append(Message("user", [TextPart(rendered), *parts]))
         else:
             messages.append(Message("user", rendered))
         return messages
@@ -176,26 +180,26 @@ class LLM:
         raise last  # type: ignore[misc]
 
     # ----- texto -----
-    def complete(self, prompt, *, system=None, history=None, images=None, params=None, **variables) -> Completion:
-        messages = self._messages(prompt, system, history, images, variables)
+    def complete(self, prompt, *, system=None, history=None, images=None, files=None, params=None, **variables) -> Completion:
+        messages = self._messages(prompt, system, history, images, variables, files)
         return self._run("complete", messages, params)
 
-    async def acomplete(self, prompt, *, system=None, history=None, images=None, params=None, **variables) -> Completion:
-        messages = self._messages(prompt, system, history, images, variables)
+    async def acomplete(self, prompt, *, system=None, history=None, images=None, files=None, params=None, **variables) -> Completion:
+        messages = self._messages(prompt, system, history, images, variables, files)
         return await self._arun("acomplete", messages, params)
 
     # ----- structured -----
-    def parse(self, prompt, schema, *, system=None, history=None, images=None, params=None, **variables) -> Completion:
-        messages = self._messages(prompt, system, history, images, variables)
+    def parse(self, prompt, schema, *, system=None, history=None, images=None, files=None, params=None, **variables) -> Completion:
+        messages = self._messages(prompt, system, history, images, variables, files)
         return self._run("parse", messages, params, schema=schema)
 
-    async def aparse(self, prompt, schema, *, system=None, history=None, images=None, params=None, **variables) -> Completion:
-        messages = self._messages(prompt, system, history, images, variables)
+    async def aparse(self, prompt, schema, *, system=None, history=None, images=None, files=None, params=None, **variables) -> Completion:
+        messages = self._messages(prompt, system, history, images, variables, files)
         return await self._arun("aparse", messages, params, schema=schema)
 
     # ----- streaming (retry+fallback antes do 1º token) -----
-    def stream(self, prompt, *, system=None, history=None, images=None, params=None, **variables) -> Iterator[str]:
-        messages = self._messages(prompt, system, history, images, variables)
+    def stream(self, prompt, *, system=None, history=None, images=None, files=None, params=None, **variables) -> Iterator[str]:
+        messages = self._messages(prompt, system, history, images, variables, files)
         last: LLMError | None = None
         cands = self._candidates()
         for i, cand in enumerate(cands):
@@ -230,8 +234,8 @@ class LLM:
                 self.debug.fallback(cands[i + 1].provider_name, cands[i + 1].model)
         raise last  # type: ignore[misc]
 
-    async def astream(self, prompt, *, system=None, history=None, images=None, params=None, **variables) -> AsyncIterator[str]:
-        messages = self._messages(prompt, system, history, images, variables)
+    async def astream(self, prompt, *, system=None, history=None, images=None, files=None, params=None, **variables) -> AsyncIterator[str]:
+        messages = self._messages(prompt, system, history, images, variables, files)
         last: LLMError | None = None
         cands = self._candidates()
         for i, cand in enumerate(cands):

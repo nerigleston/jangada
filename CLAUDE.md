@@ -17,6 +17,7 @@ o resto da lib só conhece os tipos normalizados (`Message`, `Completion`).
 ```
 jangada/
   message.py            # Message, Completion, TextPart, ImagePart, Image (tipos normalizados)
+  files.py              # Document/to_part: extrai TEXTO de docx/pdf/csv/xlsx (vision só opt-in)
   template.py           # motor {{ }} (regex, acesso por ponto, strict)
   errors.py             # hierarquia de erro normalizada + classify()
   client.py             # LLM: API pública (complete/parse/stream + async + retry + fallback + debug)
@@ -101,10 +102,31 @@ Imagens entram como `ImagePart` (bytes + mime). Cada adapter traduz:
 OpenAI/Groq → `image_url` data URI; Anthropic → bloco `image/source base64`;
 Gemini → `types.Part.from_bytes`. Apenas bytes (use `Image.from_path/bytes/base64`).
 
+## Documentos (docx, pdf, csv, xlsx)
+
+`files=[...]` em `complete/parse/stream` (e async). `files.py` resolve cada item
+em `to_part()` **na fronteira do client** — vira `TextPart` ou `ImagePart`, então
+os adapters NÃO veem nenhum formato de documento (invariante de tipos preservada).
+
+Regra padrão (`mode="auto"`): **extrai texto, não usa vision**. csv/xlsx/docx e
+PDF com camada de texto viram markdown/texto (mais barato, funciona em modelo sem
+vision). xlsx percorre TODAS as abas. PDF sem texto (escaneado) levanta
+`DocumentError` sugerindo vision — nunca devolve bloco vazio. `mode="vision"`
+força o caminho de imagem; imagens em `auto` já vão para vision.
+
+Deps (`pypdf`, `python-docx`, `openpyxl`) são extra opcional `jangada[files]`,
+com import preguiçoso dentro dos extractors — `import jangada` funciona sem elas.
+
 ## Testes
 
+Os testes ficam em `tests/` (pacote: tem `__init__.py`). `tests/conftest.py`
+expõe um `FakeProvider` (auto-registrado por fixture) e fixtures que geram
+xlsx/docx/pdf em memória. Config do pytest (`asyncio_mode=auto`, `testpaths`)
+está em `pyproject.toml`. Ambiente: `pip install -e ".[dev]"` numa venv (`.venv/`,
+ignorada no git).
+
 Os SDKs reais exigem chave e rede. Os testes cobrem a lógica com adapters
-*mockados* (clientes nativos falsos) e um `FakeProvider` registrado em runtime.
+*mockados* (clientes nativos falsos) e o `FakeProvider` registrado em runtime.
 Padrão ao testar:
 
 ```python
@@ -116,7 +138,7 @@ from jangada.providers.base import Provider
 Para testar um adapter real sem rede, injete um cliente nativo falso em
 `provider._client` (ou `._aclient`) e verifique os kwargs capturados.
 
-Rode: `python -m pytest` (ou os scripts em `examples/` com chaves reais).
+Rode: `.venv/bin/python -m pytest` (ou os scripts em `examples/` com chaves reais).
 
 ## Convenções
 
