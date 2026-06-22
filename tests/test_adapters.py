@@ -1,0 +1,324 @@
+"""Testes dos adapters com clientes nativos FALSOS injetados em _client/_aclient.
+
+Não exigem rede nem os SDKs reais (OpenAI/Groq/Anthropic só importam o SDK em
+_build_client, que é contornado). Gemini importa `google.genai.types` na
+tradução, então seus testes são pulados se o SDK não estiver instalado.
+"""
+from __future__ import annotations
+
+import pytest
+from pydantic import BaseModel
+
+from jangada.errors import (
+    AuthError,
+    BadRequestError,
+    NotFoundError,
+    RateLimitError,
+    ServerError,
+)
+from jangada.message import Image, Message, TextPart
+from jangada.providers.anthropic import AnthropicProvider
+from jangada.providers.openai_compat import GroqProvider, OpenAIProvider
+
+
+class P(BaseModel):
+    nome: str
+
+
+class _Obj:
+    """Saco de atributos genérico para imitar objetos de resposta de SDK."""
+    def __init__(self, **kw):
+        self.__dict__.update(kw)
+
+
+class FakeAPIError(Exception):
+    def __init__(self, status_code):
+        super().__init__(f"erro {status_code}")
+        self.status_code = status_code
+
+
+MSGS = [Message("system", "seja breve"), Message("user", "oi")]
+
+
+# ======================= OpenAI / Groq (chat.completions) =======================
+
+def _oa_client(resp):
+    """Cliente fake com chat.completions.{create,parse} e audio.transcriptions."""
+    class Endpoint:
+        def __init__(self): self.calls = []
+        def _ret(self, kw):
+            self.calls.append(kw)
+            if isinstance(resp, Exception):
+                raise resp
+            return resp
+        def create(self, **kw): return self._ret(kw)
+        def parse(self, **kw): return self._ret(kw)
+    ep = Endpoint()
+    audio = _Obj(transcriptions=ep)
+    return _Obj(chat=_Obj(completions=ep), audio=audio), ep
+
+
+def _oa_resp(content="olá", parsed=None, usage=True):
+    msg = _Obj(content=content, parsed=parsed)
+    u = _Obj(prompt_tokens=10, completion_tokens=4) if usage else None
+    return _Obj(choices=[_Obj(message=msg)], usage=u)
+
+
+def test_openai_complete_mapeia_texto_e_usage():
+    prov = OpenAIProvider(model="gpt-4o-mini")
+    prov._client, ep = _oa_client(_oa_resp("resposta"))
+    comp = prov.complete(MSGS, temperature=0.5, top_k=9)
+    assert comp.text == "resposta"
+    assert comp.usage == {"input_tokens": 10, "output_tokens": 4}
+    # top_k é descartado no dialeto chat.completions; temperature passa
+    sent = ep.calls[-1]
+    assert "top_k" not in sent and sent["temperature"] == 0.5
+    assert sent["model"] == "gpt-4o-mini"
+
+
+def test_openai_traduz_mensagens_system_e_vision():
+    prov = OpenAIProvider(model="gpt-4o-mini")
+    prov._client, ep = _oa_client(_oa_resp())
+    img = Image.from_bytes(b"\x89PNG", "image/png")
+    prov.complete([Message("user", [TextPart("o que é isto?"), img])])
+    msgs = ep.calls[-1]["messages"]
+    parts = msgs[-1]["content"]
+    assert parts[0] == {"type": "text", "text": "o que é isto?"}
+    assert parts[1]["type"] == "image_url"
+    assert parts[1]["image_url"]["url"].startswith("data:image/png;base64,")
+
+
+def test_openai_parse_usa_helper_nativo():
+    prov = OpenAIProvider(model="gpt-4o-mini")
+    prov._client, ep = _oa_client(_oa_resp(parsed=P(nome="João")))
+    comp = prov.parse(MSGS, P)
+    assert comp.parsed == P(nome="João")
+    # com helper, response_format é a própria classe
+    assert ep.calls[-1]["response_format"] is P
+
+
+def test_groq_parse_usa_json_schema():
+    prov = GroqProvider(model="llama-3.3-70b")
+    prov._client, ep = _oa_client(_oa_resp(content='{"nome": "Bia"}'))
+    comp = prov.parse(MSGS, P)
+    assert comp.parsed == P(nome="Bia")
+    rf = ep.calls[-1]["response_format"]
+    assert rf["type"] == "json_schema"
+    assert rf["json_schema"]["name"] == "P"
+
+
+def test_openai_stream_emite_deltas():
+    chunks = [_Obj(choices=[_Obj(delta=_Obj(content=c))]) for c in ["a", "b", "c"]]
+    prov = OpenAIProvider(model="gpt-4o-mini")
+    prov._client, ep = _oa_client(chunks)
+    assert list(prov.stream(MSGS)) == ["a", "b", "c"]
+    assert ep.calls[-1]["stream"] is True
+
+
+def test_openai_transcribe_usa_endpoint_de_audio():
+    from jangada.message import Audio
+    prov = OpenAIProvider(model="gpt-4o-transcribe")
+    prov._client, ep = _oa_client(_Obj(text="transcrito", usage=None))
+    comp = prov.transcribe(Audio.from_bytes(b"snd", "audio/wav", name="a.wav"), language="pt")
+    assert comp.text == "transcrito"
+    sent = ep.calls[-1]
+    assert sent["model"] == "gpt-4o-transcribe"
+    assert sent["language"] == "pt"
+    assert sent["file"] == ("a.wav", b"snd", "audio/wav")
+
+
+@pytest.mark.parametrize("status,exc", [
+    (429, RateLimitError),
+    (401, AuthError),
+    (400, BadRequestError),
+    (404, NotFoundError),
+    (503, ServerError),
+])
+def test_openai_traduz_erros_por_status(status, exc):
+    prov = OpenAIProvider(model="gpt-4o-mini")
+    prov._client, _ = _oa_client(FakeAPIError(status))
+    with pytest.raises(exc):
+        prov.complete(MSGS)
+
+
+# ============================ Anthropic (messages) ============================
+
+def _anthropic_client(resp):
+    class Messages:
+        def __init__(self): self.calls = []
+        def create(self, **kw):
+            self.calls.append(kw)
+            if isinstance(resp, Exception):
+                raise resp
+            return resp
+        def stream(self, **kw):
+            self.calls.append(kw)
+            texts = resp
+            class Ctx:
+                def __enter__(self_): return _Obj(text_stream=iter(texts))
+                def __exit__(self_, *a): return False
+            return Ctx()
+    m = Messages()
+    return _Obj(messages=m), m
+
+
+def _anthropic_resp(blocks, usage=True):
+    u = _Obj(input_tokens=3, output_tokens=7) if usage else None
+    return _Obj(content=blocks, usage=u)
+
+
+def test_anthropic_split_system_e_max_tokens_default():
+    prov = AnthropicProvider(model="claude-opus-4-8")
+    prov._client, m = _anthropic_client(_anthropic_resp([_Obj(type="text", text="oi")]))
+    prov.complete(MSGS, stop="FIM", seed=42)
+    kw = m.calls[-1]
+    assert kw["system"] == "seja breve"               # system extraído
+    assert kw["messages"] == [{"role": "user", "content": "oi"}]
+    assert kw["max_tokens"] == 1024                    # default obrigatório
+    assert kw["stop_sequences"] == "FIM"               # stop -> stop_sequences
+    assert "seed" not in kw                             # Anthropic não tem seed
+
+
+def test_anthropic_vision_vira_bloco_base64():
+    prov = AnthropicProvider(model="claude-opus-4-8")
+    prov._client, m = _anthropic_client(_anthropic_resp([_Obj(type="text", text="x")]))
+    img = Image.from_bytes(b"abc", "image/jpeg")
+    prov.complete([Message("user", [TextPart("veja"), img])])
+    blocks = m.calls[-1]["messages"][-1]["content"]
+    assert blocks[0] == {"type": "text", "text": "veja"}
+    assert blocks[1]["type"] == "image"
+    assert blocks[1]["source"]["media_type"] == "image/jpeg"
+    assert blocks[1]["source"]["type"] == "base64"
+
+
+def test_anthropic_completion_junta_texto_e_usage():
+    prov = AnthropicProvider(model="claude-opus-4-8")
+    blocks = [_Obj(type="text", text="parte1 "), _Obj(type="text", text="parte2")]
+    prov._client, _ = _anthropic_client(_anthropic_resp(blocks))
+    comp = prov.complete(MSGS)
+    assert comp.text == "parte1 parte2"
+    assert comp.usage == {"input_tokens": 3, "output_tokens": 7}
+
+
+def test_anthropic_parse_tool_forcing():
+    prov = AnthropicProvider(model="claude-opus-4-8")
+    blocks = [_Obj(type="tool_use", input={"nome": "Ana"})]
+    prov._client, m = _anthropic_client(_anthropic_resp(blocks))
+    comp = prov.parse(MSGS, P)
+    assert comp.parsed == P(nome="Ana")
+    kw = m.calls[-1]
+    assert kw["tool_choice"] == {"type": "tool", "name": "extract"}
+    assert kw["tools"][0]["input_schema"]["title"] == "P"
+
+
+def test_anthropic_stream():
+    prov = AnthropicProvider(model="claude-opus-4-8")
+    prov._client, _ = _anthropic_client(["foo", "bar"])
+    assert list(prov.stream(MSGS)) == ["foo", "bar"]
+
+
+def test_anthropic_overloaded_529_vira_server_error():
+    prov = AnthropicProvider(model="claude-opus-4-8")
+    prov._client, _ = _anthropic_client(FakeAPIError(529))
+    with pytest.raises(ServerError):   # OverloadedError é subtipo de ServerError
+        prov.complete(MSGS)
+
+
+def test_anthropic_nao_suporta_audio():
+    from jangada.errors import UnsupportedError
+    from jangada.message import Audio
+    prov = AnthropicProvider(model="claude-opus-4-8")
+    with pytest.raises(UnsupportedError):
+        prov.transcribe(Audio.from_bytes(b"x", "audio/wav"))
+
+
+# ================================== Gemini ==================================
+
+class TestGemini:
+    @pytest.fixture(autouse=True)
+    def _skip_sem_sdk(self):
+        pytest.importorskip("google.genai", reason="google-genai não instalado")
+
+    def _client(self, resp):
+        class Models:
+            def __init__(self): self.calls = []
+            def generate_content(self, **kw):
+                self.calls.append(kw)
+                if isinstance(resp, Exception):
+                    raise resp
+                return resp
+            def generate_content_stream(self, **kw):
+                self.calls.append(kw)
+                return resp
+        m = Models()
+        return _Obj(models=m), m
+
+    def _resp(self, text="olá", parsed=None):
+        meta = _Obj(prompt_token_count=2, candidates_token_count=5)
+        return _Obj(text=text, parsed=parsed, usage_metadata=meta)
+
+    def test_complete_traduz_params_e_usage(self):
+        from jangada.providers.gemini import GeminiProvider
+        prov = GeminiProvider(model="gemini-2.5-flash")
+        prov._client, m = self._client(self._resp("resp"))
+        comp = prov.complete(MSGS, max_tokens=100, stop="X")
+        assert comp.text == "resp"
+        assert comp.usage == {"input_tokens": 2, "output_tokens": 5}
+        cfg = m.calls[-1]["config"]
+        # system vira system_instruction; max_tokens->max_output_tokens; stop->stop_sequences
+        assert cfg.system_instruction == "seja breve"
+        assert cfg.max_output_tokens == 100
+        assert cfg.stop_sequences == ["X"]   # str é normalizado para lista
+
+    def test_parse_response_schema(self):
+        from jangada.providers.gemini import GeminiProvider
+        prov = GeminiProvider(model="gemini-2.5-flash")
+        prov._client, m = self._client(self._resp(parsed=P(nome="Léo")))
+        comp = prov.parse(MSGS, P)
+        assert comp.parsed == P(nome="Léo")
+        cfg = m.calls[-1]["config"]
+        assert cfg.response_mime_type == "application/json"
+        assert cfg.response_schema is P
+
+    def test_stream(self):
+        from jangada.providers.gemini import GeminiProvider
+        prov = GeminiProvider(model="gemini-2.5-flash")
+        prov._client, _ = self._client([_Obj(text="a"), _Obj(text=""), _Obj(text="b")])
+        assert list(prov.stream(MSGS)) == ["a", "b"]   # chunks vazios são ignorados
+
+    def test_transcribe_multimodal(self):
+        from jangada.message import Audio
+        from jangada.providers.gemini import GeminiProvider
+        prov = GeminiProvider(model="gemini-2.5-flash")
+        prov._client, m = self._client(self._resp("transcrito"))
+        comp = prov.transcribe(Audio.from_bytes(b"snd", "audio/mp3"), prompt="só o texto")
+        assert comp.text == "transcrito"
+        # áudio entra como Part inline + instrução (2 partes)
+        assert len(m.calls[-1]["contents"]) == 2
+
+
+# ================================ Profiles ================================
+
+def test_profile_gpt5_dropa_temperature_e_renomeia_max_tokens():
+    prov = OpenAIProvider(model="gpt-5")
+    prov._client, ep = _oa_client(_oa_resp())
+    prov.complete(MSGS, temperature=0.7, max_tokens=200)
+    kw = ep.calls[-1]
+    assert "temperature" not in kw
+    assert kw["max_completion_tokens"] == 200
+    assert "max_tokens" not in kw
+
+
+def test_profile_gpt5_chat_nao_e_afetado():
+    from jangada.profiles import apply_profile
+    out, _ = apply_profile("openai", "gpt-5-chat-latest", {"temperature": 0.7})
+    assert out["temperature"] == 0.7   # variante *-chat-* mantém temperature
+
+
+def test_profile_gemini3_thinking_budget_vira_level():
+    from jangada.profiles import apply_profile
+    out, warnings = apply_profile("gemini", "gemini-3-pro", {"thinking_budget": 0, "temperature": 0.5})
+    assert out["thinking_level"] == "minimal"
+    assert "thinking_budget" not in out
+    assert "temperature" not in out     # sampling descartado no 3.x
+    assert warnings                      # gera avisos

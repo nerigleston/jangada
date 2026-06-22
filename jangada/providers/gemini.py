@@ -66,7 +66,8 @@ class GeminiProvider(Provider):
             if k == "max_tokens":
                 out["max_output_tokens"] = v
             elif k == "stop":
-                out["stop_sequences"] = v
+                # GenerateContentConfig exige lista; o canônico aceita str|list
+                out["stop_sequences"] = [v] if isinstance(v, str) else v
             else:
                 out[k] = v  # temperature, top_p, top_k, seed passam direto
         return out
