@@ -32,6 +32,9 @@ quando você troca de modelo. A jangada resolve estes:
 - **Structured output é diferente em cada um.** OpenAI `.parse`, Groq
   `json_schema`, Gemini `response_schema`, Anthropic tool-forcing — uma só
   chamada `parse()` cuida disso.
+- **Documentos nem sempre precisam de vision.** docx/pdf/csv/xlsx têm o texto
+  embutido: a jangada extrai localmente (mais barato, roda em modelo sem visão)
+  e só usa vision quando você pede ou quando o PDF é escaneado.
 
 Imports são preguiçosos: `import jangada` funciona sem nenhum SDK instalado.
 
@@ -41,6 +44,8 @@ Imports são preguiçosos: `import jangada` funciona sem nenhum SDK instalado.
 pip install -e ".[anthropic]"        # só Claude
 pip install -e ".[openai,groq]"      # OpenAI + Groq
 pip install -e ".[all]"              # todos
+pip install -e ".[files]"            # ler docx/pdf/csv/xlsx
+pip install -e ".[dev]"              # ambiente de testes (pytest + libs)
 ```
 
 ## Chaves de API e `.env`
@@ -143,6 +148,34 @@ recibo = llm.parse("Extraia o total.", Recibo, images=[img]).parsed
 
 Imagens são bytes (path/bytes/base64) e viram o formato nativo de cada SDK.
 Use sempre um modelo com visão.
+
+## Documentos (docx, pdf, csv, xlsx)
+
+```python
+from jangada import Document
+
+# Por padrão EXTRAI O TEXTO localmente (não usa vision): mais barato e
+# funciona em qualquer modelo. Tabelas viram markdown.
+llm.complete("Resuma:", files=["relatorio.pdf", "contrato.docx"])
+
+# xlsx: todas as abas entram, cada uma rotulada (## Aba: ...).
+# max_rows limita planilhas gigantes para economizar tokens.
+llm.complete("Maior total?", files=[Document("vendas.xlsx", max_rows=200)])
+
+# Bytes em memória (upload/fila) — informe o nome para detectar o tipo.
+llm.parse("Há duplicadas?", Relatorio, files=[Document(blob, name="x.csv")])
+
+# Forçar vision (PDF escaneado, sem camada de texto / quando o layout importa):
+llm.complete("Transcreva:", files=[Document("scan.pdf", mode="vision")])
+```
+
+Regra do `mode="auto"` (padrão): csv/xlsx/docx e PDF **com** camada de texto são
+extraídos como texto; imagens vão para vision. Um PDF **sem** texto (escaneado)
+levanta `DocumentError` sugerindo `mode="vision"` — nunca devolve um bloco vazio
+em silêncio. `files=` existe em `complete/parse/stream` (sync e async) e convive
+com `images=`.
+
+Requer o extra: `pip install "jangada[files]"` (`pypdf`, `python-docx`, `openpyxl`).
 
 ## Streaming
 
