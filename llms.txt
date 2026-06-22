@@ -30,6 +30,7 @@ instalado.
 
 ## Referência
 
+- [Documentação completa (llms-full.txt)](https://raw.githubusercontent.com/nerigleston/jangada/master/llms-full.txt): todos os guias de docs/ concatenados, para consumo em um único fetch.
 - [README](https://raw.githubusercontent.com/nerigleston/jangada/master/README.md): visão geral completa com exemplos.
 - [CLAUDE.md](https://raw.githubusercontent.com/nerigleston/jangada/master/CLAUDE.md): arquitetura, invariantes e convenções do projeto.
 - [Pacote no PyPI](https://pypi.org/project/jangada-ai/): instalação e versões publicadas.
