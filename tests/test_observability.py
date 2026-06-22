@@ -53,6 +53,21 @@ def test_excecao_na_request_vira_observation_de_erro():
     assert "boom" in payload["observations"][-1]["error"]
 
 
+def test_startedAt_enviado_e_derivado_da_latencia():
+    from datetime import datetime
+
+    obs = _CapturingObs()
+    with obs.trace(name="x") as t:
+        t.log(_comp(), latency_ms=500)
+        t.log(_comp())  # sem latência -> startedAt = agora
+    o0, o1 = obs.sent[0]["observations"]
+    # ambas têm startedAt (ISO 8601 parseável)
+    inicio0 = datetime.fromisoformat(o0["startedAt"])
+    inicio1 = datetime.fromisoformat(o1["startedAt"])
+    # a 1ª (latency 500ms) começou ANTES da 2ª (sem latência)
+    assert inicio0 < inicio1
+
+
 def test_id_gerado_quando_nao_informado():
     obs = _CapturingObs()
     with obs.trace(name="x") as t:

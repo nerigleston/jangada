@@ -28,6 +28,7 @@ import urllib.error
 import urllib.request
 import uuid
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
 from types import TracebackType
 from typing import Any
 
@@ -47,6 +48,7 @@ class _Observation:
     latencyMs: int | None = None
     status: str = "OK"
     error: str | None = None
+    startedAt: str | None = None  # ISO 8601 (UTC) — quando a chamada começou
 
 
 class Trace:
@@ -83,8 +85,14 @@ class Trace:
         model: str | None = None,
         error: str | None = None,
     ) -> None:
-        """Registra uma chamada no lote. Extrai provider/model/usage/cost do Completion."""
+        """Registra uma chamada no lote. Extrai provider/model/usage/cost do Completion.
+
+        `log()` é chamado DEPOIS da operação, então o início é derivado de
+        `latency_ms` (agora − duração); sem latência, usa o instante atual.
+        """
         usage = (completion.usage or {}) if completion else {}
+        agora = datetime.now(timezone.utc)
+        inicio = agora - timedelta(milliseconds=latency_ms) if latency_ms else agora
         obs = _Observation(
             provider=provider or (completion.provider if completion else None),
             model=model or (completion.model if completion else None),
@@ -97,6 +105,7 @@ class Trace:
             latencyMs=latency_ms,
             status="ERROR" if error else "OK",
             error=error,
+            startedAt=inicio.isoformat(),
         )
         self._observations.append(obs)
 
