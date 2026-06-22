@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/nerigleston/jangada-docs/main/assets/logo-full.png" alt="Jangada AI" width="420">
+</p>
+
 # jangada 🛶
 
 Uma camada fina e adaptável sobre os SDKs de LLM. Uma jangada leve que te leva
