@@ -1,0 +1,134 @@
+# CLAUDE.md
+
+Guia para o Claude Code trabalhar neste repositório. Leia antes de editar.
+
+## O que é
+
+`jangada` é uma camada fina e adaptável sobre os SDKs oficiais de LLM
+(Anthropic, OpenAI, Groq, Gemini). Objetivo: **trocar provider/model/api_key
+sem mudar o resto do código**, com templates `{{ }}`, fluxos encadeados,
+structured output (Pydantic), vision, async e fallback por erro.
+
+Princípio central: a complexidade de cada SDK fica isolada em um *adapter*;
+o resto da lib só conhece os tipos normalizados (`Message`, `Completion`).
+
+## Arquitetura
+
+```
+jangada/
+  message.py            # Message, Completion, TextPart, ImagePart, Image (tipos normalizados)
+  template.py           # motor {{ }} (regex, acesso por ponto, strict)
+  errors.py             # hierarquia de erro normalizada + classify()
+  client.py             # LLM: API pública (complete/parse/stream + async + retry + fallback + debug)
+  pricing.py            # tabela de preços (aprox.) + compute_cost (custo na response)
+  profiles.py           # normalização de params por modelo (quirks gpt-5, gemini-3.x...)
+  debug.py              # Debugger: trace passo a passo da cadeia, por agente
+  flow.py               # Flow/Step/FlowResult (encadeamento sequencial)
+  graph.py              # Graph: roteamento condicional + paralelo (async-core)
+  env.py                # detecção de .env (não-destrutiva, na importação)
+  providers/
+    base.py             # ABC Provider: complete/acomplete/parse/aparse/stream/astream
+    anthropic.py        # adapter Claude (structured = tool-forcing)
+    openai_compat.py    # adapters OpenAI e Groq (compartilham chat.completions)
+    gemini.py           # adapter Gemini (async via client.aio)
+    registry.py         # get_provider/register com loaders preguiçosos
+```
+
+Fluxo de uma chamada: `LLM.complete()` → renderiza template → monta
+`list[Message]` → `_run()` percorre `[self, *fallbacks]` → chama
+`provider.complete(messages)` → o adapter traduz para o SDK nativo, executa,
+e devolve `Completion`. Erros do SDK passam por `errors.classify()` e viram
+`LLMError` normalizado, que a política de fallback usa para decidir failover.
+
+## Invariantes — NÃO QUEBRE
+
+- **Imports preguiçosos.** `import jangada` deve funcionar sem nenhum SDK
+  instalado. Os SDKs só podem ser importados dentro de `_build_client` /
+  `_build_async_client` ou dentro dos métodos do adapter (nunca no topo do módulo).
+- **Tipos normalizados na fronteira.** Fora dos adapters, só circula
+  `Message`/`Completion`. Não vaze objetos nativos de SDK (eles ficam em
+  `Completion.raw`).
+- **Tradução de erro sempre.** Toda chamada de SDK fica em `try/except` e
+  re-levanta via `classify(e, self.name)`. Nunca deixe erro nativo escapar.
+- **Paridade sync/async.** Todo método tem versão `a*` equivalente. Ao mudar
+  um, mude o outro.
+- **Params canônicos.** O `LLM` aceita params de geração comuns como nomes
+  canônicos (`temperature`, `max_tokens`, `top_p`, `top_k`, `stop`, `seed`).
+  Cada adapter implementa `_translate()` para o nome nativo e descarta os não
+  suportados (ex.: OpenAI não tem `top_k`; Anthropic não tem `seed`; Gemini usa
+  `max_output_tokens`/`stop_sequences`). Params específicos vão via `extra=`.
+  Ordem no adapter: `_translate()` (canônico→nativo) → `apply_profile()` (quirks
+  de modelo). NÃO inverta essa ordem.
+- **Retry antes de fallback.** Por candidato, o cliente tenta `max_retries+1`
+  vezes com backoff (`backoff_on`, padrão `errors.TRANSIENT`) antes de cair pro
+  próximo candidato (`retry_on`). NotFoundError não repete, mas faz fallback.
+- **Custo na response.** O cliente chama `pricing.compute_cost()` após cada
+  sucesso e seta `Completion.cost`. `FlowResult`/`GraphResult` agregam
+  `usage`/`cost`. Preços são aproximados — não trate como fonte de billing.
+- **Default de failover** (`errors.DEFAULT_FAILOVER`): rate limit, timeout,
+  connection, 5xx, 404. NÃO inclua auth nem bad_request por padrão.
+- **Normalização por modelo.** Os adapters chamam `profiles.apply_profile()`
+  ao montar o payload, para tratar quirks específicas de modelo (ex.: gpt-5
+  não aceita `temperature` e usa `max_completion_tokens`; gemini-3.x descarta
+  sampling e usa `thinking_level`). Ao suportar um modelo novo com contrato
+  diferente, adicione uma regra em `profiles.py` em vez de espalhar `if`s nos
+  adapters. Function calling multi-turn no Gemini 3.x exige preservar thought
+  signatures (não é problema de param — é integridade do histórico).
+
+## Como adicionar um provider
+
+1. Crie `providers/<nome>.py` com classe que herda de `Provider` e implementa
+   os 6 métodos + `_build_client`/`_build_async_client`.
+2. Defina `name` e `env_key`.
+3. Importe o SDK só dentro dos métodos.
+4. Registre em `registry.py` com um loader preguiçoso.
+5. Adicione o extra em `pyproject.toml`.
+
+Se o provider falar o dialeto `chat.completions` da OpenAI, herde de
+`_OpenAICompatible` e só ajuste `sdk_module`/`sync_class`/`async_class`/
+`supports_parse_helper` (veja `GroqProvider`).
+
+## Mapa de structured output (por provider)
+
+- OpenAI: `chat.completions.parse(response_format=Modelo)` → `.message.parsed`.
+- Groq: `response_format={"type":"json_schema",...}` + `model_validate_json`.
+- Gemini: `config.response_schema=Modelo` → `resp.parsed`.
+- Anthropic: tool-forcing (`tool_choice` fixo) → valida `tool_use.input`.
+
+## Vision
+
+Imagens entram como `ImagePart` (bytes + mime). Cada adapter traduz:
+OpenAI/Groq → `image_url` data URI; Anthropic → bloco `image/source base64`;
+Gemini → `types.Part.from_bytes`. Apenas bytes (use `Image.from_path/bytes/base64`).
+
+## Testes
+
+Os SDKs reais exigem chave e rede. Os testes cobrem a lógica com adapters
+*mockados* (clientes nativos falsos) e um `FakeProvider` registrado em runtime.
+Padrão ao testar:
+
+```python
+from jangada.providers.registry import register
+from jangada.providers.base import Provider
+# crie um Provider fake, registre com register("fake", lambda: FakeClass), e teste LLM/Flow/fallback.
+```
+
+Para testar um adapter real sem rede, injete um cliente nativo falso em
+`provider._client` (ou `._aclient`) e verifique os kwargs capturados.
+
+Rode: `python -m pytest` (ou os scripts em `examples/` com chaves reais).
+
+## Convenções
+
+- Python 3.10+, type hints em tudo, `from __future__ import annotations`.
+- Pydantic v2 (`model_json_schema()`, `model_validate`/`model_validate_json`).
+- Sem dependências pesadas no core (só `pydantic`); SDKs são extras opcionais.
+- Mensagens de erro e docstrings em PT-BR (padrão deste projeto).
+
+## Comandos úteis
+
+```bash
+pip install -e ".[all]"      # instala com todos os SDKs
+pip install -e ".[anthropic,groq]"   # subconjunto
+python examples/structured_example.py
+```
