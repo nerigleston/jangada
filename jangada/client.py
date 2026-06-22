@@ -9,12 +9,19 @@ from typing import Any
 
 from .debug import Debugger
 from .errors import DEFAULT_FAILOVER, TRANSIENT, LLMError
-from .message import Completion, Image, ImagePart, Message, TextPart
+from .message import Audio, AudioPart, Completion, Image, ImagePart, Message, TextPart
 from .pricing import compute_cost
 from .providers.registry import get_provider
 from .template import Template
 
 COMMON_PARAMS = ("temperature", "max_tokens", "top_p", "top_k", "stop", "seed")
+
+
+def _as_audio(audio) -> AudioPart:
+    """Normaliza caminho/AudioPart para AudioPart (bytes precisam vir via Audio)."""
+    if isinstance(audio, AudioPart):
+        return audio
+    return Audio.from_path(audio)
 
 
 class LLM:
@@ -178,6 +185,79 @@ class LLM:
             if i + 1 < len(cands):
                 self.debug.fallback(cands[i + 1].provider_name, cands[i + 1].model)
         raise last  # type: ignore[misc]
+
+    # ----- transcrição de áudio (retry+backoff por candidato, depois fallback) -----
+    def _run_audio(self, method: str, audio, opts: dict) -> Completion:
+        last: LLMError | None = None
+        cands = self._candidates()
+        for i, cand in enumerate(cands):
+            self.debug.start(cand.provider_name, cand.model, [f"<audio: {audio.name}>"], opts)
+            err: LLMError | None = None
+            for attempt in range(cand.max_retries + 1):
+                t0 = time.perf_counter()
+                try:
+                    comp = getattr(cand.provider, method)(audio, **opts)
+                    self._finalize(comp)
+                    self.debug.end(comp, (time.perf_counter() - t0) * 1000)
+                    return comp
+                except LLMError as e:
+                    err = e
+                    if isinstance(e, cand.backoff_on) and attempt < cand.max_retries:
+                        delay = cand._backoff(attempt)
+                        self.debug.retry(e, attempt + 1, delay)
+                        time.sleep(delay)
+                        continue
+                    break
+            self.debug.error(err)  # type: ignore[arg-type]
+            last = err
+            if not isinstance(err, self.retry_on):
+                raise err  # type: ignore[misc]
+            if i + 1 < len(cands):
+                self.debug.fallback(cands[i + 1].provider_name, cands[i + 1].model)
+        raise last  # type: ignore[misc]
+
+    async def _arun_audio(self, method: str, audio, opts: dict) -> Completion:
+        last: LLMError | None = None
+        cands = self._candidates()
+        for i, cand in enumerate(cands):
+            self.debug.start(cand.provider_name, cand.model, [f"<audio: {audio.name}>"], opts)
+            err: LLMError | None = None
+            for attempt in range(cand.max_retries + 1):
+                t0 = time.perf_counter()
+                try:
+                    comp = await getattr(cand.provider, method)(audio, **opts)
+                    self._finalize(comp)
+                    self.debug.end(comp, (time.perf_counter() - t0) * 1000)
+                    return comp
+                except LLMError as e:
+                    err = e
+                    if isinstance(e, cand.backoff_on) and attempt < cand.max_retries:
+                        delay = cand._backoff(attempt)
+                        self.debug.retry(e, attempt + 1, delay)
+                        await asyncio.sleep(delay)
+                        continue
+                    break
+            self.debug.error(err)  # type: ignore[arg-type]
+            last = err
+            if not isinstance(err, self.retry_on):
+                raise err  # type: ignore[misc]
+            if i + 1 < len(cands):
+                self.debug.fallback(cands[i + 1].provider_name, cands[i + 1].model)
+        raise last  # type: ignore[misc]
+
+    def transcribe(self, audio, **opts) -> Completion:
+        """Transcreve áudio para texto. `audio` é caminho, bytes (via Audio) ou AudioPart.
+
+        Suportado em OpenAI e Groq (endpoint dedicado) e Gemini (multimodal).
+        O Anthropic não suporta áudio na API — levanta `UnsupportedError`.
+        Opções extras (`language`, `prompt`, `response_format`, ...) vão direto
+        ao provider quando ele as aceita.
+        """
+        return self._run_audio("transcribe", _as_audio(audio), opts)
+
+    async def atranscribe(self, audio, **opts) -> Completion:
+        """Versão async de :meth:`transcribe`."""
+        return await self._arun_audio("atranscribe", _as_audio(audio), opts)
 
     # ----- texto -----
     def complete(self, prompt, *, system=None, history=None, images=None, files=None, params=None, **variables) -> Completion:

@@ -30,7 +30,7 @@ regenere.
 
 ```
 jangada/
-  message.py            # Message, Completion, TextPart, ImagePart, Image (tipos normalizados)
+  message.py            # Message, Completion, TextPart, ImagePart, Image, AudioPart, Audio (tipos normalizados)
   files.py              # Document/to_part: extrai TEXTO de docx/pdf/csv/xlsx (vision só opt-in)
   detect.py             # detect_objects: bounding boxes (vision + structured), leitor de dimensões sem deps
   template.py           # motor {{ }} (regex, acesso por ponto, strict)
@@ -116,6 +116,19 @@ Se o provider falar o dialeto `chat.completions` da OpenAI, herde de
 Imagens entram como `ImagePart` (bytes + mime). Cada adapter traduz:
 OpenAI/Groq → `image_url` data URI; Anthropic → bloco `image/source base64`;
 Gemini → `types.Part.from_bytes`. Apenas bytes (use `Image.from_path/bytes/base64`).
+
+## Áudio (transcrição)
+
+`transcribe`/`atranscribe` são **capacidades opcionais** — não fazem parte dos 6
+métodos abstratos do `Provider`; a base já fornece um default que levanta
+`UnsupportedError`. Implementam: OpenAI e Groq (endpoint dedicado
+`audio.transcriptions` em `_OpenAICompatible`) e Gemini (multimodal via
+`generate_content` com `Part.from_bytes` + instrução). **Anthropic não suporta**
+(a API do Claude não aceita áudio). Áudio entra como `AudioPart` (bytes + mime +
+nome). O client tem runners próprios (`_run_audio`/`_arun_audio`) com retry+
+fallback, mas SEM injetar params de geração (transcrição usa `language`,
+`prompt`, `response_format`, etc. via `**opts`). `UnsupportedError` fica fora do
+failover padrão (é erro de config, não falha transitória).
 
 ## Documentos (docx, pdf, csv, xlsx)
 

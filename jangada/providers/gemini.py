@@ -9,7 +9,7 @@ from collections.abc import AsyncIterator, Iterator
 from typing import Any
 
 from ..errors import classify
-from ..message import Completion, ImagePart, Message, TextPart
+from ..message import AudioPart, Completion, ImagePart, Message, TextPart
 from ..profiles import apply_profile
 from .base import Provider
 
@@ -169,3 +169,32 @@ class GeminiProvider(Provider):
                     yield chunk.text
         except Exception as e:
             raise classify(e, self.name) from e
+
+    # --- transcrição de áudio (multimodal: áudio inline + instrução) ---
+    def _audio_contents(self, audio: AudioPart, prompt: str):
+        from google.genai import types
+
+        return [
+            types.Part.from_bytes(data=audio.data, mime_type=audio.mime_type),
+            types.Part(text=prompt),
+        ]
+
+    def transcribe(self, audio: AudioPart, *, prompt: str | None = None, **opts) -> Completion:
+        instrucao = prompt or "Transcreva o áudio em texto, sem comentários adicionais."
+        try:
+            resp = self.client.models.generate_content(
+                model=self.model, contents=self._audio_contents(audio, instrucao)
+            )
+        except Exception as e:
+            raise classify(e, self.name) from e
+        return self._completion(resp)
+
+    async def atranscribe(self, audio: AudioPart, *, prompt: str | None = None, **opts) -> Completion:
+        instrucao = prompt or "Transcreva o áudio em texto, sem comentários adicionais."
+        try:
+            resp = await self.aclient.models.generate_content(
+                model=self.model, contents=self._audio_contents(audio, instrucao)
+            )
+        except Exception as e:
+            raise classify(e, self.name) from e
+        return self._completion(resp)

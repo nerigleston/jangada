@@ -61,6 +61,10 @@ class ProviderError(LLMError):
     category = "provider"  # qualquer outra coisa
 
 
+class UnsupportedError(LLMError):
+    category = "unsupported"  # recurso não suportado pelo provider (ex.: áudio no Anthropic)
+
+
 # Erros transitórios: vale tentar de novo no MESMO provider (com backoff)
 # antes de cair pro fallback. NotFoundError fica de fora (modelo errado não
 # melhora com retry — vai direto pro fallback).

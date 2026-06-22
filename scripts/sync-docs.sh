@@ -42,7 +42,8 @@ sed -i '' 's#\[`examples/graph_example.py`\](https://github.com/nerigleston/jang
   echo "> único fetch. Instalação: pip install jangada-ai (import segue 'import jangada')."
   echo
   echo "Pacote no PyPI: https://pypi.org/project/jangada-ai/ — índice curto em llms.txt."
-  for f in getting-started providers parameters structured-output vision detect documents \
+  for f in getting-started providers capabilities llm-openai llm-groq llm-gemini llm-anthropic \
+           parameters structured-output vision detect audio documents \
            streaming retry-fallback cost errors flows debug extending; do
     echo; echo "---"; echo
     cat "docs/$f.md"

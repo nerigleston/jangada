@@ -50,6 +50,33 @@ class Image:
         return ImagePart(data=base64.b64decode(b64), mime_type=mime_type)
 
 
+@dataclass
+class AudioPart:
+    """Áudio em bytes para transcrição. `name` ajuda os SDKs a inferir o formato."""
+    data: bytes
+    mime_type: str
+    name: str = "audio"
+    type: str = "audio"
+
+
+class Audio:
+    """Fábrica de AudioPart a partir de caminho, bytes ou base64."""
+
+    @staticmethod
+    def from_path(path: str | pathlib.Path) -> AudioPart:
+        p = pathlib.Path(path)
+        mime = mimetypes.guess_type(str(p))[0] or "audio/mpeg"
+        return AudioPart(data=p.read_bytes(), mime_type=mime, name=p.name)
+
+    @staticmethod
+    def from_bytes(data: bytes, mime_type: str, name: str = "audio") -> AudioPart:
+        return AudioPart(data=data, mime_type=mime_type, name=name)
+
+    @staticmethod
+    def from_base64(b64: str, mime_type: str, name: str = "audio") -> AudioPart:
+        return AudioPart(data=base64.b64decode(b64), mime_type=mime_type, name=name)
+
+
 Content = Union[str, list[Union[TextPart, ImagePart]]]
 
 

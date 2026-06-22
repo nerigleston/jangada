@@ -35,6 +35,9 @@ quando você troca de modelo. A jangada resolve estes:
 - **Detecção de objetos sem amarrar a um provider.** `detect_objects()` devolve
   bounding boxes em pixels e funciona em qualquer modelo com visão (vision +
   structured output), não só no Gemini.
+- **Transcrição de áudio onde dá.** `transcribe()` cobre OpenAI, Groq e Gemini
+  (Anthropic não aceita áudio na API) — com a mesma interface e o mesmo
+  fallback das outras chamadas.
 - **Documentos nem sempre precisam de vision.** docx/pdf/csv/xlsx têm o texto
   embutido: a jangada extrai localmente (mais barato, roda em modelo sem visão)
   e só usa vision quando você pede ou quando o PDF é escaneado.
@@ -181,6 +184,20 @@ detect_objects(llm, "foto.png", target="todos os carros",
 Bounding boxes em pixels absolutos. É vision + structured output, então roda em
 todos os providers (o Gemini é o mais preciso). Veja
 [docs/detect.md](https://github.com/nerigleston/jangada-docs/blob/main/docs/detect.md).
+
+## Transcrição de áudio
+
+```python
+from jangada import LLM
+
+LLM("openai", "gpt-4o-transcribe").transcribe("entrevista.mp3").text
+LLM("groq", "whisper-large-v3-turbo").transcribe("entrevista.mp3", language="pt").text
+LLM("gemini", "gemini-2.5-flash").transcribe("entrevista.mp3").text
+```
+
+Suportado em **OpenAI, Groq e Gemini**; o **Anthropic não aceita áudio** na API
+(levanta `UnsupportedError`). Honra retry e fallback como qualquer chamada. Veja
+[docs/audio.md](https://github.com/nerigleston/jangada-docs/blob/main/docs/audio.md).
 
 ## Documentos (docx, pdf, csv, xlsx)
 

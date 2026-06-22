@@ -11,7 +11,7 @@ from .detect import Detection, adetect_objects, detect_objects
 from .files import Document, DocumentError
 from .flow import Flow, FlowResult, Step
 from .graph import Graph, GraphResult
-from .message import Completion, Image, ImagePart, Message, TextPart
+from .message import Audio, AudioPart, Completion, Image, ImagePart, Message, TextPart
 from .pricing import compute_cost, price_for, register_price
 from .profiles import Profile, apply_profile, register_profile
 from .providers import Provider, available_providers, register
@@ -32,6 +32,8 @@ __all__ = [
     "Image",
     "ImagePart",
     "TextPart",
+    "Audio",
+    "AudioPart",
     "Document",
     "DocumentError",
     "detect_objects",
@@ -51,4 +53,4 @@ __all__ = [
     "apply_profile",
     "register_profile",
 ]
-__version__ = "0.7.0"
+__version__ = "0.8.0"

@@ -10,7 +10,7 @@ from collections.abc import AsyncIterator, Iterator
 from typing import Any
 
 from ..errors import classify
-from ..message import Completion, ImagePart, Message, TextPart
+from ..message import AudioPart, Completion, ImagePart, Message, TextPart
 from ..profiles import apply_profile
 from .base import Provider
 
@@ -164,6 +164,40 @@ class _OpenAICompatible(Provider):
                     yield delta
         except Exception as e:
             raise classify(e, self.name) from e
+
+    # --- transcrição de áudio (endpoint dedicado audio.transcriptions) ---
+    def _audio_completion(self, resp) -> Completion:
+        usage = None
+        u = getattr(resp, "usage", None)
+        if u is not None:  # gpt-4o-transcribe traz usage; whisper-1 não
+            usage = {
+                "input_tokens": getattr(u, "input_tokens", None) or getattr(u, "prompt_tokens", None),
+                "output_tokens": getattr(u, "output_tokens", None) or getattr(u, "completion_tokens", None),
+            }
+        text = resp if isinstance(resp, str) else getattr(resp, "text", "") or ""
+        return Completion(text=text, model=self.model, provider=self.name, raw=resp, usage=usage)
+
+    def transcribe(self, audio: AudioPart, **opts) -> Completion:
+        try:
+            resp = self.client.audio.transcriptions.create(
+                model=self.model,
+                file=(audio.name, audio.data, audio.mime_type),
+                **opts,
+            )
+        except Exception as e:
+            raise classify(e, self.name) from e
+        return self._audio_completion(resp)
+
+    async def atranscribe(self, audio: AudioPart, **opts) -> Completion:
+        try:
+            resp = await self.aclient.audio.transcriptions.create(
+                model=self.model,
+                file=(audio.name, audio.data, audio.mime_type),
+                **opts,
+            )
+        except Exception as e:
+            raise classify(e, self.name) from e
+        return self._audio_completion(resp)
 
 
 class OpenAIProvider(_OpenAICompatible):

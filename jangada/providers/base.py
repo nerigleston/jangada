@@ -5,7 +5,8 @@ from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator, Iterator
 from typing import Any
 
-from ..message import Completion, Message
+from ..errors import UnsupportedError
+from ..message import AudioPart, Completion, Message
 
 
 class Provider(ABC):
@@ -65,6 +66,19 @@ class Provider(ABC):
 
     @abstractmethod
     def astream(self, messages: list[Message], **opts: Any) -> AsyncIterator[str]: ...
+
+    # --- transcrição de áudio (capacidade opcional; nem todo provider suporta) ---
+    def transcribe(self, audio: AudioPart, **opts: Any) -> Completion:
+        raise UnsupportedError(
+            f"O provider '{self.name}' não suporta transcrição de áudio.",
+            provider=self.name,
+        )
+
+    async def atranscribe(self, audio: AudioPart, **opts: Any) -> Completion:
+        raise UnsupportedError(
+            f"O provider '{self.name}' não suporta transcrição de áudio.",
+            provider=self.name,
+        )
 
     def __repr__(self) -> str:  # pragma: no cover
         return f"<{self.__class__.__name__} model={self.model!r}>"
