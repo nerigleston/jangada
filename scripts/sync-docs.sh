@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Sincroniza a documentação deste repo (privado) com o repo PÚBLICO jangada-docs.
+#
+# O que faz:
+#   1. Copia docs/*.md + llms.txt para um clone de nerigleston/jangada-docs.
+#   2. Reaponta os links raw/blob de jangada/master -> jangada-docs/main.
+#   3. Remove links para arquivos de CÓDIGO (privados): vira texto simples.
+#   4. Regenera llms-full.txt a partir dos docs já corrigidos.
+#   5. Commita e dá push em jangada-docs (branch main).
+#
+# Rode a partir da raiz deste repositório: bash scripts/sync-docs.sh
+set -euo pipefail
+export COPYFILE_DISABLE=1   # evita arquivos AppleDouble ._* em volume externo
+
+SRC="$(git rev-parse --show-toplevel)"
+WORK="$(mktemp -d)/jangada-docs"
+
+git clone -q git@github.com:nerigleston/jangada-docs.git "$WORK"
+mkdir -p "$WORK/docs"
+cp "$SRC"/docs/*.md "$WORK/docs/"
+cp "$SRC"/llms.txt "$WORK/llms.txt"
+
+cd "$WORK"
+
+# 2) reaponta links de documentação para o repo público
+sed -i '' \
+  -e 's#nerigleston/jangada/master/docs/#nerigleston/jangada-docs/main/docs/#g' \
+  -e 's#nerigleston/jangada/master/llms-full.txt#nerigleston/jangada-docs/main/llms-full.txt#g' \
+  llms.txt docs/*.md
+
+# 3) remove links para arquivos de código (não existem no repo público)
+sed -i '' 's#\[`tests/conftest.py`\](https://github.com/nerigleston/jangada/blob/master/tests/conftest.py)#o módulo `tests/conftest.py` do pacote#g' docs/extending.md
+sed -i '' 's#\[`examples/graph_example.py`\](https://github.com/nerigleston/jangada/blob/master/examples/graph_example.py)#os exemplos do pacote (`examples/graph_example.py`)#g' docs/flows.md
+
+# 4) regenera llms-full.txt
+{
+  echo "# jangada — documentação completa (llms-full.txt)"
+  echo
+  echo "> Camada fina e adaptável sobre os SDKs oficiais de LLM (Anthropic, OpenAI,"
+  echo "> Groq, Gemini). Troque provider/model/api_key sem mudar o resto do código."
+  echo "> Este arquivo concatena toda a documentação de docs/ para consumo em um"
+  echo "> único fetch. Instalação: pip install jangada-ai (import segue 'import jangada')."
+  echo
+  echo "Pacote no PyPI: https://pypi.org/project/jangada-ai/ — índice curto em llms.txt."
+  for f in getting-started providers parameters structured-output vision documents \
+           streaming retry-fallback cost errors flows debug extending; do
+    echo; echo "---"; echo
+    cat "docs/$f.md"
+  done
+} > llms-full.txt
+
+# 5) commita e publica se houve mudança
+if [[ -n "$(git status --porcelain)" ]]; then
+  git add -A
+  git commit -q -m "docs: sync a partir do repositório de código"
+  git push -q origin main
+  echo "jangada-docs atualizado e publicado."
+else
+  echo "Nada a sincronizar — jangada-docs já está atualizado."
+fi

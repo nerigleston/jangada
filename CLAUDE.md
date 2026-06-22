@@ -12,6 +12,20 @@ structured output (Pydantic), vision, async e fallback por erro.
 Princípio central: a complexidade de cada SDK fica isolada em um *adapter*;
 o resto da lib só conhece os tipos normalizados (`Message`, `Completion`).
 
+## ⚠️ Documentação pública vive em DOIS lugares — mantenha em sincronia
+
+Este repositório (**privado**) tem o código + a fonte da documentação em `docs/`,
+`llms.txt` e `llms-full.txt`. Há um repositório **público separado**,
+`nerigleston/jangada-docs` (branch `main`), que espelha SÓ a documentação —
+é o que os links do PyPI/README apontam e o que LLMs consomem.
+
+**Sempre que mudar qualquer `docs/*.md` ou `llms.txt` aqui, replique no repo
+público.** Não edite `jangada-docs` à mão: rode `bash scripts/sync-docs.sh`,
+que copia os docs, reaponta os links (`jangada/master` → `jangada-docs/main`),
+remove links para arquivos de código privado, regenera `llms-full.txt` e dá push.
+O `llms-full.txt` é **gerado** — nunca o edite à mão; ajuste os `docs/*.md` e
+regenere.
+
 ## Arquitetura
 
 ```

@@ -38,6 +38,18 @@ quando você troca de modelo. A jangada resolve estes:
 
 Imports são preguiçosos: `import jangada` funciona sem nenhum SDK instalado.
 
+## Documentação
+
+A documentação completa fica no repositório público **[jangada-docs](https://github.com/nerigleston/jangada-docs)**:
+
+- 📚 **Guias por tema:** https://github.com/nerigleston/jangada-docs/tree/main/docs
+- 🤖 **Para LLMs — índice:** [`llms.txt`](https://raw.githubusercontent.com/nerigleston/jangada-docs/main/llms.txt)
+- 🤖 **Para LLMs — completo:** [`llms-full.txt`](https://raw.githubusercontent.com/nerigleston/jangada-docs/main/llms-full.txt)
+- 📦 **Pacote no PyPI:** https://pypi.org/project/jangada-ai/
+
+> A fonte dos docs está aqui em `docs/`; o repo público é espelhado por
+> `scripts/sync-docs.sh`.
+
 ## Instalação
 
 ```bash
