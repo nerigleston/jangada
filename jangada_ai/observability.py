@@ -72,6 +72,7 @@ class Trace:
         self.metadata = metadata
         self._observations: list[_Observation] = []
         self._t0 = time.perf_counter()
+        self.started_at = datetime.now(timezone.utc)  # início real do lote (abertura)
 
     def log(
         self,
@@ -110,7 +111,7 @@ class Trace:
         self._observations.append(obs)
 
     def _payload(self) -> dict[str, Any]:
-        trace: dict[str, Any] = {"id": self.id}
+        trace: dict[str, Any] = {"id": self.id, "startedAt": self.started_at.isoformat()}
         if self.name:
             trace["name"] = self.name
         if self.user_id:

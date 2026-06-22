@@ -68,6 +68,19 @@ def test_startedAt_enviado_e_derivado_da_latencia():
     assert inicio0 < inicio1
 
 
+def test_trace_startedAt_enviado_e_anterior_as_observations():
+    from datetime import datetime
+
+    obs = _CapturingObs()
+    with obs.trace(name="x") as t:
+        t.log(_comp())  # sem latência: observation começa "agora" (após abrir o trace)
+    payload = obs.sent[0]
+    assert "startedAt" in payload["trace"]
+    inicio_trace = datetime.fromisoformat(payload["trace"]["startedAt"])
+    inicio_obs = datetime.fromisoformat(payload["observations"][0]["startedAt"])
+    assert inicio_trace <= inicio_obs   # o lote abre antes (ou junto) das chamadas
+
+
 def test_id_gerado_quando_nao_informado():
     obs = _CapturingObs()
     with obs.trace(name="x") as t:
