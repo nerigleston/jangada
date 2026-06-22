@@ -10,7 +10,7 @@ PDF nativo do provider — aqui, um PDF sem texto extraível levanta erro claro
 sugerindo o caminho de vision, em vez de devolver um bloco vazio em silêncio.
 
 Cada SDK pesado (pypdf, python-docx, openpyxl) é import preguiçoso e opcional
-(extra `jangada[files]`): `import jangada` continua funcionando sem eles.
+(extra `jangada[files]`): `import jangada_ai` continua funcionando sem eles.
 """
 from __future__ import annotations
 

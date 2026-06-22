@@ -3,8 +3,8 @@ from __future__ import annotations
 
 import pytest
 
-from jangada import LLM, Document
-from jangada.message import Image, ImagePart, TextPart
+from jangada_ai import LLM, Document
+from jangada_ai.message import Image, ImagePart, TextPart
 
 from .conftest import CSV_BYTES
 

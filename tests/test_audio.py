@@ -3,11 +3,11 @@ from __future__ import annotations
 
 import pytest
 
-from jangada import LLM, Audio, AudioPart
-from jangada.errors import UnsupportedError
-from jangada.message import Completion
-from jangada.providers.base import Provider
-from jangada.providers.registry import register
+from jangada_ai import LLM, Audio, AudioPart
+from jangada_ai.errors import UnsupportedError
+from jangada_ai.message import Completion
+from jangada_ai.providers.base import Provider
+from jangada_ai.providers.registry import register
 
 
 class _STTProvider(Provider):

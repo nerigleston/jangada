@@ -5,8 +5,8 @@ import struct
 
 import pytest
 
-from jangada import LLM, Detection, detect_objects
-from jangada.detect import _build_prompt, _convert, _DetectionList, image_size
+from jangada_ai import LLM, Detection, detect_objects
+from jangada_ai.detect import _build_prompt, _convert, _DetectionList, image_size
 
 
 def test_instructions_acrescenta_ao_prompt_padrao():
@@ -19,9 +19,9 @@ def test_prompt_sobrescreve_mas_instructions_soma():
     out = _build_prompt("Só carros.", target=None, max_objects=None, instructions="Em fila.")
     assert out.startswith("Só carros.")
     assert "Em fila." in out
-from jangada.message import Completion, Image
-from jangada.providers.base import Provider
-from jangada.providers.registry import register
+from jangada_ai.message import Completion, Image
+from jangada_ai.providers.base import Provider
+from jangada_ai.providers.registry import register
 
 
 def _png(width: int, height: int) -> bytes:

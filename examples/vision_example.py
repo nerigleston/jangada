@@ -5,7 +5,7 @@ A imagem vira o formato nativo de cada SDK automaticamente.
 """
 from pydantic import BaseModel
 
-from jangada import LLM, Image
+from jangada_ai import LLM, Image
 
 
 class Recibo(BaseModel):

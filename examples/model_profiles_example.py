@@ -4,7 +4,7 @@ Sem a camada de perfil, trocar gpt-4o -> gpt-5 ou gemini-2.5 -> gemini-3.5
 quebraria (400 por temperature/max_tokens/thinking_budget). O jangada normaliza
 o payload automaticamente conforme o modelo.
 """
-from jangada import LLM, Profile, register_profile
+from jangada_ai import LLM, Profile, register_profile
 
 # gpt-4o aceita temperature; gpt-5 (raciocínio) NÃO — mesma chamada, sem erro.
 for model in ["gpt-4o", "gpt-5.2"]:

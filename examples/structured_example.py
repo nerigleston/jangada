@@ -5,7 +5,7 @@ Gemini usa response_schema e Anthropic usa tool-forcing. Você não precisa sabe
 """
 from pydantic import BaseModel, Field
 
-from jangada import LLM
+from jangada_ai import LLM
 
 
 class Fatura(BaseModel):

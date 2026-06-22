@@ -6,10 +6,10 @@
 > output (Pydantic), vision, ingestão de documentos (docx/pdf/csv/xlsx),
 > streaming, async, retry com backoff e fallback automático por tipo de erro.
 
-Instalação: `pip install jangada-ai` (o nome de import segue `import jangada`).
+Instalação: `pip install jangada-ai` (importa-se como `import jangada_ai`).
 Princípio central: a complexidade de cada SDK fica isolada em um *adapter*; o
 resto da lib só conhece os tipos normalizados `Message` e `Completion`. Os
-imports dos SDKs são preguiçosos — `import jangada` funciona sem nenhum SDK
+imports dos SDKs são preguiçosos — `import jangada_ai` funciona sem nenhum SDK
 instalado.
 
 ## Documentação
@@ -47,4 +47,4 @@ instalado.
 
 - [Exemplos executáveis](https://github.com/nerigleston/jangada/tree/master/examples): scripts por recurso (vision, structured, fallback, graph, async, debug).
 - [Testes](https://github.com/nerigleston/jangada/tree/master/tests): suíte com `FakeProvider` e fixtures de documento.
-- [Código do adapter OpenAI/Groq](https://raw.githubusercontent.com/nerigleston/jangada/master/jangada/providers/openai_compat.py): referência de como um adapter traduz mensagens e params.
+- [Código do adapter OpenAI/Groq](https://raw.githubusercontent.com/nerigleston/jangada/master/jangada_ai/providers/openai_compat.py): referência de como um adapter traduz mensagens e params.

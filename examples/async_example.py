@@ -3,7 +3,7 @@ import asyncio
 
 from pydantic import BaseModel
 
-from jangada import LLM
+from jangada_ai import LLM
 
 
 class Resumo(BaseModel):

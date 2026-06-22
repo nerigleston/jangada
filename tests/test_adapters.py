@@ -9,16 +9,16 @@ from __future__ import annotations
 import pytest
 from pydantic import BaseModel
 
-from jangada.errors import (
+from jangada_ai.errors import (
     AuthError,
     BadRequestError,
     NotFoundError,
     RateLimitError,
     ServerError,
 )
-from jangada.message import Image, Message, TextPart
-from jangada.providers.anthropic import AnthropicProvider
-from jangada.providers.openai_compat import GroqProvider, OpenAIProvider
+from jangada_ai.message import Image, Message, TextPart
+from jangada_ai.providers.anthropic import AnthropicProvider
+from jangada_ai.providers.openai_compat import GroqProvider, OpenAIProvider
 
 
 class P(BaseModel):
@@ -116,7 +116,7 @@ def test_openai_stream_emite_deltas():
 
 
 def test_openai_transcribe_usa_endpoint_de_audio():
-    from jangada.message import Audio
+    from jangada_ai.message import Audio
     prov = OpenAIProvider(model="gpt-4o-transcribe")
     prov._client, ep = _oa_client(_Obj(text="transcrito", usage=None))
     comp = prov.transcribe(Audio.from_bytes(b"snd", "audio/wav", name="a.wav"), language="pt")
@@ -225,8 +225,8 @@ def test_anthropic_overloaded_529_vira_server_error():
 
 
 def test_anthropic_nao_suporta_audio():
-    from jangada.errors import UnsupportedError
-    from jangada.message import Audio
+    from jangada_ai.errors import UnsupportedError
+    from jangada_ai.message import Audio
     prov = AnthropicProvider(model="claude-opus-4-8")
     with pytest.raises(UnsupportedError):
         prov.transcribe(Audio.from_bytes(b"x", "audio/wav"))
@@ -258,7 +258,7 @@ class TestGemini:
         return _Obj(text=text, parsed=parsed, usage_metadata=meta)
 
     def test_complete_traduz_params_e_usage(self):
-        from jangada.providers.gemini import GeminiProvider
+        from jangada_ai.providers.gemini import GeminiProvider
         prov = GeminiProvider(model="gemini-2.5-flash")
         prov._client, m = self._client(self._resp("resp"))
         comp = prov.complete(MSGS, max_tokens=100, stop="X")
@@ -271,7 +271,7 @@ class TestGemini:
         assert cfg.stop_sequences == ["X"]   # str é normalizado para lista
 
     def test_parse_response_schema(self):
-        from jangada.providers.gemini import GeminiProvider
+        from jangada_ai.providers.gemini import GeminiProvider
         prov = GeminiProvider(model="gemini-2.5-flash")
         prov._client, m = self._client(self._resp(parsed=P(nome="Léo")))
         comp = prov.parse(MSGS, P)
@@ -281,14 +281,14 @@ class TestGemini:
         assert cfg.response_schema is P
 
     def test_stream(self):
-        from jangada.providers.gemini import GeminiProvider
+        from jangada_ai.providers.gemini import GeminiProvider
         prov = GeminiProvider(model="gemini-2.5-flash")
         prov._client, _ = self._client([_Obj(text="a"), _Obj(text=""), _Obj(text="b")])
         assert list(prov.stream(MSGS)) == ["a", "b"]   # chunks vazios são ignorados
 
     def test_transcribe_multimodal(self):
-        from jangada.message import Audio
-        from jangada.providers.gemini import GeminiProvider
+        from jangada_ai.message import Audio
+        from jangada_ai.providers.gemini import GeminiProvider
         prov = GeminiProvider(model="gemini-2.5-flash")
         prov._client, m = self._client(self._resp("transcrito"))
         comp = prov.transcribe(Audio.from_bytes(b"snd", "audio/mp3"), prompt="só o texto")
@@ -310,13 +310,13 @@ def test_profile_gpt5_dropa_temperature_e_renomeia_max_tokens():
 
 
 def test_profile_gpt5_chat_nao_e_afetado():
-    from jangada.profiles import apply_profile
+    from jangada_ai.profiles import apply_profile
     out, _ = apply_profile("openai", "gpt-5-chat-latest", {"temperature": 0.7})
     assert out["temperature"] == 0.7   # variante *-chat-* mantém temperature
 
 
 def test_profile_gemini3_thinking_budget_vira_level():
-    from jangada.profiles import apply_profile
+    from jangada_ai.profiles import apply_profile
     out, warnings = apply_profile("gemini", "gemini-3-pro", {"thinking_budget": 0, "temperature": 0.5})
     assert out["thinking_level"] == "minimal"
     assert "thinking_budget" not in out

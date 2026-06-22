@@ -3,9 +3,9 @@ from __future__ import annotations
 
 import pytest
 
-from jangada import Document, DocumentError
-from jangada.files import to_part
-from jangada.message import ImagePart, TextPart
+from jangada_ai import Document, DocumentError
+from jangada_ai.files import to_part
+from jangada_ai.message import ImagePart, TextPart
 
 from .conftest import CSV_BYTES
 

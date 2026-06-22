@@ -5,8 +5,8 @@ Por padrão, faz failover em: rate limit (429), timeout, erro de conexão,
 auth (401/403) nem bad request (400/422), porque trocar de provider não
 resolveria esses casos — esse comportamento é configurável via retry_on.
 """
-from jangada import LLM
-from jangada.errors import RateLimitError, ServerError
+from jangada_ai import LLM
+from jangada_ai.errors import RateLimitError, ServerError
 
 # Primário rápido e barato; se estourar, cai pro OpenAI; por fim, Claude.
 llm = LLM("groq", "llama-3.3-70b-versatile").with_fallback(

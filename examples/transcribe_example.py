@@ -2,7 +2,7 @@
 
 Suportado em OpenAI, Groq e Gemini. Anthropic não aceita áudio na API.
 """
-from jangada import LLM, Audio
+from jangada_ai import LLM, Audio
 
 # OpenAI — endpoint dedicado
 oa = LLM("openai", "gpt-4o-transcribe")

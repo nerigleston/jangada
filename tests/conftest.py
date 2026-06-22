@@ -5,9 +5,9 @@ import io
 
 import pytest
 
-from jangada.message import Completion, ImagePart, Message, TextPart
-from jangada.providers.base import Provider
-from jangada.providers.registry import register
+from jangada_ai.message import Completion, ImagePart, Message, TextPart
+from jangada_ai.providers.base import Provider
+from jangada_ai.providers.registry import register
 
 
 class FakeProvider(Provider):

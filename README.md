@@ -5,7 +5,7 @@ entre **Anthropic, OpenAI, Groq e Gemini** sem trocar o leme: você muda
 `provider / model / api_key` e o resto do código continua igual.
 
 ```python
-from jangada import LLM
+from jangada_ai import LLM
 
 llm = LLM("anthropic", "claude-opus-4-8")
 print(llm.complete("Explique {{tema}} em 2 frases.", tema="MCP").text)
@@ -42,7 +42,7 @@ quando você troca de modelo. A jangada resolve estes:
   embutido: a jangada extrai localmente (mais barato, roda em modelo sem visão)
   e só usa vision quando você pede ou quando o PDF é escaneado.
 
-Imports são preguiçosos: `import jangada` funciona sem nenhum SDK instalado.
+Imports são preguiçosos: `import jangada_ai` funciona sem nenhum SDK instalado.
 
 ## Documentação
 
@@ -123,7 +123,7 @@ LLM("gemini", "gemini-3.5-flash", temperature=0.5)          # sampling descartad
 Registre regras para modelos novos:
 
 ```python
-from jangada import Profile, register_profile
+from jangada_ai import Profile, register_profile
 register_profile("openai", r"^modelo-novo", Profile(drop=("temperature",), note="..."))
 ```
 
@@ -156,7 +156,7 @@ o `.parsed` em `result.parsed("passo")`.
 ## Vision
 
 ```python
-from jangada import Image
+from jangada_ai import Image
 
 llm.complete("O que aparece aqui?", images=["foto.jpg"])
 
@@ -170,7 +170,7 @@ Use sempre um modelo com visão.
 ## Detecção de objetos
 
 ```python
-from jangada import LLM, detect_objects
+from jangada_ai import LLM, detect_objects
 
 llm = LLM("gemini", "gemini-2.5-flash")   # funciona em qualquer modelo com visão
 for d in detect_objects(llm, "foto.png"):
@@ -188,7 +188,7 @@ todos os providers (o Gemini é o mais preciso). Veja
 ## Transcrição de áudio
 
 ```python
-from jangada import LLM
+from jangada_ai import LLM
 
 LLM("openai", "gpt-4o-transcribe").transcribe("entrevista.mp3").text
 LLM("groq", "whisper-large-v3-turbo").transcribe("entrevista.mp3", language="pt").text
@@ -202,7 +202,7 @@ Suportado em **OpenAI, Groq e Gemini**; o **Anthropic não aceita áudio** na AP
 ## Documentos (docx, pdf, csv, xlsx)
 
 ```python
-from jangada import Document
+from jangada_ai import Document
 
 # Por padrão EXTRAI O TEXTO localmente (não usa vision): mais barato e
 # funciona em qualquer modelo. Tabelas viram markdown.
@@ -293,7 +293,7 @@ res.cost    # custo total estimado
 A saída de cada passo vira variável `{{ }}` dos próximos:
 
 ```python
-from jangada import Flow
+from jangada_ai import Flow
 
 flow = (
     Flow(llm)
@@ -312,7 +312,7 @@ Quando o `Flow` linear não basta — um agente decide o próximo, ou vários ro
 em paralelo:
 
 ```python
-from jangada import Graph
+from jangada_ai import Graph
 
 # roteamento condicional
 g = Graph()

@@ -1,5 +1,5 @@
 """Retry com backoff + custo/tokens na resposta e agregado."""
-from jangada import LLM, Flow, register_price
+from jangada_ai import LLM, Flow, register_price
 
 # Retry no mesmo provider (backoff) antes de cair pro fallback.
 llm = LLM(

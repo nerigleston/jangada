@@ -1,7 +1,7 @@
 """Orquestração: roteamento condicional e execução paralela de agentes."""
 import asyncio
 
-from jangada import LLM, Graph
+from jangada_ai import LLM, Graph
 
 triagem = LLM("groq", "llama-3.3-70b-versatile", name="triagem")
 tecnico = LLM("anthropic", "claude-opus-4-8", name="tecnico")

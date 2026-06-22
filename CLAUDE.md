@@ -29,7 +29,7 @@ regenere.
 ## Arquitetura
 
 ```
-jangada/
+jangada_ai/
   message.py            # Message, Completion, TextPart, ImagePart, Image, AudioPart, Audio (tipos normalizados)
   files.py              # Document/to_part: extrai TEXTO de docx/pdf/csv/xlsx (vision só opt-in)
   detect.py             # detect_objects: bounding boxes (vision + structured), leitor de dimensões sem deps
@@ -58,7 +58,7 @@ e devolve `Completion`. Erros do SDK passam por `errors.classify()` e viram
 
 ## Invariantes — NÃO QUEBRE
 
-- **Imports preguiçosos.** `import jangada` deve funcionar sem nenhum SDK
+- **Imports preguiçosos.** `import jangada_ai` deve funcionar sem nenhum SDK
   instalado. Os SDKs só podem ser importados dentro de `_build_client` /
   `_build_async_client` ou dentro dos métodos do adapter (nunca no topo do módulo).
 - **Tipos normalizados na fronteira.** Fora dos adapters, só circula
@@ -143,7 +143,7 @@ vision). xlsx percorre TODAS as abas. PDF sem texto (escaneado) levanta
 força o caminho de imagem; imagens em `auto` já vão para vision.
 
 Deps (`pypdf`, `python-docx`, `openpyxl`) são extra opcional `jangada[files]`,
-com import preguiçoso dentro dos extractors — `import jangada` funciona sem elas.
+com import preguiçoso dentro dos extractors — `import jangada_ai` funciona sem elas.
 
 ## Testes
 
@@ -158,8 +158,8 @@ Os SDKs reais exigem chave e rede. Os testes cobrem a lógica com adapters
 Padrão ao testar:
 
 ```python
-from jangada.providers.registry import register
-from jangada.providers.base import Provider
+from jangada_ai.providers.registry import register
+from jangada_ai.providers.base import Provider
 # crie um Provider fake, registre com register("fake", lambda: FakeClass), e teste LLM/Flow/fallback.
 ```
 

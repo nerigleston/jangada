@@ -1,5 +1,5 @@
 """Params configuráveis + debug passo a passo (por agente)."""
-from jangada import LLM, Flow
+from jangada_ai import LLM, Flow
 
 # --- Params de geração comuns são first-class ---
 llm = LLM(

@@ -32,6 +32,18 @@ sed -i '' \
 sed -i '' 's#\[`tests/conftest.py`\](https://github.com/nerigleston/jangada/blob/master/tests/conftest.py)#o módulo `tests/conftest.py` do pacote#g' docs/extending.md
 sed -i '' 's#\[`examples/graph_example.py`\](https://github.com/nerigleston/jangada/blob/master/examples/graph_example.py)#os exemplos do pacote (`examples/graph_example.py`)#g' docs/flows.md
 
+# 3b) sanitiza o llms.txt: remapeia README/repo e remove links de código privado
+sed -i '' \
+  -e 's#nerigleston/jangada/master/README.md#nerigleston/jangada-docs/main/README.md#g' \
+  -e 's#(https://github.com/nerigleston/jangada)#(https://github.com/nerigleston/jangada-docs)#g' \
+  llms.txt
+sed -i '' \
+  -e '/master\/CLAUDE.md/d' \
+  -e '/tree\/master\/examples/d' \
+  -e '/tree\/master\/tests/d' \
+  -e '/providers\/openai_compat.py/d' \
+  llms.txt
+
 # 4) regenera llms-full.txt
 {
   echo "# jangada — documentação completa (llms-full.txt)"
@@ -39,7 +51,7 @@ sed -i '' 's#\[`examples/graph_example.py`\](https://github.com/nerigleston/jang
   echo "> Camada fina e adaptável sobre os SDKs oficiais de LLM (Anthropic, OpenAI,"
   echo "> Groq, Gemini). Troque provider/model/api_key sem mudar o resto do código."
   echo "> Este arquivo concatena toda a documentação de docs/ para consumo em um"
-  echo "> único fetch. Instalação: pip install jangada-ai (import segue 'import jangada')."
+  echo "> único fetch. Instalação: pip install jangada-ai (importa-se como import jangada_ai)."
   echo
   echo "Pacote no PyPI: https://pypi.org/project/jangada-ai/ — índice curto em llms.txt."
   for f in getting-started providers capabilities llm-openai llm-groq llm-gemini llm-anthropic \

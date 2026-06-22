@@ -3,7 +3,7 @@
 Funciona em qualquer provider com visão; o Gemini é o mais preciso por usar o
 formato box_2d (0–1000) nativamente. As caixas voltam em pixels absolutos.
 """
-from jangada import LLM, detect_objects
+from jangada_ai import LLM, detect_objects
 
 llm = LLM("gemini", "gemini-2.5-flash")   # ou ("openai", "gpt-4o"), etc.
 

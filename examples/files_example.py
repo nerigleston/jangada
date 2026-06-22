@@ -7,7 +7,7 @@ markdown. Vision só é usada para imagens ou quando você força mode='vision'
 
 Requer: pip install 'jangada[files]'   (pypdf, python-docx, openpyxl)
 """
-from jangada import LLM, Document
+from jangada_ai import LLM, Document
 
 llm = LLM("openai", "gpt-4o-mini")
 
