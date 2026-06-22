@@ -7,6 +7,7 @@ fallback automático entre modelos/providers conforme o tipo de erro da API.
 from . import errors, pricing, profiles
 from .client import LLM
 from .env import _auto_load, load_env
+from .detect import Detection, adetect_objects, detect_objects
 from .files import Document, DocumentError
 from .flow import Flow, FlowResult, Step
 from .graph import Graph, GraphResult
@@ -33,6 +34,9 @@ __all__ = [
     "TextPart",
     "Document",
     "DocumentError",
+    "detect_objects",
+    "adetect_objects",
+    "Detection",
     "Provider",
     "register",
     "available_providers",

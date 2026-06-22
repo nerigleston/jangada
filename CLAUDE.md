@@ -32,6 +32,7 @@ regenere.
 jangada/
   message.py            # Message, Completion, TextPart, ImagePart, Image (tipos normalizados)
   files.py              # Document/to_part: extrai TEXTO de docx/pdf/csv/xlsx (vision só opt-in)
+  detect.py             # detect_objects: bounding boxes (vision + structured), leitor de dimensões sem deps
   template.py           # motor {{ }} (regex, acesso por ponto, strict)
   errors.py             # hierarquia de erro normalizada + classify()
   client.py             # LLM: API pública (complete/parse/stream + async + retry + fallback + debug)

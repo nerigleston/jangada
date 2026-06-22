@@ -32,6 +32,9 @@ quando você troca de modelo. A jangada resolve estes:
 - **Structured output é diferente em cada um.** OpenAI `.parse`, Groq
   `json_schema`, Gemini `response_schema`, Anthropic tool-forcing — uma só
   chamada `parse()` cuida disso.
+- **Detecção de objetos sem amarrar a um provider.** `detect_objects()` devolve
+  bounding boxes em pixels e funciona em qualquer modelo com visão (vision +
+  structured output), não só no Gemini.
 - **Documentos nem sempre precisam de vision.** docx/pdf/csv/xlsx têm o texto
   embutido: a jangada extrai localmente (mais barato, roda em modelo sem visão)
   e só usa vision quando você pede ou quando o PDF é escaneado.
@@ -160,6 +163,24 @@ recibo = llm.parse("Extraia o total.", Recibo, images=[img]).parsed
 
 Imagens são bytes (path/bytes/base64) e viram o formato nativo de cada SDK.
 Use sempre um modelo com visão.
+
+## Detecção de objetos
+
+```python
+from jangada import LLM, detect_objects
+
+llm = LLM("gemini", "gemini-2.5-flash")   # funciona em qualquer modelo com visão
+for d in detect_objects(llm, "foto.png"):
+    print(d.label, d.box)                 # box = [x1, y1, x2, y2] em pixels
+
+# acrescente contexto sem perder o formato de saída:
+detect_objects(llm, "foto.png", target="todos os carros",
+               instructions="Ignore os desfocados; rotule em inglês.")
+```
+
+Bounding boxes em pixels absolutos. É vision + structured output, então roda em
+todos os providers (o Gemini é o mais preciso). Veja
+[docs/detect.md](https://github.com/nerigleston/jangada-docs/blob/main/docs/detect.md).
 
 ## Documentos (docx, pdf, csv, xlsx)
 
