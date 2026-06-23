@@ -181,7 +181,7 @@ def get_weather(city: str) -> str:
     return "25°C, ensolarado"
 
 llm = LLM("openai", "gpt-4o-mini")
-comp = llm.complete("Tempo em Recife?", tools=[get_weather])   # OpenAI/Groq
+comp = llm.complete("Tempo em Recife?", tools=[get_weather])   # OpenAI/Groq/Anthropic/Gemini
 for call in comp.tool_calls:                                    # você executa
     out = get_weather(**call.args)
     final = llm.complete("Tempo em Recife?",

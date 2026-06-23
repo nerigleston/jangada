@@ -10,7 +10,15 @@ from collections.abc import AsyncIterator, Iterator
 from typing import Any
 
 from ..errors import classify
-from ..message import Completion, ImagePart, Message, TextPart
+from ..message import (
+    Completion,
+    ImagePart,
+    Message,
+    TextPart,
+    ToolCall,
+    ToolCallPart,
+    ToolResultPart,
+)
 from ..profiles import apply_profile
 from .base import Provider
 
@@ -33,7 +41,7 @@ class AnthropicProvider(Provider):
             raise ImportError("Instale o SDK: pip install anthropic") from exc
         return AsyncAnthropic(api_key=self._resolve_api_key(), **self.client_kwargs)
 
-    # --- tradução de mensagens (com vision) ---
+    # --- tradução de mensagens (com vision e tools) ---
     def _content(self, content) -> Any:
         if isinstance(content, str):
             return content
@@ -48,14 +56,24 @@ class AnthropicProvider(Provider):
                         "source": {"type": "base64", "media_type": p.mime_type, "data": p.b64},
                     }
                 )
+            elif isinstance(p, ToolCallPart):
+                blocks.append({"type": "tool_use", "id": p.id, "name": p.name, "input": p.args})
+            elif isinstance(p, ToolResultPart):
+                blocks.append({
+                    "type": "tool_result",
+                    "tool_use_id": p.tool_call_id,
+                    "content": p.content,
+                    **({"is_error": True} if p.is_error else {}),
+                })
         return blocks
 
     def _split(self, messages) -> tuple[str | None, list[dict[str, Any]]]:
         system = "\n\n".join(
             m.content for m in messages if m.role == "system" and isinstance(m.content, str)
         ) or None
+        # role 'tool' (resultados) vira mensagem 'user' com blocos tool_result
         convo = [
-            {"role": m.role, "content": self._content(m.content)}
+            {"role": "user" if m.role == "tool" else m.role, "content": self._content(m.content)}
             for m in messages
             if m.role != "system"
         ]
@@ -65,10 +83,23 @@ class AnthropicProvider(Provider):
     def _translate(self, params) -> dict[str, Any]:
         out: dict[str, Any] = {}
         for k, v in params.items():
-            if v is None or k == "seed":
+            if v is None or k in ("seed", "tools", "tool_choice"):
                 continue
             out["stop_sequences" if k == "stop" else k] = v
         return out
+
+    def _format_tools(self, tools) -> list[dict[str, Any]]:
+        return [
+            {"name": t.name, "description": t.description, "input_schema": t.parameters}
+            for t in tools
+        ]
+
+    def _native_tool_choice(self, tc) -> dict[str, Any]:
+        if tc in ("required", "any"):
+            return {"type": "any"}
+        if tc in ("auto", "none"):
+            return {"type": tc}
+        return {"type": "tool", "name": tc}
 
     def _kwargs(self, messages, params) -> dict[str, Any]:
         system, convo = self._split(messages)
@@ -78,12 +109,21 @@ class AnthropicProvider(Provider):
         kw: dict[str, Any] = {"model": self.model, "messages": convo, **native}
         if system:
             kw["system"] = system
+        if params.get("tools"):
+            kw["tools"] = self._format_tools(params["tools"])
+            if params.get("tool_choice") is not None:
+                kw["tool_choice"] = self._native_tool_choice(params["tool_choice"])
         return kw
 
     def _completion(self, resp, parsed=None) -> Completion:
         text = "".join(
             b.text for b in resp.content if getattr(b, "type", None) == "text"
         )
+        tool_calls = [
+            ToolCall(id=getattr(b, "id", ""), name=b.name, args=dict(getattr(b, "input", None) or {}))
+            for b in resp.content
+            if getattr(b, "type", None) == "tool_use" and getattr(b, "name", None)
+        ]
         usage = None
         if getattr(resp, "usage", None):
             usage = {
@@ -91,7 +131,8 @@ class AnthropicProvider(Provider):
                 "output_tokens": resp.usage.output_tokens,
             }
         return Completion(
-            text=text, model=self.model, provider=self.name, raw=resp, usage=usage, parsed=parsed
+            text=text, model=self.model, provider=self.name, raw=resp, usage=usage,
+            parsed=parsed, tool_calls=tool_calls,
         )
 
     def _tool_kwargs(self, messages, schema, params) -> dict[str, Any]:
@@ -111,6 +152,7 @@ class AnthropicProvider(Provider):
         comp = self._completion(resp)
         comp.text = json.dumps(tool_use.input, ensure_ascii=False)
         comp.parsed = schema.model_validate(tool_use.input)
+        comp.tool_calls = []  # structured output não é uma tool call do usuário
         return comp
 
     # --- texto ---

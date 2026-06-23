@@ -102,6 +102,75 @@ def test_historico_com_tool_call_e_result_traduz_certo():
     assert msgs[2] == {"role": "tool", "tool_call_id": "call_1", "content": "25°C, ensolarado"}
 
 
+# ----------------- Anthropic -----------------
+
+def _anthropic_client(resp):
+    class Messages:
+        def __init__(self): self.calls = []
+        def create(self, **kw):
+            self.calls.append(kw)
+            return resp
+    m = Messages()
+    return _Obj(messages=m), m
+
+
+def test_anthropic_envia_tools_e_parseia_tool_use():
+    from jangada_ai.providers.anthropic import AnthropicProvider
+    prov = AnthropicProvider(model="claude-opus-4-8")
+    block = _Obj(type="tool_use", id="t1", name="get_weather", input={"city": "Recife"})
+    prov._client, m = _anthropic_client(_Obj(content=[block], usage=_Obj(input_tokens=1, output_tokens=2)))
+    comp = prov.complete([Message("user", "clima?")], tools=[to_tool(get_weather)], tool_choice="auto")
+    assert comp.tool_calls[0].name == "get_weather"
+    assert comp.tool_calls[0].args == {"city": "Recife"}
+    kw = m.calls[-1]
+    assert kw["tools"][0]["input_schema"]["properties"]["city"]
+    assert kw["tool_choice"] == {"type": "auto"}
+
+
+def test_anthropic_round_trip_tool_result_vira_user():
+    from jangada_ai.providers.anthropic import AnthropicProvider
+    prov = AnthropicProvider(model="claude-opus-4-8")
+    comp = Completion(text="", model="m", provider="anthropic",
+                      tool_calls=[ToolCall(id="t1", name="get_weather", args={"city": "Recife"})])
+    result = Message.tool_results(comp.tool_calls[0].result("25°C"))
+    _, convo = prov._split([Message("user", "clima?"), comp.assistant_message(), result])
+    # assistant com tool_use; resultado vira role 'user' com bloco tool_result
+    assert convo[1]["role"] == "assistant"
+    assert convo[1]["content"][0]["type"] == "tool_use"
+    assert convo[2]["role"] == "user"
+    assert convo[2]["content"][0] == {"type": "tool_result", "tool_use_id": "t1", "content": "25°C"}
+
+
+# ----------------- Gemini (precisa do SDK p/ os types) -----------------
+
+class TestGeminiTools:
+    def setup_method(self):
+        import pytest
+        pytest.importorskip("google.genai", reason="google-genai não instalado")
+
+    def _client(self, resp):
+        class Models:
+            def __init__(self): self.calls = []
+            def generate_content(self, **kw):
+                self.calls.append(kw)
+                return resp
+        m = Models()
+        return _Obj(models=m), m
+
+    def test_envia_function_declarations_e_parseia_function_calls(self):
+        from jangada_ai.providers.gemini import GeminiProvider
+        prov = GeminiProvider(model="gemini-2.5-flash")
+        resp = _Obj(function_calls=[_Obj(name="get_weather", args={"city": "Recife"})],
+                    usage_metadata=_Obj(prompt_token_count=1, candidates_token_count=2), text="")
+        prov._client, m = self._client(resp)
+        comp = prov.complete([Message("user", "clima?")], tools=[to_tool(get_weather)], tool_choice="auto")
+        assert comp.tool_calls[0].name == "get_weather"
+        assert comp.tool_calls[0].args == {"city": "Recife"}
+        assert comp.tool_calls[0].id == "get_weather"  # Gemini usa o nome como id
+        cfg = m.calls[-1]["config"]
+        assert cfg.tools  # tem function_declarations
+
+
 # ----------------- tool pré-pronta: Tavily (schema, sem rede) -----------------
 
 def test_tavily_tem_schema_valido():

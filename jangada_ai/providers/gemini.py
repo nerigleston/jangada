@@ -9,7 +9,16 @@ from collections.abc import AsyncIterator, Iterator
 from typing import Any
 
 from ..errors import classify
-from ..message import AudioPart, Completion, ImagePart, Message, TextPart
+from ..message import (
+    AudioPart,
+    Completion,
+    ImagePart,
+    Message,
+    TextPart,
+    ToolCall,
+    ToolCallPart,
+    ToolResultPart,
+)
 from ..profiles import apply_profile
 from .base import Provider
 
@@ -36,7 +45,7 @@ class GeminiProvider(Provider):
     def aclient(self) -> Any:
         return self.client.aio
 
-    # --- tradução de mensagens (com vision) ---
+    # --- tradução de mensagens (com vision e tools) ---
     def _contents(self, messages):
         from google.genai import types
 
@@ -44,7 +53,7 @@ class GeminiProvider(Provider):
         for m in messages:
             if m.role == "system":
                 continue
-            role = "model" if m.role == "assistant" else "user"
+            role = "model" if m.role == "assistant" else "tool" if m.role == "tool" else "user"
             parts = []
             if isinstance(m.content, str):
                 parts.append(types.Part(text=m.content))
@@ -54,6 +63,12 @@ class GeminiProvider(Provider):
                         parts.append(types.Part(text=p.text))
                     elif isinstance(p, ImagePart):
                         parts.append(types.Part.from_bytes(data=p.data, mime_type=p.mime_type))
+                    elif isinstance(p, ToolCallPart):
+                        parts.append(types.Part(function_call=types.FunctionCall(name=p.name, args=p.args)))
+                    elif isinstance(p, ToolResultPart):
+                        # Gemini casa a resposta pelo NOME (o tool_call_id é o nome no Gemini)
+                        parts.append(types.Part.from_function_response(
+                            name=p.tool_call_id, response={"result": p.content}))
             contents.append(types.Content(role=role, parts=parts))
         return contents
 
@@ -61,7 +76,7 @@ class GeminiProvider(Provider):
         # canonical -> chaves do GenerateContentConfig
         out: dict[str, Any] = {}
         for k, v in params.items():
-            if v is None:
+            if v is None or k in ("tools", "tool_choice"):
                 continue
             if k == "max_tokens":
                 out["max_output_tokens"] = v
@@ -71,6 +86,30 @@ class GeminiProvider(Provider):
             else:
                 out[k] = v  # temperature, top_p, top_k, seed passam direto
         return out
+
+    def _tools_config(self, params) -> dict[str, Any]:
+        """Monta tools + tool_config para o GenerateContentConfig."""
+        from google.genai import types
+
+        tools = params["tools"]
+        decls = [
+            types.FunctionDeclaration(
+                name=t.name, description=t.description, parameters_json_schema=t.parameters)
+            for t in tools
+        ]
+        cfg: dict[str, Any] = {
+            "tools": [types.Tool(function_declarations=decls)],
+            # passamos declarações (não callables) -> execução é manual
+            "automatic_function_calling": types.AutomaticFunctionCallingConfig(disable=True),
+        }
+        tc = params.get("tool_choice")
+        if tc is not None:
+            mode = {"auto": "AUTO", "required": "ANY", "any": "ANY", "none": "NONE"}.get(tc, "ANY")
+            fcc = types.FunctionCallingConfig(mode=mode)
+            if tc not in ("auto", "required", "any", "none"):  # nome de função
+                fcc = types.FunctionCallingConfig(mode="ANY", allowed_function_names=[tc])
+            cfg["tool_config"] = types.ToolConfig(function_calling_config=fcc)
+        return cfg
 
     def _config(self, messages, params, schema=None):
         from google.genai import types
@@ -84,6 +123,8 @@ class GeminiProvider(Provider):
         if schema is not None:
             cfg["response_mime_type"] = "application/json"
             cfg["response_schema"] = schema
+        if params.get("tools"):
+            cfg.update(self._tools_config(params))
         cfg, _ = apply_profile(self.name, self.model, cfg)
         return types.GenerateContentConfig(**cfg)
 
@@ -95,8 +136,18 @@ class GeminiProvider(Provider):
                 "input_tokens": getattr(meta, "prompt_token_count", None),
                 "output_tokens": getattr(meta, "candidates_token_count", None),
             }
+        tool_calls = [
+            ToolCall(id=fc.name, name=fc.name, args=dict(fc.args or {}))  # Gemini não tem id -> usa o nome
+            for fc in (getattr(resp, "function_calls", None) or [])
+        ]
+        # resp.text levanta se a resposta só tem function_call; protege.
+        try:
+            texto = resp.text or ""
+        except Exception:
+            texto = ""
         return Completion(
-            text=resp.text or "", model=self.model, provider=self.name, raw=resp, usage=usage, parsed=parsed
+            text=texto, model=self.model, provider=self.name, raw=resp, usage=usage,
+            parsed=parsed, tool_calls=tool_calls,
         )
 
     # --- texto ---

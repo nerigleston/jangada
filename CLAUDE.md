@@ -114,6 +114,19 @@ Se o provider falar o dialeto `chat.completions` da OpenAI, herde de
 - Gemini: `config.response_schema=Modelo` → `resp.parsed`.
 - Anthropic: tool-forcing (`tool_choice` fixo) → valida `tool_use.input`.
 
+## Tools (function calling)
+
+Baixo nível: `complete(tools=[...], tool_choice=...)`. `tools.py` normaliza
+função/Pydantic/dict em `Tool`. O modelo devolve `Completion.tool_calls`
+(`ToolCall(id,name,args)`); o usuário executa e reenvia via
+`comp.assistant_message()` + `Message.tool_results(call.result(saida))`. Tipos
+novos na fronteira: `ToolCallPart` (assistant) e `ToolResultPart` (role `tool`).
+
+Tradução por adapter: OpenAI/Groq (`tools`/`tool_calls`, results como role
+`tool`); Anthropic (`tool_use`/`tool_result`, results numa msg `user`);
+Gemini (`function_declarations`/`function_call`, results em `Content(role=tool)`,
+sem id → o nome vira o id). Ferramentas prontas ficam em `prebuilt/`.
+
 ## Vision
 
 Imagens entram como `ImagePart` (bytes + mime). Cada adapter traduz:
