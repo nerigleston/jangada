@@ -81,6 +81,27 @@ def test_trace_startedAt_enviado_e_anterior_as_observations():
     assert inicio_trace <= inicio_obs   # o lote abre antes (ou junto) das chamadas
 
 
+def test_tool_calls_vao_para_a_observation():
+    from jangada_ai.message import ToolCall
+
+    comp = Completion(
+        text="", model="gpt-4o-mini", provider="openai",
+        tool_calls=[ToolCall(id="c1", name="get_weather", args={"city": "Recife"})],
+    )
+    obs = _CapturingObs()
+    with obs.trace(name="x") as t:
+        t.log(comp, name="passo")
+    o = obs.sent[0]["observations"][0]
+    assert o["tools"] == [{"id": "c1", "name": "get_weather", "args": {"city": "Recife"}}]
+
+
+def test_sem_tool_calls_nao_envia_campo_tools():
+    obs = _CapturingObs()
+    with obs.trace(name="x") as t:
+        t.log(_comp())
+    assert "tools" not in obs.sent[0]["observations"][0]
+
+
 def test_id_gerado_quando_nao_informado():
     obs = _CapturingObs()
     with obs.trace(name="x") as t:

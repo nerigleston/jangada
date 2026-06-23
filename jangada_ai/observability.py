@@ -49,6 +49,7 @@ class _Observation:
     status: str = "OK"
     error: str | None = None
     startedAt: str | None = None  # ISO 8601 (UTC) — quando a chamada começou
+    tools: list[dict[str, Any]] | None = None  # tool calls que o modelo pediu (se houver)
 
 
 class Trace:
@@ -94,6 +95,13 @@ class Trace:
         usage = (completion.usage or {}) if completion else {}
         agora = datetime.now(timezone.utc)
         inicio = agora - timedelta(milliseconds=latency_ms) if latency_ms else agora
+        # tool calls retornadas pelo modelo, se houver (id/name/args)
+        tool_calls = completion.tool_calls if completion else None
+        tools = (
+            [{"id": tc.id, "name": tc.name, "args": tc.args} for tc in tool_calls]
+            if tool_calls
+            else None
+        )
         obs = _Observation(
             provider=provider or (completion.provider if completion else None),
             model=model or (completion.model if completion else None),
@@ -107,6 +115,7 @@ class Trace:
             status="ERROR" if error else "OK",
             error=error,
             startedAt=inicio.isoformat(),
+            tools=tools,
         )
         self._observations.append(obs)
 
