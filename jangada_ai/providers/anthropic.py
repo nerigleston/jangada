@@ -14,7 +14,6 @@ from ..mcp import split_mcp
 from ..message import (
     Completion,
     ImagePart,
-    Message,
     TextPart,
     ToolCall,
     ToolCallPart,

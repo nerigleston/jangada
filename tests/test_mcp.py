@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import pytest
 
-from jangada_ai import LLM, MCPServer
+from jangada_ai import MCPServer
 from jangada_ai.errors import UnsupportedError
 from jangada_ai.message import Completion, Message
 from jangada_ai.providers.anthropic import AnthropicProvider

@@ -16,7 +16,6 @@ from ..message import (
     AudioPart,
     Completion,
     ImagePart,
-    Message,
     TextPart,
     ToolCall,
     ToolCallPart,

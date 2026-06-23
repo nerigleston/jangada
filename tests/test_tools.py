@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from jangada_ai import LLM, Message, ToolCall, to_tool
-from jangada_ai.message import Completion, ToolCallPart, ToolResultPart
+from jangada_ai.message import Completion
 from jangada_ai.providers.openai_compat import OpenAIProvider
 
 

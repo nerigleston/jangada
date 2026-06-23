@@ -5,7 +5,7 @@ import io
 
 import pytest
 
-from jangada_ai.message import Completion, ImagePart, Message, TextPart
+from jangada_ai.message import Completion, Message
 from jangada_ai.providers.base import Provider
 from jangada_ai.providers.registry import register
 
