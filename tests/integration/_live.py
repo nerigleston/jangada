@@ -36,7 +36,7 @@ _CHAT_MODEL = {
 }
 _EMBED_MODEL = {
     "openai": "text-embedding-3-small",
-    "gemini": "text-embedding-004",
+    "gemini": "gemini-embedding-001",   # text-embedding-004 não existe na API Gemini
 }
 
 

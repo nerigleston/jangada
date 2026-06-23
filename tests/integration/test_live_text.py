@@ -23,6 +23,8 @@ def test_parse_structured(provider):
         nome: str
         idade: int
 
+    # parse() funciona em qualquer modelo: Groq cai p/ JSON Object mode quando o
+    # modelo não tem json_schema (ex.: llama-3.3-70b).
     llm = live_llm(provider)
     p = llm.parse("Extraia os dados: João tem 30 anos.", Pessoa).parsed
     assert p.nome.lower().startswith("joão") or "joao" in p.nome.lower()

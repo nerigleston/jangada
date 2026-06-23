@@ -54,6 +54,12 @@ verificar na web/context7 → alterar código → rodar `tests/test_<feature>.py
   confiável é o **client OpenAI apontando para `https://api.groq.com/openai/v1`**.
   Nosso código usa o SDK groq direto — pode falhar no real (é beta). [GroqDocs responses-api]
 - `chat.completions` não tem `top_k`.
+- **Structured output no Groq**: só alguns modelos aceitam `json_schema` —
+  `openai/gpt-oss-20b/120b`, `gpt-oss-safeguard-20b`, `meta-llama/llama-4-scout`.
+  `llama-3.3-70b-versatile` **NÃO**. A jangada detecta o 400 ("does not support
+  ... json_schema") e **cai para JSON Object mode** (`response_format={"type":
+  "json_object"}` + schema na instrução) — `parse()` funciona em qualquer modelo.
+  Fonte: console.groq.com/docs/structured-outputs. Coberto em `test_structured_fallback.py`.
 
 ### Anthropic (`providers/anthropic.py`)
 - MCP remoto via Messages API: `mcp_servers` + `MCPToolset` no `tools`, **header
@@ -63,6 +69,8 @@ verificar na web/context7 → alterar código → rodar `tests/test_<feature>.py
 
 ### Capacidades por provider (reconfirmar)
 - **Embeddings**: só OpenAI e Gemini. Anthropic/Groq **não** (Anthropic recomenda Voyage).
+  - Modelo de embedding do **Gemini**: `gemini-embedding-001` (ou `gemini-embedding-2`).
+    ⚠️ `text-embedding-004` **não existe** na API Gemini (dá 404). Fonte: ai.google.dev/gemini-api/docs/embeddings.
 - **Áudio (transcribe)**: OpenAI, Groq, Gemini. Anthropic **não** (API não aceita áudio).
 - **MCP**: Anthropic/OpenAI/Groq = remoto por URL; Gemini = sessão client-side (async).
 

@@ -16,6 +16,7 @@ from ..message import (
     AudioPart,
     Completion,
     ImagePart,
+    Message,
     TextPart,
     ToolCall,
     ToolCallPart,
@@ -156,6 +157,26 @@ class _OpenAICompatible(Provider):
             },
         }
 
+    @staticmethod
+    def _json_schema_unsupported(e: Exception) -> bool:
+        """True se o erro for 'este modelo não suporta json_schema' (ex.: Groq
+        llama-3.3-70b) — sinal para cair no JSON Object mode."""
+        msg = str(getattr(e, "message", "") or e).lower()
+        return "json_schema" in msg and "support" in msg
+
+    def _json_object_kwargs(self, messages, schema, params) -> dict[str, Any]:
+        """kwargs para JSON Object mode: injeta o schema como instrução e pede um
+        objeto JSON válido. Funciona em QUALQUER modelo (sem json_schema nativo)."""
+        esquema = json.dumps(schema.model_json_schema(), ensure_ascii=False)
+        instrucao = Message(
+            "system",
+            "Responda APENAS com um objeto JSON válido que satisfaça este JSON "
+            f"Schema, sem texto extra nem markdown:\n{esquema}",
+        )
+        kw = self._kwargs([instrucao, *messages], params)
+        kw["response_format"] = {"type": "json_object"}
+        return kw
+
     # --- MCP remoto via Responses API (server-side) ---
     def _responses_kwargs(self, messages, params) -> dict[str, Any]:
         from ..mcp import split_mcp
@@ -238,31 +259,52 @@ class _OpenAICompatible(Provider):
 
     # --- structured ---
     def parse(self, messages, schema, **params) -> Completion:
-        kw = self._kwargs(messages, params)
-        try:
-            if self.supports_parse_helper:
+        if self.supports_parse_helper:
+            kw = self._kwargs(messages, params)
+            try:
                 kw["response_format"] = schema
                 resp = self.client.chat.completions.parse(**kw)
-                return self._completion(resp, parsed=resp.choices[0].message.parsed)
-            kw["response_format"] = self._json_schema_format(schema)
+            except Exception as e:
+                raise classify(e, self.name) from e
+            return self._completion(resp, parsed=resp.choices[0].message.parsed)
+        # sem helper (Groq): json_schema; se o modelo não suportar -> JSON Object mode
+        kw = self._kwargs(messages, params)
+        kw["response_format"] = self._json_schema_format(schema)
+        try:
             resp = self.client.chat.completions.create(**kw)
         except Exception as e:
-            raise classify(e, self.name) from e
+            if not self._json_schema_unsupported(e):
+                raise classify(e, self.name) from e
+            try:
+                resp = self.client.chat.completions.create(
+                    **self._json_object_kwargs(messages, schema, params))
+            except Exception as e2:
+                raise classify(e2, self.name) from e2
         comp = self._completion(resp)
         comp.parsed = schema.model_validate_json(comp.text)
         return comp
 
     async def aparse(self, messages, schema, **params) -> Completion:
-        kw = self._kwargs(messages, params)
-        try:
-            if self.supports_parse_helper:
+        if self.supports_parse_helper:
+            kw = self._kwargs(messages, params)
+            try:
                 kw["response_format"] = schema
                 resp = await self.aclient.chat.completions.parse(**kw)
-                return self._completion(resp, parsed=resp.choices[0].message.parsed)
-            kw["response_format"] = self._json_schema_format(schema)
+            except Exception as e:
+                raise classify(e, self.name) from e
+            return self._completion(resp, parsed=resp.choices[0].message.parsed)
+        kw = self._kwargs(messages, params)
+        kw["response_format"] = self._json_schema_format(schema)
+        try:
             resp = await self.aclient.chat.completions.create(**kw)
         except Exception as e:
-            raise classify(e, self.name) from e
+            if not self._json_schema_unsupported(e):
+                raise classify(e, self.name) from e
+            try:
+                resp = await self.aclient.chat.completions.create(
+                    **self._json_object_kwargs(messages, schema, params))
+            except Exception as e2:
+                raise classify(e2, self.name) from e2
         comp = self._completion(resp)
         comp.parsed = schema.model_validate_json(comp.text)
         return comp

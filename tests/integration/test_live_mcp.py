@@ -50,17 +50,18 @@ async def test_client_resources_e_prompts(everything):
         assert all(hasattr(m, "role") for m in msgs)
 
 
-async def test_client_call_tool_add(everything):
+async def test_client_call_tool_echo(everything):
     from jangada_ai.mcp import MCPClient, _result_text
 
     cmd, args = everything
     async with MCPClient(command=cmd, args=args) as mcp:
-        res = await mcp.call_tool("add", {"a": 2, "b": 3})
-        assert "5" in _result_text(res)
+        res = await mcp.call_tool("echo", {"message": "JANGADA-OK"})
+        assert "JANGADA-OK" in _result_text(res)
 
 
 async def test_run_agent_real(everything):
-    """Agente provider-agnóstico: LLM real decide chamar a tool `add`."""
+    """Agente provider-agnóstico: o LLM real decide chamar a tool `echo` e o
+    resultado vem do servidor MCP (não da cabeça do modelo)."""
     from jangada_ai.mcp import MCPClient, run_agent
 
     llm = live_llm("openai")  # pula se faltar OPENAI_API_KEY
@@ -68,10 +69,10 @@ async def test_run_agent_real(everything):
     async with MCPClient(command=cmd, args=args) as mcp:
         comp = await run_agent(
             llm,
-            "Use a ferramenta add para somar 2 e 3 e me diga o resultado.",
+            "Use a ferramenta echo para repetir exatamente este texto: JANGADA-OK",
             client=mcp,
         )
-        assert "5" in comp.text
+        assert "JANGADA-OK" in comp.text
 
 
 @pytest.mark.parametrize("provider", ["anthropic", "openai", "groq"])
