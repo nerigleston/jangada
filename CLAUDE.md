@@ -43,7 +43,8 @@ jangada_ai/
   detect.py             # detect_objects: bounding boxes (vision + structured), leitor de dimensões sem deps
   tools.py              # Tool/to_tool: function calling (schema de função/Pydantic/dict)
   prebuilt/             # ferramentas prontas (tavily_search, ...)
-  rag/                  # RAG opcional (jangada[rag]): chunk, embed, vector_store(pgvector/mongo), busca híbrida
+  mcp.py                # MCPServer/split_mcp (remoto) + MCPClient/run_agent (cliente próprio: tools/resources/prompts/roots/sampling)
+  rag/                  # RAG opcional (jangada[rag]): chunk, embed, vector_store(pgvector/mongo), híbrido (BM25+vetorial+RRF, alpha)
   observability.py      # Observability/Trace: envia lotes de chamadas p/ plataforma
   template.py           # motor {{ }} (regex, acesso por ponto, strict)
   errors.py             # hierarquia de erro normalizada + classify()
@@ -120,6 +121,10 @@ Se o provider falar o dialeto `chat.completions` da OpenAI, herde de
 
 - OpenAI: `chat.completions.parse(response_format=Modelo)` → `.message.parsed`.
 - Groq: `response_format={"type":"json_schema",...}` + `model_validate_json`.
+  **Fallback automático**: modelo sem `json_schema` (ex.: `llama-3.3-70b`) detecta
+  o 400 e cai para **JSON Object mode** (`{"type":"json_object"}` + schema na
+  instrução) → `parse()` funciona em qualquer modelo. Os que suportam json_schema:
+  `openai/gpt-oss-*`, `llama-4-scout`.
 - Gemini: `config.response_schema=Modelo` → `resp.parsed`.
 - Anthropic: tool-forcing (`tool_choice` fixo) → valida `tool_use.input`.
 
@@ -148,6 +153,17 @@ por sessão** (Gemini: `ClientSession` em `config.tools`, **só no async**
 para o modelo que não suporta (sessão no Anthropic/OpenAI/Groq; URL no Gemini;
 sessão no Gemini sync). Atenção: function_response do Gemini usa `role="tool"`
 (convenção atual do google-genai), não `role="function"`.
+
+**Cliente próprio + agente** (`MCPClient`/`run_agent`, extra `[mcp]` = pacote
+oficial `mcp`): conecta por URL (streamable-http) ou stdio e cobre **todos os
+primitivos** — tools (`list_tools`/`call_tool`), **resources** (`list_resources`/
+`read_resource`/`resource_text`), **prompts** (`list_prompts`/`get_prompt`/
+`prompt_messages`→`list[Message]`) e os **recursos de cliente** (o server chama de
+volta) via callbacks do `ClientSession`: **roots** (`roots=[...]`), **sampling**
+(`sampling_llm=LLM(...)` — o server pede geração ao SEU LLM), **elicitation** e
+**logging**. `run_agent(llm, prompt, client=mcp)` roda o loop de tool calling
+(provider-agnóstico, usa `acomplete(None, history=..., tools=...)`). Para `parse`/
+`complete` continuarem só do histórico, `prompt=None` não injeta msg vazia.
 
 ## Vision
 
@@ -178,7 +194,12 @@ opcional (`jangada[rag]`): `chunk_text`, `vector_store(url)` (detecta
 pgvector/Mongo pela string de conexão), busca por modo `vector`/`text`/`hybrid`
 (híbrido = RRF na base; cada adapter só faz `_vector_search`/`_text_search`) e o
 orquestrador `RAG` (add_document→chunk→embed→store; ask→search→complete). Deps de
-DB são import preguiçoso — `import jangada_ai` segue leve.
+DB são import preguiçoso — `import jangada_ai` segue leve. A busca lexical do
+`InMemoryVectorStore` usa **BM25** (`rank_bm25`, no extra; cai p/ contagem de
+termos sem ele); pgvector/Mongo usam o full-text do DB. O balanço vetorial×lexical
+sai de `weights=(vetorial,texto)` ou do atalho `alpha` (0=só BM25, 1=só vetorial →
+`weights=(alpha,1-alpha)`). Nota: modelo de embedding do Gemini é
+`gemini-embedding-001` (NÃO `text-embedding-004`).
 
 ## Documentos (docx, pdf, csv, xlsx)
 
@@ -217,6 +238,15 @@ Para testar um adapter real sem rede, injete um cliente nativo falso em
 `provider._client` (ou `._aclient`) e verifique os kwargs capturados.
 
 Rode: `.venv/bin/python -m pytest` (ou os scripts em `examples/` com chaves reais).
+
+**Testes de integração (APIs reais)** ficam em `tests/integration/` e batem nos
+providers/MCP de verdade. Ficam **fora do run padrão** (`addopts = -m 'not
+integration'`); rode com `-m integration` e passe credenciais por env — veja
+`tests/integration/CLAUDE.md` (chaves, modelos, `LIVE_*`). Sem chave/SDK, cada
+teste **pula** (nunca falha). Os helpers (`_live.py`) constroem o LLM por
+`live_llm`/`live_stt`/`live_embedder` — **nunca** mutar `os.environ` num teste
+(vaza modelo p/ os outros). Já validado com mídia real (transcrição, visão+parse
+de nota, MCP egestor + `run_agent`).
 
 ## Convenções
 

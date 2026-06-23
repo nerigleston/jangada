@@ -75,9 +75,22 @@ por falta de credencial. Então é seguro rodar com só as chaves que você tem.
 ## Convenções (ao adicionar testes aqui)
 
 - Marque o módulo com `pytestmark = pytest.mark.integration`.
-- Pegue o LLM por `live_llm(provider)` / `live_embedder(provider)` de `_live.py`
-  (eles cuidam do skip por falta de chave/SDK).
-- Nada de credencial hardcoded — **sempre** via env.
+- Pegue o LLM por `live_llm` / `live_stt` / `live_embedder` de `_live.py` (eles
+  cuidam do skip por falta de chave/SDK e do modelo certo por capacidade).
+- **NUNCA mutar `os.environ`** num teste para trocar de modelo — vaza para os
+  testes seguintes (já causou `test_vision` usar um modelo de transcrição → 400).
+  Use o helper certo (`live_stt` para STT, etc.), que constrói o `LLM` direto.
+- Nada de credencial hardcoded — **sempre** via env/`.env`.
 - Asserções tolerantes a não-determinismo (ex.: `"42" in texto`, não igualdade
   exata da frase). Se um passo depende do modelo "querer" usar a tool, faça
   `skip` quando ele não usar, em vez de falhar.
+
+## Notas por capacidade (confirmadas rodando de verdade)
+
+- **Visão no Groq**: o modelo de chat padrão (`llama-3.3-70b`) é **só texto**.
+  Para vision use um multimodal: `GROQ_MODEL=meta-llama/llama-4-scout-17b-16e-instruct`.
+- **`parse()` no Groq**: funciona em qualquer modelo (json_schema quando o modelo
+  suporta; senão a lib cai p/ JSON Object mode).
+- **Embedding do Gemini**: `gemini-embedding-001` (o `text-embedding-004` dá 404).
+- **Validado end-to-end** (jun/2026): transcrição `.m4a`, visão+`parse` de nota
+  fiscal e MCP remoto real (egestor) — incluindo `run_agent` chamando as tools.
