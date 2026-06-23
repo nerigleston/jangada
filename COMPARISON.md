@@ -18,11 +18,11 @@ ganha, onde perde e quando escolher cada uma**.
 
 | Eixo | jangada (lib + observability própria) | LangChain + LangSmith | CrewAI |
 |---|---|---|---|
-| Foco | camada fina, trocar provider sem mudar código + observability self-host | framework amplo "tudo" + observability/eval SaaS | agentes por papéis (crews) |
+| Foco | camada fina, trocar provider sem mudar código + observability própria já deployada | framework amplo "tudo" + observability/eval SaaS | agentes por papéis (crews) |
 | Superfície de API | pequena e estável (`Message`/`Completion`) | enorme, muda rápido | média |
 | Curva de aprendizado | baixa | alta | média |
 | Integrações prontas | 4 providers + essenciais | **centenas** | dezenas |
-| Observability | **própria** (self-host, dados seus) | **LangSmith** — maduríssima (SaaS) | via terceiros |
+| Observability | **própria, já deployada** (AWS, dados seus) | **LangSmith** — maduríssima (SaaS) | via terceiros |
 | Multimodal nativo | vision, áudio, docs, detecção | via integrações | limitado |
 | MCP | **cliente completo** (todos primitivos) + nativo | parcial/plugins | parcial |
 | Maturidade/comunidade | nova, pequena | **gigante** | grande |
@@ -61,13 +61,13 @@ tudo já integrado** e topa a complexidade que vem junto.
 
 ## 2. Observability (back + front próprios) vs LangSmith
 
-A jangada tem **plataforma própria**: backend multi-tenant (Hono + AWS Lambda,
+A jangada tem **plataforma própria já deployada** (rodando na AWS): backend multi-tenant (Hono + AWS Lambda,
 Cognito, organizações N:N, projetos com API key, **traces** que agrupam as
 chamadas de uma request em **observations**) e um **dashboard React** (Vite +
 TanStack Query + Cognito). O SDK (`Observability`/`Trace`) manda os lotes.
 
 **Vantagens da plataforma própria**
-- ✅ **Dados são seus** (self-host): roda na sua AWS, sem mandar prompts/respostas pra terceiro — forte pra compliance/LGPD.
+- ✅ **Dados são seus**: a plataforma já está **deployada na sua AWS** (não é SaaS de terceiro) — prompts/respostas não saem da sua infra, forte pra compliance/LGPD.
 - ✅ **Sem custo por trace** de SaaS; você paga só a infra (Lambda + Postgres).
 - ✅ **Integração nativa com a lib** — custo/tokens/latência já saem normalizados de cada `Completion`.
 - ✅ **Multi-tenant de verdade** (orgs, membros, projetos, API keys com hash) — pronto pra virar produto.
