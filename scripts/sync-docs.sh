@@ -35,9 +35,12 @@ streaming retry-fallback cost observability errors flows debug extending"
 } > "$SRC/llms-full.txt"
 
 git clone -q git@github.com:nerigleston/jangada-docs.git "$WORK"
-mkdir -p "$WORK/docs"
+mkdir -p "$WORK/docs" "$WORK/examples"
 cp "$SRC"/docs/*.md "$WORK/docs/"
 cp "$SRC"/llms.txt "$WORK/llms.txt"
+# espelha os exemplos (referência pública). Limpa removidos e ignora AppleDouble.
+rm -f "$WORK"/examples/*.py
+cp "$SRC"/examples/*.py "$WORK/examples/"
 
 cd "$WORK"
 
