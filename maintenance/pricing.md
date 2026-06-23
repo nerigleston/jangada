@@ -16,10 +16,16 @@
 
 ## Pontos sensíveis
 
+- ⚠️ **ORDEM das regras** (já causou bug): `register_price` PREPENDE, então o
+  específico tem que ser registrado DEPOIS do genérico para ser checado antes.
+  Ex.: `gpt-4o` antes de `gpt-4o-mini` (senão `gpt-4o` casa com `gpt-4o-mini`).
+  Cobertura: `tests/test_pricing.py` testa as sobreposições — rode após mexer.
 - `compute_cost()` é chamado após cada sucesso e seta `Completion.cost`. Se o
-  modelo não está na tabela, o custo fica impreciso — **logar/documentar**.
-- Embeddings e áudio têm preço próprio (por token / por minuto) — conferir se
-  entram aqui ou ficam de fora.
+  modelo não está na tabela, o custo fica `None` (honesto) — não invente preço.
+- **Embeddings** já estão na tabela (só input, output=0). **Áudio** é por minuto
+  (não por token) — fica de fora do modelo atual.
+- Conferir modelos novos sem entrada e **preços que mudaram** (ex.: Claude Opus
+  caiu de 15/75 para 5/25 no 4.8).
 
 ## Regra
 

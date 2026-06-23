@@ -38,15 +38,37 @@ def compute_cost(model: str, usage: dict | None) -> float | None:
 
 
 # ---------- preços embutidos (aproximados, USD / 1M tokens) ----------
-# Ordem importa: regras mais específicas primeiro (são inseridas por último,
-# já que register_price prepende — então registramos genéricas antes).
-register_price(r"llama-3\.3-70b", 0.59, 0.79)               # Groq (aprox.)
+# Ordem: GENÉRICO primeiro, ESPECÍFICO depois. Como register_price PREPENDE, o
+# específico fica no início da lista e é checado antes (ex.: gpt-4o-mini precisa
+# vencer gpt-4o). Verificado jun/2026 — confira a página de preços do provider.
+
+# Groq (aprox.)
+register_price(r"llama-3\.1-8b", 0.05, 0.08)
+register_price(r"llama-3\.3-70b", 0.59, 0.79)
+
+# Anthropic (Claude 4.x)
+register_price(r"claude-haiku", 1.00, 5.00)                # Haiku 4.5
+register_price(r"claude-sonnet", 3.00, 15.00)             # Sonnet 4.6
+register_price(r"claude-opus", 5.00, 25.00)              # Opus 4.8 (antes 15/75 = legado)
+
+# Gemini (genérico antes do -lite, que é mais específico)
 register_price(r"gemini-2\.5-flash", 0.30, 2.50)
+register_price(r"gemini-2\.5-flash-lite", 0.10, 0.40)
+register_price(r"gemini-2\.5-pro", 1.25, 10.00)
 register_price(r"gemini-3\.1-flash-lite", 0.10, 0.40)
-register_price(r"gemini-3\.5-flash", 1.50, 9.00)            # confirmado (mai/2026)
-register_price(r"claude-haiku", 1.00, 5.00)                # aprox.
-register_price(r"claude-sonnet", 3.00, 15.00)              # aprox.
-register_price(r"claude-opus", 15.00, 75.00)               # aprox.
-register_price(r"gpt-4o-mini", 0.15, 0.60)
+register_price(r"gemini-3\.5-flash", 1.50, 9.00)
+
+# OpenAI (genérico antes dos mini/nano e do gpt-5.2)
 register_price(r"gpt-4o", 2.50, 10.00)
-register_price(r"gpt-5\.2", 1.75, 14.00)                   # confirmado (jun/2026)
+register_price(r"gpt-4o-mini", 0.15, 0.60)
+register_price(r"gpt-4\.1", 2.00, 8.00)
+register_price(r"gpt-4\.1-mini", 0.40, 1.60)
+register_price(r"gpt-4\.1-nano", 0.10, 0.40)
+register_price(r"gpt-5", 1.25, 10.00)
+register_price(r"gpt-5\.2", 1.75, 14.00)
+
+# Embeddings — só input (output = 0)
+register_price(r"text-embedding-3-small", 0.02, 0.0)       # OpenAI
+register_price(r"text-embedding-3-large", 0.13, 0.0)       # OpenAI
+register_price(r"text-embedding-ada-002", 0.10, 0.0)       # OpenAI (legado)
+register_price(r"gemini-embedding", 0.15, 0.0)             # gemini-embedding-001
