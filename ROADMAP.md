@@ -59,7 +59,11 @@ LangGraph:
 - **Interrupts** — pausar pra input humano; conecta com a **elicitation do MCP** que
   você já implementou.
 
-### B3 — Agentes por papéis + memória + delegação (vs CrewAI) · médio-alto · MÉDIA
+### B3 — Agentes por papéis + memória + delegação (vs CrewAI) · ✅ FEITO (v1)
+Entregue em `jangada_ai/agents.py` (`Agent`, `Squad` sequencial/hierárquico,
+`RAGMemory`, `plan`). Veja [docs/agents.md](docs/agents.md). O orquestrador se
+chama **`Squad`** (não "crew" — para não remeter ao CrewAI).
+
 **Tudo compõe peças existentes** — não precisa de infra nova:
 - **`Agent`**: wrapper fino sobre `run_agent` — `Agent(llm, role, goal, tools/mcp, memory)`.
 - **`Crew`/`Team`**: orquestra vários `Agent` num processo (sequencial = handoff;

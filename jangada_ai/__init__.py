@@ -23,6 +23,7 @@ from .message import (
     ToolCallPart,
     ToolResultPart,
 )
+from .agents import Agent, AgentResult, Squad, SquadResult, RAGMemory, plan
 from .mcp import MCPClient, MCPServer, run_agent
 from .observability import Observability, Trace
 from .tools import Tool, to_tool
@@ -40,6 +41,12 @@ __all__ = [
     "FlowResult",
     "Graph",
     "GraphResult",
+    "Agent",
+    "AgentResult",
+    "Squad",
+    "SquadResult",
+    "RAGMemory",
+    "plan",
     "Template",
     "Message",
     "Completion",
@@ -77,4 +84,4 @@ __all__ = [
     "apply_profile",
     "register_profile",
 ]
-__version__ = "0.19.1"
+__version__ = "0.20.0"

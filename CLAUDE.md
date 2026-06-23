@@ -44,6 +44,7 @@ jangada_ai/
   tools.py              # Tool/to_tool: function calling (schema de função/Pydantic/dict)
   prebuilt/             # ferramentas prontas (tavily_search, ...)
   mcp.py                # MCPServer/split_mcp (remoto) + MCPClient/run_agent (cliente próprio: tools/resources/prompts/roots/sampling)
+  agents.py             # Agent/Squad (orquestração multi-agente) + RAGMemory + plan — compõe run_agent/Graph/RAG
   rag/                  # RAG opcional (jangada[rag]): chunk, embed, vector_store(pgvector/mongo), híbrido (BM25+vetorial+RRF, alpha)
   observability.py      # Observability/Trace: envia lotes de chamadas p/ plataforma
   template.py           # motor {{ }} (regex, acesso por ponto, strict)
@@ -164,6 +165,22 @@ volta) via callbacks do `ClientSession`: **roots** (`roots=[...]`), **sampling**
 **logging**. `run_agent(llm, prompt, client=mcp)` roda o loop de tool calling
 (provider-agnóstico, usa `acomplete(None, history=..., tools=...)`). Para `parse`/
 `complete` continuarem só do histórico, `prompt=None` não injeta msg vazia.
+
+## Agentes e times (agents.py)
+
+Camada de orquestração multi-agente **composta** sobre o resto da lib (não há
+infra nova). Python puro — só usa `Message`/`Completion`/`to_tool`.
+
+- `Agent`: LLM + papel/objetivo + `tools=` (callables, executados localmente) e/ou
+  `mcp_client=` (só no `arun` async) + `memory=` opcional. `run`/`arun` rodam o
+  loop de tool calling até a resposta final (mesma mecânica do `run_agent`).
+- `Squad`: orquestra vários `Agent`. **Sequencial** (handoff: saída de um vira
+  contexto do próximo) ou **hierárquico** (`manager=` recebe tools
+  `delegar_para_<papel>` geradas dos membros e delega). Agrega `usage`/`cost`.
+- `RAGMemory(rag)`: memória de longo prazo (recall=busca, remember=indexa) — reusa
+  o módulo `rag/` (duck-typed, sem import obrigatório). `plan(llm, goal)`: decompõe
+  um objetivo em tarefas via structured output (`parse`).
+- **NÃO** é "crew" (evite o termo — remete ao CrewAI): o orquestrador é `Squad`.
 
 ## Vision
 

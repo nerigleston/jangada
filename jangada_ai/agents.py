@@ -1,0 +1,324 @@
+"""Agentes e times (Tema B3) — compõe `run_agent`/`Graph`/`RAG`, sem infra nova.
+
+- `Agent`: um LLM com **papel/objetivo** + tools (function calling) e/ou um
+  `MCPClient`, com **memória** opcional (longo prazo via RAG). Roda o loop de
+  tool calling até a resposta final (`run`/`arun`).
+- `Squad`: orquestra vários `Agent`. Processo **sequencial** (handoff: a saída de
+  um vira contexto do próximo) ou **hierárquico** (um `manager` que **delega**
+  subtarefas aos membros via tools geradas automaticamente).
+- `RAGMemory`: memória de longo prazo sobre um `RAG` (recall = busca; remember =
+  indexa). `plan()`: decompõe um objetivo em tarefas (structured output).
+
+Tudo aqui é Python puro (só usa `Message`/`Completion`/`to_tool` + a própria lib).
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from typing import Any, Callable
+
+from .message import Message
+from .tools import to_tool
+
+
+# ----------------------------- memória -----------------------------
+
+class RAGMemory:
+    """Memória de longo prazo sobre um `RAG` (do `jangada_ai.rag`). `recall`
+    busca trechos relevantes; `remember` indexa o que aconteceu."""
+
+    def __init__(self, rag: Any, *, k: int = 3) -> None:
+        self._rag = rag
+        self.k = k
+
+    def recall(self, query: str) -> str:
+        try:
+            results = self._rag.search(query, k=self.k)
+        except Exception:
+            return ""
+        return "\n".join(getattr(getattr(r, "chunk", None), "content", "") for r in results).strip()
+
+    def remember(self, text: str) -> None:
+        try:
+            self._rag.add_texts([text])
+        except Exception:
+            pass
+
+
+def _slug(s: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", s.lower()).strip("_") or "agente"
+
+
+def _merge_usage(acc: dict[str, int], usage: dict | None) -> None:
+    for k, v in (usage or {}).items():
+        if isinstance(v, (int, float)):
+            acc[k] = acc.get(k, 0) + v
+
+
+# ----------------------------- resultados -----------------------------
+
+@dataclass
+class AgentResult:
+    text: str
+    messages: list[Message] = field(default_factory=list)
+    usage: dict[str, int] = field(default_factory=dict)
+    cost: float = 0.0
+    iterations: int = 0
+
+
+@dataclass
+class SquadResult:
+    text: str                                   # saída do último agente (ou do manager)
+    outputs: dict[str, str] = field(default_factory=dict)   # papel -> saída
+    usage: dict[str, int] = field(default_factory=dict)
+    cost: float = 0.0
+
+
+# ----------------------------- agente -----------------------------
+
+class Agent:
+    """Um agente: LLM + papel/objetivo + tools/MCP + memória opcional.
+
+        from jangada_ai import LLM, Agent
+
+        def clima(cidade: str) -> str:
+            "Retorna o clima de uma cidade."
+            return f"ensolarado em {cidade}"
+
+        pesquisador = Agent(LLM("openai", "gpt-4o-mini"),
+                            role="Meteorologista", goal="informar o clima",
+                            tools=[clima])
+        print(pesquisador.run("Como está o clima em Recife?").text)
+
+    `tools` são **callables** (a função é executada localmente). Para um servidor
+    MCP, passe `mcp_client=MCPClient(...)` — disponível só no `arun` (async).
+    """
+
+    def __init__(
+        self,
+        llm: Any,
+        *,
+        role: str = "assistente",
+        goal: str | None = None,
+        backstory: str | None = None,
+        tools: list[Callable[..., Any]] | None = None,
+        mcp_client: Any = None,
+        memory: Any = None,
+        max_iterations: int = 8,
+    ) -> None:
+        self.llm = llm
+        self.role = role
+        self.goal = goal
+        self.backstory = backstory
+        self.mcp_client = mcp_client
+        self.memory = memory
+        self.max_iterations = max_iterations
+        # function tools: guarda o schema (Tool) e o callable por nome
+        self._tools = [to_tool(t) for t in (tools or [])]
+        self._fns: dict[str, Callable[..., Any]] = {
+            t.name: fn for t, fn in zip(self._tools, tools or [])
+        }
+
+    # --- prompts ---
+    def system_prompt(self) -> str:
+        linhas = [f"Você é {self.role}."]
+        if self.goal:
+            linhas.append(f"Seu objetivo: {self.goal}.")
+        if self.backstory:
+            linhas.append(self.backstory)
+        return " ".join(linhas)
+
+    def _initial_history(self, task: str, context: str | None) -> list[Message]:
+        partes: list[str] = []
+        if self.memory is not None:
+            lembrado = self.memory.recall(task)
+            if lembrado:
+                partes.append(f"Memória relevante:\n{lembrado}")
+        if context:
+            partes.append(f"Contexto recebido:\n{context}")
+        partes.append(f"Tarefa:\n{task}")
+        return [Message("user", "\n\n".join(partes))]
+
+    def _remember(self, task: str, resposta: str) -> None:
+        if self.memory is not None and resposta:
+            self.memory.remember(f"[{self.role}] Tarefa: {task}\nResposta: {resposta}")
+
+    # --- execução sync (function tools) ---
+    def run(self, task: str, *, context: str | None = None) -> AgentResult:
+        history = self._initial_history(task, context)
+        usage: dict[str, int] = {}
+        cost = 0.0
+        comp = None
+        i = 0
+        for i in range(1, self.max_iterations + 1):
+            comp = self.llm.complete(None, history=history, system=self.system_prompt(),
+                                     tools=self._tools or None)
+            cost += comp.cost or 0.0
+            _merge_usage(usage, comp.usage)
+            if not comp.tool_calls:
+                break
+            history.append(comp.assistant_message())
+            history.append(Message.tool_results(*[self._exec_sync(c) for c in comp.tool_calls]))
+        texto = comp.text if comp else ""
+        self._remember(task, texto)
+        return AgentResult(text=texto, messages=history, usage=usage, cost=cost, iterations=i)
+
+    def _exec_sync(self, call: Any) -> Any:
+        fn = self._fns.get(call.name)
+        if fn is None:
+            return call.result(f"tool desconhecida: {call.name}", is_error=True)
+        try:
+            return call.result(str(fn(**call.args)))
+        except Exception as e:  # erro vira tool_result p/ o modelo reagir
+            return call.result(f"erro ao executar {call.name}: {e}", is_error=True)
+
+    # --- execução async (function tools + MCP) ---
+    async def arun(self, task: str, *, context: str | None = None) -> AgentResult:
+        tools = list(self._tools)
+        if self.mcp_client is not None:
+            from .mcp import mcp_tools
+            tools += await mcp_tools(self.mcp_client)
+        history = self._initial_history(task, context)
+        usage: dict[str, int] = {}
+        cost = 0.0
+        comp = None
+        i = 0
+        for i in range(1, self.max_iterations + 1):
+            comp = await self.llm.acomplete(None, history=history, system=self.system_prompt(),
+                                            tools=tools or None)
+            cost += comp.cost or 0.0
+            _merge_usage(usage, comp.usage)
+            if not comp.tool_calls:
+                break
+            history.append(comp.assistant_message())
+            results = [await self._exec_async(c) for c in comp.tool_calls]
+            history.append(Message.tool_results(*results))
+        texto = comp.text if comp else ""
+        self._remember(task, texto)
+        return AgentResult(text=texto, messages=history, usage=usage, cost=cost, iterations=i)
+
+    async def _exec_async(self, call: Any) -> Any:
+        if call.name in self._fns:
+            try:
+                return call.result(str(self._fns[call.name](**call.args)))
+            except Exception as e:
+                return call.result(f"erro ao executar {call.name}: {e}", is_error=True)
+        if self.mcp_client is not None:
+            from .mcp import _result_text
+            try:
+                res = await self.mcp_client.call_tool(call.name, call.args)
+                return call.result(_result_text(res))
+            except Exception as e:
+                return call.result(f"erro na tool MCP {call.name}: {e}", is_error=True)
+        return call.result(f"tool desconhecida: {call.name}", is_error=True)
+
+
+# ----------------------------- time (squad) -----------------------------
+
+class Squad:
+    """Orquestra vários `Agent`.
+
+    - **Sequencial** (padrão): cada agente roda em ordem e recebe a saída do
+      anterior como contexto (handoff).
+    - **Hierárquico** (`manager=`): um agente "gerente" recebe tools
+      `delegar_para_<papel>` geradas a partir dos membros e decide a quem delegar.
+
+        squad = Squad([pesquisador, escritor])
+        print(squad.run("Escreva sobre jangadas").text)
+
+        # com gerente que delega:
+        squad = Squad([pesquisador, escritor], manager=Agent(llm, role="Gerente"))
+    """
+
+    def __init__(self, agents: list[Agent], *, manager: Agent | None = None) -> None:
+        if not agents:
+            raise ValueError("Squad precisa de pelo menos um agente.")
+        self.agents = agents
+        self.manager = manager
+
+    # --- sequencial ---
+    def _run_sequential(self, task: str) -> SquadResult:
+        contexto: str | None = None
+        outputs: dict[str, str] = {}
+        usage: dict[str, int] = {}
+        cost = 0.0
+        texto = ""
+        for agent in self.agents:
+            res = agent.run(task, context=contexto)
+            outputs[agent.role] = res.text
+            contexto = res.text          # handoff
+            texto = res.text
+            _merge_usage(usage, res.usage)
+            cost += res.cost
+        return SquadResult(text=texto, outputs=outputs, usage=usage, cost=cost)
+
+    # --- hierárquico (delegação) ---
+    def _delegation_tools(self) -> list[Callable[..., Any]]:
+        ferramentas: list[Callable[..., Any]] = []
+        for membro in self.agents:
+            def faz(m: Agent) -> Callable[[str], str]:
+                def delegar(tarefa: str) -> str:
+                    return m.run(tarefa).text
+                delegar.__name__ = f"delegar_para_{_slug(m.role)}"
+                delegar.__doc__ = (f"Delega uma subtarefa ao agente '{m.role}'"
+                                   + (f" ({m.goal})" if m.goal else "") + " e retorna a resposta dele.")
+                return delegar
+            ferramentas.append(faz(membro))
+        return ferramentas
+
+    def _manager_agent(self) -> Agent:
+        m = self.manager
+        return Agent(m.llm, role=m.role, goal=m.goal, backstory=m.backstory,
+                     tools=[*self._fns_of(m), *self._delegation_tools()],
+                     memory=m.memory, max_iterations=m.max_iterations)
+
+    @staticmethod
+    def _fns_of(agent: Agent) -> list[Callable[..., Any]]:
+        return list(agent._fns.values())
+
+    def run(self, task: str) -> SquadResult:
+        if self.manager is None:
+            return self._run_sequential(task)
+        res = self._manager_agent().run(task)
+        return SquadResult(text=res.text, outputs={self.manager.role: res.text},
+                          usage=res.usage, cost=res.cost)
+
+    async def arun(self, task: str) -> SquadResult:
+        if self.manager is not None:
+            res = await self._manager_agent().arun(task)
+            return SquadResult(text=res.text, outputs={self.manager.role: res.text},
+                              usage=res.usage, cost=res.cost)
+        contexto: str | None = None
+        outputs: dict[str, str] = {}
+        usage: dict[str, int] = {}
+        cost = 0.0
+        texto = ""
+        for agent in self.agents:
+            res = await agent.arun(task, context=contexto)
+            outputs[agent.role] = res.text
+            contexto = res.text
+            texto = res.text
+            _merge_usage(usage, res.usage)
+            cost += res.cost
+        return SquadResult(text=texto, outputs=outputs, usage=usage, cost=cost)
+
+
+# ----------------------------- planejamento -----------------------------
+
+def plan(llm: Any, goal: str, *, max_tasks: int = 5) -> list[str]:
+    """Decompõe um objetivo numa lista ordenada de tarefas (structured output).
+
+        for tarefa in plan(llm, "Lançar uma newsletter sobre IA"):
+            ...
+    """
+    from pydantic import BaseModel
+
+    class _Plano(BaseModel):
+        tarefas: list[str]
+
+    comp = llm.parse(
+        f"Decomponha o objetivo abaixo em até {max_tasks} tarefas claras, "
+        f"ordenadas e acionáveis. Objetivo:\n{goal}",
+        _Plano,
+    )
+    return list(comp.parsed.tarefas)[:max_tasks]
