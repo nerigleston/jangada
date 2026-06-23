@@ -47,6 +47,7 @@ cd "$WORK"
 # 2) reaponta links de documentação para o repo público
 sed -i '' \
   -e 's#nerigleston/jangada/master/docs/#nerigleston/jangada-docs/main/docs/#g' \
+  -e 's#nerigleston/jangada/master/examples/#nerigleston/jangada-docs/main/examples/#g' \
   -e 's#nerigleston/jangada/master/llms-full.txt#nerigleston/jangada-docs/main/llms-full.txt#g' \
   llms.txt docs/*.md
 
