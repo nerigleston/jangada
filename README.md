@@ -64,6 +64,12 @@ quando você troca de modelo. A jangada resolve estes:
 
 Imports são preguiçosos: `import jangada_ai` funciona sem nenhum SDK instalado.
 
+## Cookbook (receitas prontas)
+
+Casos reais rodáveis em [`examples/cookbook/`](examples/cookbook/): extração de
+nota fiscal (vision+structured), agente MCP, chatbot RAG, fallback multi-provider,
+transcrição+resumo e observability. Cada um é script + explicação — pra ler **e** rodar.
+
 ## Documentação
 
 A documentação completa fica no repositório público **[jangada-docs](https://github.com/nerigleston/jangada-docs)**:
