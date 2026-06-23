@@ -103,8 +103,9 @@ class _Headers:
 
 
 class _Resp:
-    def __init__(self, body=b'{"ok": true}'):
+    def __init__(self, body=b'{"ok": true}', status=200):
         self.body = body
+        self.status = status
         self.headers = _Headers()
     def __enter__(self): return self
     def __exit__(self, *a): return False
@@ -176,3 +177,42 @@ def test_tool_devolve_string_em_erro(monkeypatch):
 
     out = brave_search("python")
     assert out.startswith("Erro na busca Brave:") and "429" in out
+
+
+# ----------------- http_request: escape hatch + retry opcional -----------------
+
+import jangada_ai.prebuilt.web as web
+
+
+def test_http_request_sem_retry_devolve_corpo_de_erro(monkeypatch):
+    calls = {"n": 0}
+
+    def fake_open(url, **kw):
+        calls["n"] += 1
+        raise _http_error(503, body=b"indisponivel")
+    monkeypatch.setattr(web, "_open", fake_open)
+
+    out = http_request("http://x")          # retries=0 (padrão)
+    assert out == "HTTP 503\nindisponivel"
+    assert calls["n"] == 1                   # não repetiu
+
+
+def test_http_request_com_retry_repete_transitorio(monkeypatch):
+    monkeypatch.setattr(web.time, "sleep", lambda s: None)
+    calls = {"n": 0}
+
+    def fake_open(url, **kw):
+        calls["n"] += 1
+        if calls["n"] < 3:
+            raise _http_error(503)
+        return _Resp(body=b"ok", status=200)
+    monkeypatch.setattr(web, "_open", fake_open)
+
+    out = http_request("http://x", retries=2)
+    assert out == "HTTP 200\nok"
+    assert calls["n"] == 3
+
+
+def test_http_request_retries_nao_aparece_no_schema():
+    props = to_tool(http_request).parameters["properties"]
+    assert "retries" not in props and "timeout" not in props
