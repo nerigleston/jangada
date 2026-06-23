@@ -9,7 +9,8 @@ import json
 from collections.abc import AsyncIterator, Iterator
 from typing import Any
 
-from ..errors import classify
+from ..errors import UnsupportedError, classify
+from ..mcp import split_mcp
 from ..message import (
     Completion,
     ImagePart,
@@ -83,10 +84,36 @@ class AnthropicProvider(Provider):
     def _translate(self, params) -> dict[str, Any]:
         out: dict[str, Any] = {}
         for k, v in params.items():
-            if v is None or k in ("seed", "tools", "tool_choice"):
+            if v is None or k in ("seed", "tools", "tool_choice", "mcp_servers"):
                 continue
             out["stop_sequences" if k == "stop" else k] = v
         return out
+
+    def _apply_mcp(self, kw: dict, mcp_servers) -> None:
+        """MCP remoto via Messages API (server-side; beta). Sessão client-side não dá.
+
+        Os campos beta vão por `extra_headers`/`extra_body` para não depender da
+        tipagem da versão instalada do SDK.
+        """
+        remote, sessions = split_mcp(mcp_servers)
+        if sessions:
+            raise UnsupportedError(
+                "Anthropic só aceita MCP remoto por URL (passe MCPServer). "
+                "Para MCP client-side (sessão), use o Gemini.", provider=self.name)
+        kw["extra_headers"] = {**kw.get("extra_headers", {}),
+                               "anthropic-beta": "mcp-client-2025-11-20"}
+        servers = [
+            {"type": "url", "url": s.url, "name": s.name,
+             **({"authorization_token": s.authorization_token} if s.authorization_token else {})}
+            for s in remote
+        ]
+        toolsets = [
+            {"type": "mcp_toolset", "mcp_server_name": s.name,
+             **({"allowed_tools": s.allowed_tools} if s.allowed_tools else {})}
+            for s in remote
+        ]
+        body = {"mcp_servers": servers, "tools": [*kw.pop("tools", []), *toolsets]}
+        kw["extra_body"] = {**kw.get("extra_body", {}), **body}
 
     def _format_tools(self, tools) -> list[dict[str, Any]]:
         return [
@@ -113,6 +140,8 @@ class AnthropicProvider(Provider):
             kw["tools"] = self._format_tools(params["tools"])
             if params.get("tool_choice") is not None:
                 kw["tool_choice"] = self._native_tool_choice(params["tool_choice"])
+        if params.get("mcp_servers"):
+            self._apply_mcp(kw, params["mcp_servers"])
         return kw
 
     def _completion(self, resp, parsed=None) -> Completion:

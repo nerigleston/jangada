@@ -292,15 +292,19 @@ class LLM:
 
     # ----- texto -----
     def complete(self, prompt, *, system=None, history=None, images=None, files=None,
-                 tools=None, tool_choice=None, params=None, **variables) -> Completion:
+                 tools=None, tool_choice=None, mcp_servers=None, params=None, **variables) -> Completion:
         messages = self._messages(prompt, system, history, images, variables, files)
         extra = _tool_extra(tools, tool_choice)
+        if mcp_servers:
+            extra["mcp_servers"] = list(mcp_servers)
         return self._run("complete", messages, params, **extra)
 
     async def acomplete(self, prompt, *, system=None, history=None, images=None, files=None,
-                        tools=None, tool_choice=None, params=None, **variables) -> Completion:
+                        tools=None, tool_choice=None, mcp_servers=None, params=None, **variables) -> Completion:
         messages = self._messages(prompt, system, history, images, variables, files)
         extra = _tool_extra(tools, tool_choice)
+        if mcp_servers:
+            extra["mcp_servers"] = list(mcp_servers)
         return await self._arun("acomplete", messages, params, **extra)
 
     # ----- structured -----

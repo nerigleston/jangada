@@ -193,6 +193,23 @@ Baixo nível (você executa e reenvia). `tools=` aceita função/Pydantic/dict.
 Tools prontas em `jangada_ai.prebuilt` (ex.: `tavily_search`). Veja
 [docs/tools.md](https://github.com/nerigleston/jangada-docs/blob/main/docs/tools.md).
 
+## MCP (Model Context Protocol)
+
+```python
+from jangada_ai import LLM, MCPServer
+
+# remoto por URL — o provider executa as tools (Anthropic/OpenAI/Groq)
+llm = LLM("anthropic", "claude-opus-4-8")
+llm.complete("Liste as issues.", mcp_servers=[
+    MCPServer(url="https://mcp.exemplo.com/sse", name="github", authorization_token="TOKEN")])
+
+# Gemini é client-side (sessão), só no async: await llm.acomplete(..., mcp_servers=[session])
+```
+
+Dois modelos conforme o SDK: **remoto/URL** (Anthropic/OpenAI/Groq, server-side;
+OpenAI/Groq via Responses API) e **client-side por sessão** (Gemini, async). Veja
+[docs/mcp.md](https://github.com/nerigleston/jangada-docs/blob/main/docs/mcp.md).
+
 ## Detecção de objetos
 
 ```python

@@ -8,7 +8,8 @@ import os
 from collections.abc import AsyncIterator, Iterator
 from typing import Any
 
-from ..errors import classify
+from ..errors import UnsupportedError, classify
+from ..mcp import split_mcp
 from ..message import (
     AudioPart,
     Completion,
@@ -76,7 +77,7 @@ class GeminiProvider(Provider):
         # canonical -> chaves do GenerateContentConfig
         out: dict[str, Any] = {}
         for k, v in params.items():
-            if v is None or k in ("tools", "tool_choice"):
+            if v is None or k in ("tools", "tool_choice", "mcp_servers"):
                 continue
             if k == "max_tokens":
                 out["max_output_tokens"] = v
@@ -125,6 +126,14 @@ class GeminiProvider(Provider):
             cfg["response_schema"] = schema
         if params.get("tools"):
             cfg.update(self._tools_config(params))
+        if params.get("mcp_servers"):
+            remote, sessions = split_mcp(params["mcp_servers"])
+            if remote:
+                raise UnsupportedError(
+                    "Gemini usa MCP client-side: passe um ClientSession (pacote mcp). "
+                    "Para MCP remoto por URL use Anthropic, OpenAI ou Groq.", provider=self.name)
+            # o SDK do Gemini chama as tools do MCP automaticamente (function calling)
+            cfg["tools"] = [*cfg.get("tools", []), *sessions]
         cfg, _ = apply_profile(self.name, self.model, cfg)
         return types.GenerateContentConfig(**cfg)
 
@@ -150,8 +159,18 @@ class GeminiProvider(Provider):
             parsed=parsed, tool_calls=tool_calls,
         )
 
+    def _guard_mcp_sync(self, params) -> None:
+        """MCP por sessão no Gemini exige o cliente async (a sessão é assíncrona)."""
+        if params.get("mcp_servers"):
+            _, sessions = split_mcp(params["mcp_servers"])
+            if sessions:
+                raise UnsupportedError(
+                    "MCP client-side no Gemini é assíncrono: use acomplete().",
+                    provider=self.name)
+
     # --- texto ---
     def complete(self, messages, **params) -> Completion:
+        self._guard_mcp_sync(params)
         try:
             resp = self.client.models.generate_content(
                 model=self.model,

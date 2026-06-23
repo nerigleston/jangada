@@ -99,7 +99,7 @@ class _OpenAICompatible(Provider):
     def _translate(self, params) -> dict[str, Any]:
         out: dict[str, Any] = {}
         for k, v in params.items():
-            if v is None or k in ("top_k", "tools", "tool_choice"):
+            if v is None or k in ("top_k", "tools", "tool_choice", "mcp_servers"):
                 continue
             out[k] = v
         return out
@@ -157,8 +157,56 @@ class _OpenAICompatible(Provider):
             },
         }
 
+    # --- MCP remoto via Responses API (server-side) ---
+    def _responses_kwargs(self, messages, params) -> dict[str, Any]:
+        from ..mcp import split_mcp
+
+        remote, sessions = split_mcp(params["mcp_servers"])
+        if sessions:
+            raise classify(
+                ValueError(f"{self.name} só aceita MCP remoto por URL (passe MCPServer); "
+                           "sessão client-side é do Gemini."), self.name)
+        instructions = "\n\n".join(
+            m.content for m in messages if m.role == "system" and isinstance(m.content, str)
+        ) or None
+        input_items = [
+            {"role": m.role, "content": m.content}
+            for m in messages if m.role != "system" and isinstance(m.content, str)
+        ]
+        tools = [
+            {"type": "mcp", "server_label": s.name, "server_url": s.url,
+             "require_approval": s.require_approval,
+             **({"headers": {"Authorization": f"Bearer {s.authorization_token}"}}
+                if s.authorization_token else {}),
+             **({"allowed_tools": s.allowed_tools} if s.allowed_tools else {})}
+            for s in remote
+        ]
+        native = self._translate({k: v for k, v in params.items() if k != "mcp_servers"})
+        if "max_tokens" in native:
+            native["max_output_tokens"] = native.pop("max_tokens")
+        kw: dict[str, Any] = {"model": self.model, "input": input_items, "tools": tools, **native}
+        if instructions:
+            kw["instructions"] = instructions
+        return kw
+
+    def _responses_completion(self, resp) -> Completion:
+        usage = None
+        u = getattr(resp, "usage", None)
+        if u is not None:
+            usage = {"input_tokens": getattr(u, "input_tokens", None),
+                     "output_tokens": getattr(u, "output_tokens", None)}
+        return Completion(text=getattr(resp, "output_text", "") or "", model=self.model,
+                          provider=self.name, raw=resp, usage=usage)
+
     # --- texto ---
     def complete(self, messages, **params) -> Completion:
+        if params.get("mcp_servers"):
+            kw = self._responses_kwargs(messages, params)
+            try:
+                resp = self.client.responses.create(**kw)
+            except Exception as e:
+                raise classify(e, self.name) from e
+            return self._responses_completion(resp)
         kw = self._kwargs(messages, params)
         try:
             resp = self.client.chat.completions.create(**kw)
@@ -167,6 +215,13 @@ class _OpenAICompatible(Provider):
         return self._completion(resp)
 
     async def acomplete(self, messages, **params) -> Completion:
+        if params.get("mcp_servers"):
+            kw = self._responses_kwargs(messages, params)
+            try:
+                resp = await self.aclient.responses.create(**kw)
+            except Exception as e:
+                raise classify(e, self.name) from e
+            return self._responses_completion(resp)
         kw = self._kwargs(messages, params)
         try:
             resp = await self.aclient.chat.completions.create(**kw)

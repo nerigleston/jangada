@@ -23,6 +23,7 @@ from .message import (
     ToolCallPart,
     ToolResultPart,
 )
+from .mcp import MCPServer
 from .observability import Observability, Trace
 from .tools import Tool, to_tool
 from .pricing import compute_cost, price_for, register_price
@@ -59,6 +60,7 @@ __all__ = [
     "ToolCall",
     "ToolCallPart",
     "ToolResultPart",
+    "MCPServer",
     "Provider",
     "register",
     "available_providers",
@@ -73,4 +75,4 @@ __all__ = [
     "apply_profile",
     "register_profile",
 ]
-__version__ = "0.13.0"
+__version__ = "0.14.0"

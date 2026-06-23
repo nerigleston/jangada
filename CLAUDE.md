@@ -128,6 +128,19 @@ Tradução por adapter: OpenAI/Groq (`tools`/`tool_calls`, results como role
 Gemini (`function_declarations`/`function_call`, results em `Content(role=tool)`,
 sem id → o nome vira o id). Ferramentas prontas ficam em `prebuilt/`.
 
+## MCP (Model Context Protocol)
+
+`mcp_servers=[...]` em `complete`/`acomplete`. `mcp.py` tem `MCPServer` (remoto
+por URL) e `split_mcp` (separa URLs de sessões). Dois modelos, conforme o SDK:
+**remoto/server-side** por URL (Anthropic via Messages API `mcp_servers`+
+`MCPToolset` em extra_body/header beta; OpenAI/Groq via **Responses API**
+`tools=[{type:mcp}]` — caminho separado do `chat.completions`) e **client-side
+por sessão** (Gemini: `ClientSession` em `config.tools`, **só no async**
+`acomplete` — a sessão é assíncrona). Cada adapter levanta `UnsupportedError`
+para o modelo que não suporta (sessão no Anthropic/OpenAI/Groq; URL no Gemini;
+sessão no Gemini sync). Atenção: function_response do Gemini usa `role="tool"`
+(convenção atual do google-genai), não `role="function"`.
+
 ## Vision
 
 Imagens entram como `ImagePart` (bytes + mime). Cada adapter traduz:

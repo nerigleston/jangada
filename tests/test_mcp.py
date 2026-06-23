@@ -1,0 +1,130 @@
+"""MCP: remoto (URL) em Anthropic/OpenAI/Groq; client-side (sessão) no Gemini."""
+from __future__ import annotations
+
+import pytest
+
+from jangada_ai import LLM, MCPServer
+from jangada_ai.errors import UnsupportedError
+from jangada_ai.message import Completion, Message
+from jangada_ai.providers.anthropic import AnthropicProvider
+from jangada_ai.providers.openai_compat import GroqProvider, OpenAIProvider
+
+
+class _Obj:
+    def __init__(self, **kw):
+        self.__dict__.update(kw)
+
+
+MSGS = [Message("system", "seja breve"), Message("user", "use o MCP")]
+SRV = MCPServer(url="https://mcp.exemplo/sse", name="docs", authorization_token="t0k")
+
+
+# ----------------- Anthropic (Messages API) -----------------
+
+def _anthropic_client():
+    class Messages:
+        def __init__(self): self.calls = []
+        def create(self, **kw):
+            self.calls.append(kw)
+            return _Obj(content=[_Obj(type="text", text="ok")], usage=_Obj(input_tokens=1, output_tokens=2))
+    m = Messages()
+    return _Obj(messages=m), m
+
+
+def test_anthropic_mcp_remoto_monta_request():
+    prov = AnthropicProvider(model="claude-opus-4-8")
+    prov._client, m = _anthropic_client()
+    comp = prov.complete(MSGS, mcp_servers=[SRV])
+    kw = m.calls[-1]
+    assert kw["extra_headers"]["anthropic-beta"] == "mcp-client-2025-11-20"
+    body = kw["extra_body"]   # campos beta vão por extra_body (robusto a versão do SDK)
+    assert body["mcp_servers"][0] == {"type": "url", "url": SRV.url, "name": "docs", "authorization_token": "t0k"}
+    assert body["tools"][0] == {"type": "mcp_toolset", "mcp_server_name": "docs"}
+    assert comp.text == "ok"
+
+
+def test_anthropic_recusa_sessao_clientside():
+    prov = AnthropicProvider(model="claude-opus-4-8")
+    prov._client, _ = _anthropic_client()
+    with pytest.raises(UnsupportedError, match="MCP remoto"):
+        prov.complete(MSGS, mcp_servers=[object()])   # objeto != MCPServer = sessão
+
+
+# ----------------- OpenAI/Groq (Responses API) -----------------
+
+def _responses_client():
+    class Responses:
+        def __init__(self): self.calls = []
+        def create(self, **kw):
+            self.calls.append(kw)
+            return _Obj(output_text="resposta via mcp", usage=_Obj(input_tokens=3, output_tokens=4))
+    r = Responses()
+    return _Obj(responses=r), r
+
+
+def test_openai_mcp_usa_responses_api():
+    prov = OpenAIProvider(model="gpt-4o")
+    prov._client, r = _responses_client()
+    comp = prov.complete(MSGS, mcp_servers=[SRV], max_tokens=100)
+    kw = r.calls[-1]
+    assert kw["instructions"] == "seja breve"                 # system -> instructions
+    assert kw["input"] == [{"role": "user", "content": "use o MCP"}]
+    tool = kw["tools"][0]
+    assert tool["type"] == "mcp" and tool["server_url"] == SRV.url
+    assert tool["headers"]["Authorization"] == "Bearer t0k"
+    assert kw["max_output_tokens"] == 100                     # max_tokens -> max_output_tokens
+    assert comp.text == "resposta via mcp"
+
+
+def test_openai_sem_mcp_continua_chat_completions():
+    prov = OpenAIProvider(model="gpt-4o-mini")
+    class Ep:
+        def create(self, **kw): return _Obj(choices=[_Obj(message=_Obj(content="oi", tool_calls=None))], usage=None)
+    prov._client = _Obj(chat=_Obj(completions=Ep()))
+    assert prov.complete([Message("user", "oi")]).text == "oi"   # caminho normal intacto
+
+
+def test_groq_mcp_tambem_responses():
+    prov = GroqProvider(model="llama-3.3-70b")
+    prov._client, r = _responses_client()
+    prov.complete(MSGS, mcp_servers=[SRV])
+    assert r.calls[-1]["tools"][0]["type"] == "mcp"
+
+
+def test_openai_recusa_sessao_clientside():
+    prov = OpenAIProvider(model="gpt-4o")
+    prov._client, _ = _responses_client()
+    with pytest.raises(Exception):
+        prov.complete(MSGS, mcp_servers=[object()])
+
+
+# ----------------- Gemini (sessão client-side) -----------------
+
+class TestGeminiMCP:
+    def setup_method(self):
+        pytest.importorskip("google.genai")
+
+    def _client(self):
+        class Models:
+            def __init__(self): self.calls = []
+            def generate_content(self, **kw):
+                self.calls.append(kw)
+                return _Obj(function_calls=None,
+                            usage_metadata=_Obj(prompt_token_count=1, candidates_token_count=2), text="ok")
+        m = Models()
+        return _Obj(models=m), m
+
+    def test_recusa_url_remota(self):
+        from jangada_ai.providers.gemini import GeminiProvider
+        prov = GeminiProvider(model="gemini-2.5-flash")
+        prov._client, _ = self._client()
+        with pytest.raises(UnsupportedError, match="client-side"):
+            prov.complete([Message("user", "x")], mcp_servers=[SRV])
+
+
+def test_gemini_sessao_no_sync_exige_acomplete():
+    # não precisa do SDK: o guard roda antes de tocar no google.genai
+    from jangada_ai.providers.gemini import GeminiProvider
+    prov = GeminiProvider(model="gemini-2.5-flash")
+    with pytest.raises(UnsupportedError, match="acomplete"):
+        prov.complete([Message("user", "x")], mcp_servers=[object()])
