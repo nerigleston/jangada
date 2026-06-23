@@ -1,13 +1,10 @@
 """Ferramentas de busca: Wikipedia (dep-free, sem chave) e Brave (com chave)."""
 from __future__ import annotations
 
-import json
 import os
-import urllib.error
 import urllib.parse
-import urllib.request
 
-_UA = "jangada-ai/prebuilt (+https://pypi.org/project/jangada-ai/)"
+from ._http import ToolError, request_json
 
 
 def wikipedia_search(query: str, lang: str = "pt", max_chars: int = 2000) -> str:
@@ -24,11 +21,9 @@ def wikipedia_search(query: str, lang: str = "pt", max_chars: int = 2000) -> str
         "exintro": 1, "explaintext": 1, "redirects": 1,
     })
     url = f"https://{lang}.wikipedia.org/w/api.php?{params}"
-    req = urllib.request.Request(url, headers={"User-Agent": _UA})
     try:
-        with urllib.request.urlopen(req, timeout=15) as r:
-            data = json.load(r)
-    except (urllib.error.URLError, TimeoutError) as e:
+        data = request_json(url)
+    except ToolError as e:
         return f"Erro ao buscar na Wikipedia: {e}"
     pages = data.get("query", {}).get("pages", {})
     if not pages:
@@ -50,11 +45,10 @@ def brave_search(query: str, count: int = 5, *, api_key: str | None = None) -> s
         raise RuntimeError("Defina BRAVE_API_KEY (ou passe api_key=) para usar o Brave Search.")
     params = urllib.parse.urlencode({"q": query, "count": max(1, min(int(count), 20))})
     url = f"https://api.search.brave.com/res/v1/web/search?{params}"
-    req = urllib.request.Request(
-        url, headers={"X-Subscription-Token": key, "Accept": "application/json", "User-Agent": _UA}
-    )
-    with urllib.request.urlopen(req, timeout=15) as r:
-        data = json.load(r)
+    try:
+        data = request_json(url, headers={"X-Subscription-Token": key, "Accept": "application/json"})
+    except ToolError as e:
+        return f"Erro na busca Brave: {e}"
     results = data.get("web", {}).get("results", [])
     if not results:
         return "(sem resultados)"

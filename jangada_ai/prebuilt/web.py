@@ -4,7 +4,8 @@ from __future__ import annotations
 import re
 import urllib.error
 import urllib.request
-from typing import Any
+
+from ._http import ToolError, request
 
 _UA = "jangada-ai/prebuilt (+https://pypi.org/project/jangada-ai/)"
 
@@ -23,12 +24,9 @@ def fetch_url(url: str, max_chars: int = 8000) -> str:
     url: o endereço completo (https://...).
     max_chars: limite de caracteres do texto retornado.
     """
-    req = urllib.request.Request(url, headers={"User-Agent": _UA})
     try:
-        with urllib.request.urlopen(req, timeout=15) as r:
-            ctype = r.headers.get_content_type()
-            raw = r.read()
-    except (urllib.error.URLError, TimeoutError) as e:
+        raw, ctype = request(url)
+    except ToolError as e:
         return f"Erro ao acessar {url}: {e}"
     texto = raw.decode("utf-8", errors="replace")
     if "html" in ctype:

@@ -83,3 +83,96 @@ def test_openweather_sem_chave_levanta(monkeypatch):
     monkeypatch.delenv("OPENWEATHER_API_KEY", raising=False)
     with pytest.raises(RuntimeError, match="OPENWEATHER_API_KEY"):
         openweather("Recife")
+
+
+# ----------------- helper HTTP: rate limit, auth, timeout, não-JSON -----------------
+
+import io
+import urllib.error
+
+import jangada_ai.prebuilt._http as h
+
+
+class _Headers:
+    def __init__(self, retry_after=None):
+        self._ra = retry_after
+    def get(self, k, default=None):
+        return self._ra if k == "Retry-After" else default
+    def get_content_type(self):
+        return "application/json"
+
+
+class _Resp:
+    def __init__(self, body=b'{"ok": true}'):
+        self.body = body
+        self.headers = _Headers()
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+    def read(self): return self.body
+
+
+def _http_error(code, retry_after=None, body=b"erro"):
+    return urllib.error.HTTPError("http://x", code, "msg", _Headers(retry_after), io.BytesIO(body))
+
+
+def test_retry_no_429_e_respeita_retry_after(monkeypatch):
+    sleeps, calls = [], {"n": 0}
+    monkeypatch.setattr(h.time, "sleep", lambda s: sleeps.append(s))
+
+    def fake_open(url, *, headers, data, method, timeout):
+        calls["n"] += 1
+        if calls["n"] < 3:
+            raise _http_error(429, retry_after="2")
+        return _Resp()
+    monkeypatch.setattr(h, "_open", fake_open)
+
+    assert h.request_json("http://x") == {"ok": True}
+    assert calls["n"] == 3           # tentou 3x (2 falhas 429 + sucesso)
+    assert sleeps == [2.0, 2.0]      # respeitou o Retry-After
+
+
+def test_401_nao_faz_retry(monkeypatch):
+    monkeypatch.setattr(h.time, "sleep", lambda s: None)
+    calls = {"n": 0}
+
+    def fake_open(url, **kw):
+        calls["n"] += 1
+        raise _http_error(401)
+    monkeypatch.setattr(h, "_open", fake_open)
+
+    with pytest.raises(h.ToolError, match="Autentica"):
+        h.request_json("http://x")
+    assert calls["n"] == 1           # não repetiu
+
+
+def test_timeout_esgota_retries_e_levanta(monkeypatch):
+    monkeypatch.setattr(h.time, "sleep", lambda s: None)
+    calls = {"n": 0}
+
+    def fake_open(url, **kw):
+        calls["n"] += 1
+        raise TimeoutError("demorou")
+    monkeypatch.setattr(h, "_open", fake_open)
+
+    with pytest.raises(h.ToolError, match="rede/timeout"):
+        h.request_json("http://x", retries=2)
+    assert calls["n"] == 3           # 1 + 2 retries
+
+
+def test_resposta_nao_json_levanta(monkeypatch):
+    monkeypatch.setattr(h, "_open", lambda url, **kw: _Resp(body=b"<html>nope"))
+    with pytest.raises(h.ToolError, match="não-JSON"):
+        h.request_json("http://x")
+
+
+def test_tool_devolve_string_em_erro(monkeypatch):
+    # quando o helper falha, a ferramenta devolve texto (não levanta)
+    import jangada_ai.prebuilt.search as search
+    monkeypatch.setenv("BRAVE_API_KEY", "x")
+
+    def boom(*a, **k):
+        raise h.ToolError("Limite de requisições atingido (429).")
+    monkeypatch.setattr(search, "request_json", boom)
+
+    out = brave_search("python")
+    assert out.startswith("Erro na busca Brave:") and "429" in out

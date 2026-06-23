@@ -7,10 +7,10 @@ from __future__ import annotations
 
 import json
 import os
-import urllib.request
 from typing import Any, Literal
 
 from ..tools import Tool, to_tool
+from ._http import ToolError, request_json
 
 _ENDPOINT = "https://api.tavily.com/search"
 
@@ -43,15 +43,16 @@ def tavily_search(
         "search_depth": search_depth,
         "include_answer": True,
     }
-    req = urllib.request.Request(
-        _ENDPOINT,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"content-type": "application/json", "authorization": f"Bearer {key}"},
-        method="POST",
-    )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        data: dict[str, Any] = json.loads(resp.read())
-
+    try:
+        data: dict[str, Any] = request_json(
+            _ENDPOINT,
+            method="POST",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"content-type": "application/json", "authorization": f"Bearer {key}"},
+            timeout=timeout,
+        )
+    except ToolError as e:
+        return f"Erro na busca Tavily: {e}"
     return _format(data)
 
 
