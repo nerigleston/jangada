@@ -8,12 +8,28 @@ Uma camada fina e adaptável sobre os SDKs de LLM. Uma jangada leve que te leva
 entre **Anthropic, OpenAI, Groq e Gemini** sem trocar o leme: você muda
 `provider / model / api_key` e o resto do código continua igual.
 
+```bash
+pip install "jangada-ai[anthropic]"     # ou [openai] / [groq] / [gemini] / [all]
+```
+
 ```python
 from jangada_ai import LLM
 
 llm = LLM("anthropic", "claude-opus-4-8")
 print(llm.complete("Explique {{tema}} em 2 frases.", tema="MCP").text)
 ```
+
+**O pitch em 4 linhas — troque o provider, o resto do código não muda:**
+
+```python
+LLM("openai",    "gpt-4o-mini")        # mesma chamada .complete()/.parse()/.stream()
+LLM("groq",      "llama-3.3-70b-versatile")
+LLM("gemini",    "gemini-2.5-flash")
+LLM("anthropic", "claude-opus-4-8").with_fallback(LLM("openai", "gpt-4o-mini"))
+```
+
+A mesma API (`complete`/`parse`/`stream`, sync e async) vale para os 4 — com
+templates `{{ }}`, structured output, vision, tools/MCP, retry e fallback.
 
 ## Por que existe (as nuances que ela resolve)
 

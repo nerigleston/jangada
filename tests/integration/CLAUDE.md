@@ -1,0 +1,83 @@
+# Testes de integração (APIs reais)
+
+Diferente do resto de `tests/` (que usa fakes/mocks), estes testes **batem nas
+APIs reais** dos providers e num **servidor MCP real**. Servem para validar que o
+beta (MCP, Responses API, áudio, etc.) funciona de verdade, não só contra mock.
+
+> 💸 **Custo:** cada run gasta tokens/cota real. São testes curtos e baratos, mas
+> não são gratuitos. Rode quando quiser confirmar, não a cada commit.
+
+## Como rodar
+
+Ficam **fora do run padrão** (`addopts = -m 'not integration'`). Para rodá-los,
+use `-m integration` e passe as credenciais como variáveis de ambiente — **tudo
+via CLI**, nada fica no repo:
+
+```bash
+# só OpenAI
+OPENAI_API_KEY=sk-... .venv/bin/python -m pytest -m integration tests/integration -q
+
+# vários providers de uma vez
+OPENAI_API_KEY=sk-... ANTHROPIC_API_KEY=sk-ant-... GROQ_API_KEY=gsk_... \
+GEMINI_API_KEY=AIza... .venv/bin/python -m pytest -m integration tests/integration -q
+
+# um arquivo / um provider só
+OPENAI_API_KEY=sk-... .venv/bin/python -m pytest -m integration \
+  tests/integration/test_live_text.py -q -k openai
+```
+
+**Sem a chave de um provider, os testes dele são PULADOS (skip)** — nunca falham
+por falta de credencial. Então é seguro rodar com só as chaves que você tem.
+
+## Variáveis de ambiente
+
+### Chaves (cada uma habilita um provider)
+| Env | Provider |
+|---|---|
+| `OPENAI_API_KEY` | OpenAI |
+| `ANTHROPIC_API_KEY` | Anthropic |
+| `GROQ_API_KEY` | Groq |
+| `GEMINI_API_KEY` (ou `GOOGLE_API_KEY`) | Gemini |
+
+### Modelos (opcionais — têm default)
+| Env | Default | Usado em |
+|---|---|---|
+| `OPENAI_MODEL` / `ANTHROPIC_MODEL` / `GROQ_MODEL` / `GEMINI_MODEL` | gpt-4o-mini / claude-haiku-4-5-20251001 / llama-3.3-70b-versatile / gemini-2.5-flash | texto, tools, vision |
+| `OPENAI_EMBED_MODEL` / `GEMINI_EMBED_MODEL` | text-embedding-3-small / text-embedding-004 | embeddings |
+| `OPENAI_STT_MODEL` / `GROQ_STT_MODEL` / `GEMINI_STT_MODEL` | gpt-4o-transcribe / whisper-large-v3-turbo / gemini-2.5-flash | transcrição |
+
+### Arquivos / recursos (habilitam testes específicos)
+| Env | Habilita |
+|---|---|
+| `LIVE_AUDIO_FILE=/caminho/audio.mp3` | `test_live_capabilities.py::test_transcribe` |
+| `LIVE_IMAGE_FILE=/caminho/img.png` | `test_live_capabilities.py::test_vision` |
+| `LIVE_MCP_URL=https://seu-mcp/sse` (+ `LIVE_MCP_TOKEN`) | `test_live_mcp.py::test_mcp_remoto_serverside` |
+
+## O que cada arquivo cobre
+
+- **`test_live_text.py`** — `complete`, `parse` (structured), `stream`,
+  `acomplete`, template `{{ }}` e custo/usage. Nos 4 providers.
+- **`test_live_tools.py`** — function calling round-trip (modelo pede a tool →
+  executamos → reenviamos → resposta final com o resultado).
+- **`test_live_capabilities.py`** — embeddings (OpenAI/Gemini), transcrição e
+  vision (estes dois só com `LIVE_AUDIO_FILE` / `LIVE_IMAGE_FILE`).
+- **`test_live_mcp.py`** — MCP de verdade:
+  - **client-side** com o servidor oficial `@modelcontextprotocol/server-everything`
+    via **stdio** (precisa de **Node/`npx`** no PATH; o `npx -y` baixa na hora):
+    tools, resources, prompts e o loop `run_agent` com um LLM real.
+  - **remoto server-side** (Anthropic/OpenAI/Groq) contra `LIVE_MCP_URL`.
+
+### Pré-requisitos extras
+- **MCP**: `pip install "jangada-ai[mcp]"` + **Node/npx** (para o server-everything).
+- **embeddings/áudio/vision**: o SDK do provider (`pip install "jangada-ai[openai]"` etc.).
+  Sem o SDK, o teste é pulado com instrução.
+
+## Convenções (ao adicionar testes aqui)
+
+- Marque o módulo com `pytestmark = pytest.mark.integration`.
+- Pegue o LLM por `live_llm(provider)` / `live_embedder(provider)` de `_live.py`
+  (eles cuidam do skip por falta de chave/SDK).
+- Nada de credencial hardcoded — **sempre** via env.
+- Asserções tolerantes a não-determinismo (ex.: `"42" in texto`, não igualdade
+  exata da frase). Se um passo depende do modelo "querer" usar a tool, faça
+  `skip` quando ele não usar, em vez de falhar.

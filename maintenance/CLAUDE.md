@@ -47,8 +47,9 @@ verificar na web/context7 → alterar código → rodar `tests/test_<feature>.py
 ### OpenAI / Groq (`providers/openai_compat.py`)
 - **MCP só na Responses API** (`client.responses.create`, `tools=[{type:"mcp"}]`),
   NÃO no `chat.completions`. Caminho separado no adapter.
-- **`openai>=1.66`** para a Responses API — ⚠️ NÃO CONFIRMEI o número exato;
-  conferir em github.com/openai/openai-python/releases.
+- **`openai>=1.66`** para a Responses API — ✅ CONFIRMADO: `/v1/responses` entrou
+  na **v1.66.0 (2025-03-11)** ("api: add /v1/responses and built-in tools").
+  Fonte: openai-python CHANGELOG.md.
 - ⚠️ **Groq**: o SDK nativo tem suporte **limitado** à Responses API; o jeito
   confiável é o **client OpenAI apontando para `https://api.groq.com/openai/v1`**.
   Nosso código usa o SDK groq direto — pode falhar no real (é beta). [GroqDocs responses-api]
@@ -71,6 +72,7 @@ verificar na web/context7 → alterar código → rodar `tests/test_<feature>.py
 
 - ✅ Verificado (com fonte): suporte MCP por provider; APIs de embeddings;
   `role="tool"` (context7); `additionalProperties` proibido no Gemini; preços
-  principais (gpt-4.1/-5, Opus/Sonnet/Haiku, Gemini 2.5/embedding).
-- ⚠️ NÃO verificado (confirmar): `openai>=1.66` exato; preços de modelos "2026"
-  futuristas (gpt-5.2, gemini-3.x); preço `llama-3.1-8b`; Groq SDK ter `.responses`.
+  principais (gpt-4.1/-5, Opus/Sonnet/Haiku, Gemini 2.5/embedding);
+  **`openai>=1.66`** (Responses API entrou na 1.66.0, 2025-03-11 — CHANGELOG).
+- ⚠️ NÃO verificado (confirmar): preços de modelos "2026" futuristas (gpt-5.2,
+  gemini-3.x); preço `llama-3.1-8b`; Groq SDK ter `.responses`.
