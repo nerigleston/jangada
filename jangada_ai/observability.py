@@ -86,22 +86,36 @@ class Trace:
         provider: str | None = None,
         model: str | None = None,
         error: str | None = None,
+        tool_results: dict[str, Any] | None = None,
     ) -> None:
         """Registra uma chamada no lote. Extrai provider/model/usage/cost do Completion.
 
         `log()` é chamado DEPOIS da operação, então o início é derivado de
         `latency_ms` (agora − duração); sem latência, usa o instante atual.
+
+        `tool_results` (opcional): resultado já EXECUTADO de cada tool, para
+        registrar junto da tool call. A jangada não executa a tool — quem roda
+        é a sua aplicação; passe aqui o retorno, indexado pelo `id` (ou `name`)
+        da tool call. Ex.: `tool_results={"somar_pesos": 158.02}`.
         """
         usage = (completion.usage or {}) if completion else {}
         agora = datetime.now(timezone.utc)
         inicio = agora - timedelta(milliseconds=latency_ms) if latency_ms else agora
-        # tool calls retornadas pelo modelo, se houver (id/name/args)
+        # tool calls retornadas pelo modelo, se houver (id/name/args [+ result])
         tool_calls = completion.tool_calls if completion else None
-        tools = (
-            [{"id": tc.id, "name": tc.name, "args": tc.args} for tc in tool_calls]
-            if tool_calls
-            else None
-        )
+        if tool_calls:
+            results = tool_results or {}
+            tools: list[dict[str, Any]] | None = []
+            for tc in tool_calls:
+                entry: dict[str, Any] = {"id": tc.id, "name": tc.name, "args": tc.args}
+                # resultado executado pela aplicação (casa por id, senão por name)
+                if tc.id in results:
+                    entry["result"] = results[tc.id]
+                elif tc.name in results:
+                    entry["result"] = results[tc.name]
+                tools.append(entry)
+        else:
+            tools = None
         obs = _Observation(
             provider=provider or (completion.provider if completion else None),
             model=model or (completion.model if completion else None),

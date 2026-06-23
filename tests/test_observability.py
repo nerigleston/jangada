@@ -95,6 +95,25 @@ def test_tool_calls_vao_para_a_observation():
     assert o["tools"] == [{"id": "c1", "name": "get_weather", "args": {"city": "Recife"}}]
 
 
+def test_tool_results_anexa_resultado_executado():
+    from jangada_ai.message import ToolCall
+
+    comp = Completion(
+        text="", model="gpt-4o-mini", provider="openai",
+        tool_calls=[
+            ToolCall(id="c1", name="get_weather", args={"city": "Recife"}),
+            ToolCall(id="c2", name="somar", args={"a": 1, "b": 2}),
+        ],
+    )
+    obs = _CapturingObs()
+    with obs.trace(name="x") as t:
+        # casa por id (c1) e por name (somar)
+        t.log(comp, tool_results={"c1": "25°C", "somar": 3})
+    tools = obs.sent[0]["observations"][0]["tools"]
+    assert tools[0]["result"] == "25°C"   # casou por id
+    assert tools[1]["result"] == 3        # casou por name
+
+
 def test_sem_tool_calls_nao_envia_campo_tools():
     obs = _CapturingObs()
     with obs.trace(name="x") as t:
