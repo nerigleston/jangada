@@ -47,13 +47,26 @@ class MCPClient:
     """Cliente MCP da jangada (async). Conecta por URL (streamable-http) ou
     stdio (subprocesso). Em cima do pacote oficial `mcp` — `pip install "jangada-ai[mcp]"`.
 
+    Cobre os primitivos do MCP:
+    - **Tools** (`list_tools`/`call_tool`) — funções executáveis.
+    - **Resources** (`list_resources`/`read_resource`/`resource_text`) — dados/contexto.
+    - **Prompts** (`list_prompts`/`get_prompt`/`prompt_messages`) — templates.
+    - recursos de **cliente** (o server chama de volta): **roots** (escopo de
+      filesystem), **sampling** (o server pede uma geração ao SEU `LLM`),
+      **elicitation** (pede input ao usuário) e **logging**.
+
         from jangada_ai.mcp import MCPClient
         async with MCPClient("https://meu-mcp/mcp/") as mcp:
             tools = await mcp.list_tools()
             res = await mcp.call_tool("roll_dice", {"n_dice": 3})
+            doc = await mcp.resource_text("file:///guia.md")
+            msgs = await mcp.prompt_messages("revisar", {"texto": "..."})
 
-        # stdio (servidor local como subprocesso):
-        async with MCPClient(command="python", args=["server.py"]) as mcp:
+        # stdio + recursos de cliente (o server pode usar SEU LLM via sampling):
+        from jangada_ai import LLM
+        async with MCPClient(command="python", args=["server.py"],
+                             roots=["./workspace"],
+                             sampling_llm=LLM("openai", "gpt-4o-mini")) as mcp:
             ...
     """
 
@@ -65,6 +78,10 @@ class MCPClient:
         args: list[str] | None = None,
         env: dict[str, str] | None = None,
         headers: dict[str, str] | None = None,
+        roots: list[Any] | None = None,
+        sampling_llm: Any = None,
+        elicitation_callback: Any = None,
+        logging_callback: Any = None,
     ) -> None:
         if not url and not command:
             raise ValueError("Informe uma url (http) ou um command (stdio).")
@@ -73,8 +90,27 @@ class MCPClient:
         self.args = args or []
         self.env = env
         self.headers = headers
+        # recursos de CLIENTE (o server pode chamá-los de volta)
+        self.roots = roots
+        self.sampling_llm = sampling_llm
+        self.elicitation_callback = elicitation_callback
+        self.logging_callback = logging_callback
         self._session: Any = None
         self._stack: Any = None
+
+    def _session_callbacks(self) -> dict[str, Any]:
+        """Monta os callbacks de cliente (sampling/roots/elicitation/logging)
+        que serão passados ao ClientSession — só os que foram configurados."""
+        cb: dict[str, Any] = {}
+        if self.sampling_llm is not None:
+            cb["sampling_callback"] = make_sampling_callback(self.sampling_llm)
+        if self.roots is not None:
+            cb["list_roots_callback"] = make_roots_callback(self.roots)
+        if self.elicitation_callback is not None:
+            cb["elicitation_callback"] = self.elicitation_callback
+        if self.logging_callback is not None:
+            cb["logging_callback"] = self.logging_callback
+        return cb
 
     async def __aenter__(self) -> "MCPClient":
         from contextlib import AsyncExitStack
@@ -93,7 +129,8 @@ class MCPClient:
             from mcp.client.stdio import StdioServerParameters, stdio_client
             params = StdioServerParameters(command=self.command, args=self.args, env=self.env)
             read, write = await self._stack.enter_async_context(stdio_client(params))
-        self._session = await self._stack.enter_async_context(ClientSession(read, write))
+        self._session = await self._stack.enter_async_context(
+            ClientSession(read, write, **self._session_callbacks()))
         await self._session.initialize()
         return self
 
@@ -102,11 +139,109 @@ class MCPClient:
             await self._stack.aclose()
         self._session = None
 
+    # ---- Tools ----
     async def list_tools(self) -> Any:
         return (await self._session.list_tools()).tools
 
     async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
         return await self._session.call_tool(name, arguments)
+
+    # ---- Resources (dados/contexto que o server expõe) ----
+    async def list_resources(self) -> Any:
+        return (await self._session.list_resources()).resources
+
+    async def read_resource(self, uri: Any) -> Any:
+        return await self._session.read_resource(uri)
+
+    async def resource_text(self, uri: Any) -> str:
+        """Lê um resource e devolve só o texto concatenado (ignora binários)."""
+        res = await self._session.read_resource(uri)
+        partes = [getattr(c, "text", None) for c in getattr(res, "contents", [])]
+        return "\n".join(t for t in partes if t)
+
+    # ---- Prompts (templates reutilizáveis que o server expõe) ----
+    async def list_prompts(self) -> Any:
+        return (await self._session.list_prompts()).prompts
+
+    async def get_prompt(self, name: str, arguments: dict[str, str] | None = None) -> Any:
+        return await self._session.get_prompt(name, arguments)
+
+    async def prompt_messages(self, name: str, arguments: dict[str, str] | None = None) -> list[Any]:
+        """Pega um prompt do server e converte em `list[Message]` da jangada
+        (pronto para `history=`/`complete`)."""
+        from .message import Message
+
+        res = await self._session.get_prompt(name, arguments)
+        return [Message(m.role, getattr(m.content, "text", None) or "") for m in res.messages]
+
+    # ---- Logging (nível de log que o server deve mandar) ----
+    async def set_logging_level(self, level: str) -> Any:
+        return await self._session.set_logging_level(level)
+
+
+# ---------------- recursos de cliente: callbacks p/ o ClientSession ----------------
+
+
+def _to_root(r: Any) -> Any:
+    """Normaliza um root em `mcp.types.Root` (uri file:// + name). Aceita `Root`,
+    str (caminho), (caminho, nome) ou dict."""
+    import os
+
+    from mcp import types as t
+
+    if isinstance(r, t.Root):
+        return r
+    if isinstance(r, dict):
+        return t.Root(**r)
+    if isinstance(r, (tuple, list)):
+        uri, name = str(r[0]), (r[1] if len(r) > 1 else None)
+    else:
+        uri, name = str(r), None
+    if not uri.startswith("file://"):
+        uri = "file://" + os.path.abspath(uri)
+    return t.Root(uri=uri, name=name)
+
+
+def make_roots_callback(roots: list[Any]) -> Any:
+    """Cria um `list_roots_callback`: o server pergunta quais diretórios pode usar
+    e o client responde com a lista (escopo de filesystem)."""
+    from mcp import types as t
+
+    normalizados = [_to_root(r) for r in roots]
+
+    async def callback(context: Any) -> Any:
+        return t.ListRootsResult(roots=normalizados)
+
+    return callback
+
+
+def make_sampling_callback(llm: Any) -> Any:
+    """Cria um `sampling_callback`: o SERVER pede uma geração de LLM e o client a
+    executa com o `LLM` da jangada — o server fica model-independent e quem paga/
+    controla é o cliente (você). Espelha `sampling/createMessage`."""
+    from mcp import types as t
+
+    from .message import Message
+
+    async def callback(context: Any, params: Any) -> Any:
+        history = [
+            Message(m.role, getattr(m.content, "text", None) or "")
+            for m in params.messages
+        ]
+        comp = await llm.acomplete(
+            None,
+            history=history,
+            system=getattr(params, "systemPrompt", None),
+            max_tokens=getattr(params, "maxTokens", None),
+        )
+        return t.CreateMessageResult(
+            role="assistant",
+            content=t.TextContent(type="text", text=comp.text),
+            model=getattr(comp, "model", None) or "jangada",
+            stopReason="endTurn",
+        )
+
+    return callback
 
 
 async def mcp_tools(client: Any) -> list["Tool"]:  # noqa: F821

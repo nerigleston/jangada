@@ -170,6 +170,87 @@ async def test_run_agent_loop_mcp():
     assert llm.seen_tools[0].name == "roll_dice"   # tools vieram do MCP (list_tools)
 
 
+# ----------------- recursos novos do MCPClient (resources/prompts/roots/sampling) -----------------
+
+
+class _FakeSession:
+    """Sessão MCP fake: ecoa resources/prompts; sem rede."""
+    async def list_resources(self):
+        return _Obj(resources=[_Obj(uri="file:///guia.md", name="guia")])
+
+    async def read_resource(self, uri):
+        return _Obj(contents=[_Obj(text="conteúdo do "), _Obj(text=str(uri)), _Obj(text="", blob=b"x")])
+
+    async def list_prompts(self):
+        return _Obj(prompts=[_Obj(name="revisar")])
+
+    async def get_prompt(self, name, arguments=None):
+        return _Obj(messages=[
+            _Obj(role="system", content=_Obj(text="seja crítico")),
+            _Obj(role="user", content=_Obj(text=f"{name}:{arguments}")),
+        ])
+
+
+async def test_resource_text_concatena_so_texto():
+    from jangada_ai.mcp import MCPClient
+    mcp = MCPClient("http://x")
+    mcp._session = _FakeSession()
+    assert await mcp.resource_text("file:///guia.md") == "conteúdo do \nfile:///guia.md"
+
+
+async def test_prompt_messages_vira_messages_da_jangada():
+    from jangada_ai.mcp import MCPClient
+    mcp = MCPClient("http://x")
+    mcp._session = _FakeSession()
+    msgs = await mcp.prompt_messages("revisar", {"texto": "oi"})
+    assert [m.role for m in msgs] == ["system", "user"]
+    assert msgs[0].content == "seja crítico"
+    assert "revisar:" in msgs[1].content
+
+
+def test_to_root_normaliza_caminho_e_tupla():
+    pytest.importorskip("mcp")
+    from jangada_ai.mcp import _to_root
+    r = _to_root("./workspace")
+    assert str(r.uri).startswith("file://") and "workspace" in str(r.uri)
+    r2 = _to_root(("/tmp/dados", "Dados"))
+    assert r2.name == "Dados" and str(r2.uri) == "file:///tmp/dados"
+
+
+async def test_sampling_callback_usa_o_llm_da_jangada():
+    pytest.importorskip("mcp")
+    from mcp import types as t
+
+    from jangada_ai.mcp import make_sampling_callback
+
+    class _LLM:
+        async def acomplete(self, prompt, *, history=None, system=None, max_tokens=None):
+            self.system = system
+            return Completion(text=f"resp[{history[-1].content}]", model="m", provider="fake")
+
+    llm = _LLM()
+    cb = make_sampling_callback(llm)
+    params = _Obj(
+        messages=[t.SamplingMessage(role="user", content=t.TextContent(type="text", text="analise"))],
+        systemPrompt="seja expert", maxTokens=100,
+    )
+    res = await cb(None, params)
+    assert isinstance(res, t.CreateMessageResult)
+    assert res.content.text == "resp[analise]"
+    assert res.role == "assistant" and llm.system == "seja expert"
+
+
+def test_session_callbacks_so_inclui_o_configurado():
+    pytest.importorskip("mcp")
+    from jangada_ai.mcp import MCPClient
+
+    class _DummyLLM: ...
+    mcp = MCPClient("http://x", roots=["./w"], sampling_llm=_DummyLLM())
+    cbs = mcp._session_callbacks()
+    assert set(cbs) == {"list_roots_callback", "sampling_callback"}   # elicitation/logging ausentes
+    assert MCPClient("http://x")._session_callbacks() == {}           # nada configurado -> vazio
+
+
 def test_prompt_none_continua_so_do_historico():
     from jangada_ai import LLM
     llm = LLM("fake", "m")   # FakeProvider (conftest) ecoa a última mensagem em .raw

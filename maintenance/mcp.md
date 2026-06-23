@@ -18,6 +18,21 @@
   `stdio_client`/`StdioServerParameters`; `list_tools().tools`, `call_tool().content`.
   https://github.com/modelcontextprotocol/python-sdk
 
+### Primitivos completos no `MCPClient` (verificado na API instalada)
+O `MCPClient` cobre todos os primitivos, não só tools:
+- **Resources**: `list_resources().resources`, `read_resource(uri)` (uri `AnyUrl`
+  na versão instalada; passamos str que o pydantic coage), `.contents[].text`.
+- **Prompts**: `list_prompts().prompts`, `get_prompt(name, arguments: dict[str,str])`
+  → `.messages[]` (`PromptMessage(role, content)` com `content.text`).
+- **Recursos de cliente** = callbacks no `ClientSession.__init__`:
+  `sampling_callback`, `elicitation_callback`, `list_roots_callback`,
+  `logging_callback` (confirmado na assinatura real). Shapes:
+  - sampling: `callback(context, params)` → `CreateMessageResult(role, content=TextContent, model, stopReason)`; params tem `messages` (`SamplingMessage`), `systemPrompt`, `maxTokens`.
+  - roots: `callback(context)` → `ListRootsResult(roots=[Root(uri="file://...", name)])`.
+  - capability de roots só é anunciada se o callback for passado.
+- [ ] Reconfirmar se `read_resource` passou a aceitar `str` puro (migration v2 diz
+  que sim; versão instalada ainda tipa `AnyUrl`).
+
 - [ ] **Anthropic** — Messages API, param `mcp_servers` + `MCPToolset` no `tools`.
   ⚠️ **Header beta**: hoje `anthropic-beta: mcp-client-2025-11-20` (era
   `2025-04-04`). Conferir a versão atual! https://docs.claude.com/en/docs/agents-and-tools/mcp-connector
