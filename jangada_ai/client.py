@@ -24,6 +24,19 @@ def _as_audio(audio) -> AudioPart:
     return Audio.from_path(audio)
 
 
+def _tool_extra(tools, tool_choice) -> dict[str, Any]:
+    """Monta os kwargs de ferramentas para o provider (só quando há tools)."""
+    from .tools import normalize_tools
+
+    norm = normalize_tools(tools)
+    if not norm:
+        return {}
+    extra: dict[str, Any] = {"tools": norm}
+    if tool_choice is not None:
+        extra["tool_choice"] = tool_choice
+    return extra
+
+
 class LLM:
     """Ponto de entrada único. Veja o README para detalhes de cada recurso."""
 
@@ -260,13 +273,17 @@ class LLM:
         return await self._arun_audio("atranscribe", _as_audio(audio), opts)
 
     # ----- texto -----
-    def complete(self, prompt, *, system=None, history=None, images=None, files=None, params=None, **variables) -> Completion:
+    def complete(self, prompt, *, system=None, history=None, images=None, files=None,
+                 tools=None, tool_choice=None, params=None, **variables) -> Completion:
         messages = self._messages(prompt, system, history, images, variables, files)
-        return self._run("complete", messages, params)
+        extra = _tool_extra(tools, tool_choice)
+        return self._run("complete", messages, params, **extra)
 
-    async def acomplete(self, prompt, *, system=None, history=None, images=None, files=None, params=None, **variables) -> Completion:
+    async def acomplete(self, prompt, *, system=None, history=None, images=None, files=None,
+                        tools=None, tool_choice=None, params=None, **variables) -> Completion:
         messages = self._messages(prompt, system, history, images, variables, files)
-        return await self._arun("acomplete", messages, params)
+        extra = _tool_extra(tools, tool_choice)
+        return await self._arun("acomplete", messages, params, **extra)
 
     # ----- structured -----
     def parse(self, prompt, schema, *, system=None, history=None, images=None, files=None, params=None, **variables) -> Completion:

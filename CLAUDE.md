@@ -33,6 +33,9 @@ jangada_ai/
   message.py            # Message, Completion, TextPart, ImagePart, Image, AudioPart, Audio (tipos normalizados)
   files.py              # Document/to_part: extrai TEXTO de docx/pdf/csv/xlsx (vision só opt-in)
   detect.py             # detect_objects: bounding boxes (vision + structured), leitor de dimensões sem deps
+  tools.py              # Tool/to_tool: function calling (schema de função/Pydantic/dict)
+  prebuilt/             # ferramentas prontas (tavily_search, ...)
+  observability.py      # Observability/Trace: envia lotes de chamadas p/ plataforma
   template.py           # motor {{ }} (regex, acesso por ponto, strict)
   errors.py             # hierarquia de erro normalizada + classify()
   client.py             # LLM: API pública (complete/parse/stream + async + retry + fallback + debug)

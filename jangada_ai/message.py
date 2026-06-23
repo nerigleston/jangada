@@ -4,10 +4,10 @@ from __future__ import annotations
 import base64
 import mimetypes
 import pathlib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal, Union
 
-Role = Literal["system", "user", "assistant"]
+Role = Literal["system", "user", "assistant", "tool"]
 
 
 @dataclass
@@ -77,7 +77,25 @@ class Audio:
         return AudioPart(data=base64.b64decode(b64), mime_type=mime_type, name=name)
 
 
-Content = Union[str, list[Union[TextPart, ImagePart]]]
+@dataclass
+class ToolCallPart:
+    """Pedido do modelo para chamar uma ferramenta (vai numa mensagem do assistant)."""
+    id: str
+    name: str
+    args: dict[str, Any]
+    type: str = "tool_call"
+
+
+@dataclass
+class ToolResultPart:
+    """Resultado da execução de uma ferramenta (vai numa mensagem role='tool')."""
+    tool_call_id: str
+    content: str
+    is_error: bool = False
+    type: str = "tool_result"
+
+
+Content = Union[str, list[Union[TextPart, ImagePart, ToolCallPart, ToolResultPart]]]
 
 
 @dataclass
@@ -85,11 +103,36 @@ class Message:
     role: Role
     content: Content
 
+    @staticmethod
+    def tool_results(*results: ToolResultPart) -> "Message":
+        """Mensagem role='tool' com um ou mais resultados de ferramenta."""
+        return Message("tool", list(results))
+
+
+@dataclass
+class ToolCall:
+    """Chamada de ferramenta retornada pelo modelo (em `Completion.tool_calls`)."""
+    id: str
+    name: str
+    args: dict[str, Any]
+
+    def result(self, content: Any, *, is_error: bool = False) -> ToolResultPart:
+        """Cria o ToolResultPart correspondente para reenviar ao modelo."""
+        texto = content if isinstance(content, str) else _json_dumps(content)
+        return ToolResultPart(tool_call_id=self.id, content=texto, is_error=is_error)
+
+
+def _json_dumps(obj: Any) -> str:
+    import json
+
+    return json.dumps(obj, ensure_ascii=False, default=str)
+
 
 @dataclass
 class Completion:
     """Resposta normalizada. `parsed` traz a instância Pydantic em structured
-    output; `usage` traz tokens; `cost` traz o custo estimado em USD."""
+    output; `usage` traz tokens; `cost` traz o custo estimado em USD;
+    `tool_calls` traz as ferramentas que o modelo pediu para chamar."""
     text: str
     model: str
     provider: str
@@ -97,6 +140,16 @@ class Completion:
     usage: dict | None = None
     parsed: Any = None
     cost: float | None = None
+    tool_calls: list[ToolCall] = field(default_factory=list)
+
+    def assistant_message(self) -> Message:
+        """Reconstrói a mensagem do assistant (texto + tool calls) para o histórico."""
+        parts: list[Any] = []
+        if self.text:
+            parts.append(TextPart(self.text))
+        for tc in self.tool_calls:
+            parts.append(ToolCallPart(id=tc.id, name=tc.name, args=tc.args))
+        return Message("assistant", parts if parts else self.text)
 
     def __str__(self) -> str:  # pragma: no cover
         return self.text

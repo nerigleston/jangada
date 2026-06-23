@@ -55,7 +55,7 @@ sed -i '' \
   echo
   echo "Pacote no PyPI: https://pypi.org/project/jangada-ai/ — índice curto em llms.txt."
   for f in getting-started providers capabilities llm-openai llm-groq llm-gemini llm-anthropic \
-           parameters structured-output vision detect audio documents \
+           parameters structured-output tools vision detect audio documents \
            streaming retry-fallback cost observability errors flows debug extending; do
     echo; echo "---"; echo
     cat "docs/$f.md"

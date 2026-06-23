@@ -171,6 +171,28 @@ recibo = llm.parse("Extraia o total.", Recibo, images=[img]).parsed
 Imagens são bytes (path/bytes/base64) e viram o formato nativo de cada SDK.
 Use sempre um modelo com visão.
 
+## Tools (function calling)
+
+```python
+from jangada_ai import LLM, Message
+
+def get_weather(city: str) -> str:
+    """Retorna o clima atual de uma cidade."""
+    return "25°C, ensolarado"
+
+llm = LLM("openai", "gpt-4o-mini")
+comp = llm.complete("Tempo em Recife?", tools=[get_weather])   # OpenAI/Groq
+for call in comp.tool_calls:                                    # você executa
+    out = get_weather(**call.args)
+    final = llm.complete("Tempo em Recife?",
+        history=[comp.assistant_message(), Message.tool_results(call.result(out))],
+        tools=[get_weather])
+```
+
+Baixo nível (você executa e reenvia). `tools=` aceita função/Pydantic/dict.
+Tools prontas em `jangada_ai.prebuilt` (ex.: `tavily_search`). Veja
+[docs/tools.md](https://github.com/nerigleston/jangada-docs/blob/main/docs/tools.md).
+
 ## Detecção de objetos
 
 ```python

@@ -9,8 +9,19 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Iterator
 from typing import Any
 
+import json
+
 from ..errors import classify
-from ..message import AudioPart, Completion, ImagePart, Message, TextPart
+from ..message import (
+    AudioPart,
+    Completion,
+    ImagePart,
+    Message,
+    TextPart,
+    ToolCall,
+    ToolCallPart,
+    ToolResultPart,
+)
 from ..profiles import apply_profile
 from .base import Provider
 
@@ -36,23 +47,59 @@ class _OpenAICompatible(Provider):
     def _build_async_client(self) -> Any:
         return self._import(self.async_class)(api_key=self._resolve_api_key(), **self.client_kwargs)
 
-    # --- tradução de mensagens (com vision) ---
-    def _msg(self, m: Message) -> dict[str, Any]:
-        if isinstance(m.content, str):
-            return {"role": m.role, "content": m.content}
-        parts: list[dict[str, Any]] = []
-        for p in m.content:
-            if isinstance(p, TextPart):
-                parts.append({"type": "text", "text": p.text})
-            elif isinstance(p, ImagePart):
-                parts.append({"type": "image_url", "image_url": {"url": p.data_uri}})
-        return {"role": m.role, "content": parts}
+    # --- tradução de mensagens (com vision e tools) ---
+    def _msgs(self, messages) -> list[dict[str, Any]]:
+        """Traduz a lista de mensagens, expandindo resultados de ferramenta
+        (OpenAI exige uma mensagem role='tool' por tool_call_id)."""
+        out: list[dict[str, Any]] = []
+        for m in messages:
+            if isinstance(m.content, str):
+                out.append({"role": m.role, "content": m.content})
+                continue
+            # mensagens de resultado de ferramenta viram N mensagens role='tool'
+            if any(isinstance(p, ToolResultPart) for p in m.content):
+                for p in m.content:
+                    if isinstance(p, ToolResultPart):
+                        out.append({"role": "tool", "tool_call_id": p.tool_call_id,
+                                    "content": p.content})
+                continue
+            # assistant com tool calls (e texto opcional)
+            tool_calls = [p for p in m.content if isinstance(p, ToolCallPart)]
+            if tool_calls:
+                texto = "".join(p.text for p in m.content if isinstance(p, TextPart))
+                out.append({
+                    "role": "assistant",
+                    "content": texto or None,
+                    "tool_calls": [
+                        {"id": tc.id, "type": "function",
+                         "function": {"name": tc.name, "arguments": json.dumps(tc.args, ensure_ascii=False)}}
+                        for tc in tool_calls
+                    ],
+                })
+                continue
+            # conteúdo multimodal (texto + imagem)
+            parts: list[dict[str, Any]] = []
+            for p in m.content:
+                if isinstance(p, TextPart):
+                    parts.append({"type": "text", "text": p.text})
+                elif isinstance(p, ImagePart):
+                    parts.append({"type": "image_url", "image_url": {"url": p.data_uri}})
+            out.append({"role": m.role, "content": parts})
+        return out
+
+    def _format_tools(self, tools) -> list[dict[str, Any]]:
+        return [
+            {"type": "function",
+             "function": {"name": t.name, "description": t.description, "parameters": t.parameters}}
+            for t in tools
+        ]
 
     # canonical -> nativo. top_k não existe no chat.completions da OpenAI/Groq.
+    # tools/tool_choice são extraídos aqui (não passam pelo _translate).
     def _translate(self, params) -> dict[str, Any]:
         out: dict[str, Any] = {}
         for k, v in params.items():
-            if v is None or k == "top_k":
+            if v is None or k in ("top_k", "tools", "tool_choice"):
                 continue
             out[k] = v
         return out
@@ -60,11 +107,20 @@ class _OpenAICompatible(Provider):
     def _kwargs(self, messages, params) -> dict[str, Any]:
         native = self._translate(params)
         native, _ = apply_profile(self.name, self.model, native)
-        return {
+        kw: dict[str, Any] = {
             "model": self.model,
-            "messages": [self._msg(m) for m in messages],
+            "messages": self._msgs(messages),
             **native,
         }
+        if params.get("tools"):
+            kw["tools"] = self._format_tools(params["tools"])
+            if params.get("tool_choice") is not None:
+                tc = params["tool_choice"]
+                kw["tool_choice"] = (
+                    {"type": "function", "function": {"name": tc}}
+                    if tc not in ("auto", "none", "required") else tc
+                )
+        return kw
 
     def _completion(self, resp, parsed=None) -> Completion:
         msg = resp.choices[0].message
@@ -74,6 +130,13 @@ class _OpenAICompatible(Provider):
                 "input_tokens": resp.usage.prompt_tokens,
                 "output_tokens": resp.usage.completion_tokens,
             }
+        tool_calls = []
+        for tc in getattr(msg, "tool_calls", None) or []:
+            try:
+                args = json.loads(tc.function.arguments or "{}")
+            except (json.JSONDecodeError, TypeError):
+                args = {}
+            tool_calls.append(ToolCall(id=tc.id, name=tc.function.name, args=args))
         return Completion(
             text=msg.content or "",
             model=self.model,
@@ -81,6 +144,7 @@ class _OpenAICompatible(Provider):
             raw=resp,
             usage=usage,
             parsed=parsed,
+            tool_calls=tool_calls,
         )
 
     def _json_schema_format(self, schema) -> dict[str, Any]:

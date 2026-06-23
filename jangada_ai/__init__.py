@@ -11,8 +11,20 @@ from .detect import Detection, adetect_objects, detect_objects
 from .files import Document, DocumentError
 from .flow import Flow, FlowResult, Step
 from .graph import Graph, GraphResult
-from .message import Audio, AudioPart, Completion, Image, ImagePart, Message, TextPart
+from .message import (
+    Audio,
+    AudioPart,
+    Completion,
+    Image,
+    ImagePart,
+    Message,
+    TextPart,
+    ToolCall,
+    ToolCallPart,
+    ToolResultPart,
+)
 from .observability import Observability, Trace
+from .tools import Tool, to_tool
 from .pricing import compute_cost, price_for, register_price
 from .profiles import Profile, apply_profile, register_profile
 from .providers import Provider, available_providers, register
@@ -42,6 +54,11 @@ __all__ = [
     "Detection",
     "Observability",
     "Trace",
+    "Tool",
+    "to_tool",
+    "ToolCall",
+    "ToolCallPart",
+    "ToolResultPart",
     "Provider",
     "register",
     "available_providers",
@@ -56,4 +73,4 @@ __all__ = [
     "apply_profile",
     "register_profile",
 ]
-__version__ = "0.10.3"
+__version__ = "0.11.0"
