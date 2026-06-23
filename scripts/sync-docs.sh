@@ -15,6 +15,25 @@ export COPYFILE_DISABLE=1   # evita arquivos AppleDouble ._* em volume externo
 SRC="$(git rev-parse --show-toplevel)"
 WORK="$(mktemp -d)/jangada-docs"
 
+# Ordem canônica dos docs no llms-full.txt (fonte única para os dois repos).
+DOCS_ORDER="getting-started providers capabilities llm-openai llm-groq llm-gemini llm-anthropic \
+parameters structured-output tools vision detect audio documents \
+streaming retry-fallback cost observability errors flows debug extending"
+
+# Regenera o llms-full.txt do REPO DE CÓDIGO (evita defasagem com o público).
+# Você commita esse arquivo no fluxo normal de docs.
+{
+  echo "# jangada — documentação completa (llms-full.txt)"
+  echo
+  echo "> Camada fina e adaptável sobre os SDKs oficiais de LLM (Anthropic, OpenAI,"
+  echo "> Groq, Gemini). Troque provider/model/api_key sem mudar o resto do código."
+  echo "> Este arquivo concatena toda a documentação de docs/ para consumo em um"
+  echo "> único fetch. Instalação: pip install jangada-ai (importa-se como import jangada_ai)."
+  echo
+  echo "Fonte: https://github.com/nerigleston/jangada — índice curto em llms.txt."
+  for f in $DOCS_ORDER; do echo; echo "---"; echo; cat "$SRC/docs/$f.md"; done
+} > "$SRC/llms-full.txt"
+
 git clone -q git@github.com:nerigleston/jangada-docs.git "$WORK"
 mkdir -p "$WORK/docs"
 cp "$SRC"/docs/*.md "$WORK/docs/"
@@ -54,12 +73,7 @@ sed -i '' \
   echo "> único fetch. Instalação: pip install jangada-ai (importa-se como import jangada_ai)."
   echo
   echo "Pacote no PyPI: https://pypi.org/project/jangada-ai/ — índice curto em llms.txt."
-  for f in getting-started providers capabilities llm-openai llm-groq llm-gemini llm-anthropic \
-           parameters structured-output tools vision detect audio documents \
-           streaming retry-fallback cost observability errors flows debug extending; do
-    echo; echo "---"; echo
-    cat "docs/$f.md"
-  done
+  for f in $DOCS_ORDER; do echo; echo "---"; echo; cat "docs/$f.md"; done
 } > llms-full.txt
 
 # 5) commita e publica se houve mudança
