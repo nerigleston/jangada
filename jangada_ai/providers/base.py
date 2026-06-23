@@ -80,5 +80,18 @@ class Provider(ABC):
             provider=self.name,
         )
 
+    # --- embeddings (capacidade opcional; só OpenAI e Gemini suportam) ---
+    def embed(self, texts: list[str], *, task: str | None = None, **opts: Any) -> list[list[float]]:
+        raise UnsupportedError(
+            f"O provider '{self.name}' não gera embeddings.", provider=self.name,
+        )
+
+    async def aembed(
+        self, texts: list[str], *, task: str | None = None, **opts: Any
+    ) -> list[list[float]]:
+        raise UnsupportedError(
+            f"O provider '{self.name}' não gera embeddings.", provider=self.name,
+        )
+
     def __repr__(self) -> str:  # pragma: no cover
         return f"<{self.__class__.__name__} model={self.model!r}>"

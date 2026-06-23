@@ -273,6 +273,22 @@ class OpenAIProvider(_OpenAICompatible):
     install_hint = "pip install openai"
     supports_parse_helper = True
 
+    # --- embeddings (só OpenAI; Groq não tem endpoint de embeddings) ---
+    # `task` é ignorado (a OpenAI não tem task_type); `dimensions` via opts.
+    def embed(self, texts: list[str], *, task: str | None = None, **opts) -> list[list[float]]:
+        try:
+            resp = self.client.embeddings.create(input=texts, model=self.model, **opts)
+        except Exception as e:
+            raise classify(e, self.name) from e
+        return [d.embedding for d in resp.data]
+
+    async def aembed(self, texts: list[str], *, task: str | None = None, **opts) -> list[list[float]]:
+        try:
+            resp = await self.aclient.embeddings.create(input=texts, model=self.model, **opts)
+        except Exception as e:
+            raise classify(e, self.name) from e
+        return [d.embedding for d in resp.data]
+
 
 class GroqProvider(_OpenAICompatible):
     name = "groq"

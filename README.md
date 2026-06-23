@@ -211,6 +211,24 @@ Bounding boxes em pixels absolutos. É vision + structured output, então roda e
 todos os providers (o Gemini é o mais preciso). Veja
 [docs/detect.md](https://github.com/nerigleston/jangada-docs/blob/main/docs/detect.md).
 
+## RAG (embeddings + busca vetorial/híbrida)
+
+```python
+from jangada_ai import LLM
+from jangada_ai.rag import RAG, vector_store      # pip install "jangada-ai[rag]"
+
+emb  = LLM("openai", "text-embedding-3-small")    # embed: OpenAI ou Gemini
+store = vector_store("postgresql://...")          # ou "mongodb+srv://..." (pela conn string)
+rag = RAG(emb, store, chat=LLM("openai", "gpt-4o-mini"))
+
+rag.add_document("manual.pdf")
+print(rag.ask("Como faço backup?", mode="hybrid").text)   # vetorial + texto (RRF)
+```
+
+`embed()` está em OpenAI/Gemini (Anthropic/Groq não têm). O vector store é
+escolhido pela **string de conexão** (pgvector ou Mongo) e cria tabelas/índices
+sozinho. Veja [docs/rag.md](https://github.com/nerigleston/jangada-docs/blob/main/docs/rag.md).
+
 ## Transcrição de áudio
 
 ```python

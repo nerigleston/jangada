@@ -250,3 +250,32 @@ class GeminiProvider(Provider):
         except Exception as e:
             raise classify(e, self.name) from e
         return self._completion(resp)
+
+    # --- embeddings (embed_content; task -> task_type) ---
+    _TASKS = {"document": "RETRIEVAL_DOCUMENT", "query": "RETRIEVAL_QUERY"}
+
+    def _embed_config(self, task: str | None, opts: dict):
+        from google.genai import types
+
+        cfg: dict = dict(opts)  # ex.: output_dimensionality, title
+        if task:
+            cfg["task_type"] = self._TASKS.get(task, task)
+        return types.EmbedContentConfig(**cfg) if cfg else None
+
+    def embed(self, texts: list[str], *, task: str | None = None, **opts) -> list[list[float]]:
+        try:
+            resp = self.client.models.embed_content(
+                model=self.model, contents=texts, config=self._embed_config(task, opts)
+            )
+        except Exception as e:
+            raise classify(e, self.name) from e
+        return [list(e.values) for e in resp.embeddings]
+
+    async def aembed(self, texts: list[str], *, task: str | None = None, **opts) -> list[list[float]]:
+        try:
+            resp = await self.aclient.models.embed_content(
+                model=self.model, contents=texts, config=self._embed_config(task, opts)
+            )
+        except Exception as e:
+            raise classify(e, self.name) from e
+        return [list(e.values) for e in resp.embeddings]

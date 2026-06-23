@@ -1,0 +1,67 @@
+"""Embeddings: OpenAI/Gemini suportam; Anthropic/Groq levantam UnsupportedError."""
+from __future__ import annotations
+
+import pytest
+
+from jangada_ai import LLM
+from jangada_ai.errors import UnsupportedError
+from jangada_ai.providers.openai_compat import GroqProvider, OpenAIProvider
+
+
+class _Obj:
+    def __init__(self, **kw):
+        self.__dict__.update(kw)
+
+
+def _oa_embed_client(vectors):
+    class Embeddings:
+        def __init__(self): self.calls = []
+        def create(self, **kw):
+            self.calls.append(kw)
+            return _Obj(data=[_Obj(embedding=v) for v in vectors])
+    ep = Embeddings()
+    return _Obj(embeddings=ep), ep
+
+
+def test_openai_embed_lista():
+    prov = OpenAIProvider(model="text-embedding-3-small")
+    prov._client, ep = _oa_embed_client([[0.1, 0.2], [0.3, 0.4]])
+    out = prov.embed(["a", "b"], dimensions=2)
+    assert out == [[0.1, 0.2], [0.3, 0.4]]
+    assert ep.calls[-1]["input"] == ["a", "b"]
+    assert ep.calls[-1]["dimensions"] == 2
+
+
+def test_llm_embed_string_retorna_um_vetor():
+    prov = OpenAIProvider(model="text-embedding-3-small")
+    prov._client, _ = _oa_embed_client([[1.0, 2.0, 3.0]])
+    llm = LLM("openai", "text-embedding-3-small")
+    llm.provider = prov
+    assert llm.embed("oi") == [1.0, 2.0, 3.0]          # str -> vetor único
+    prov._client, _ = _oa_embed_client([[1.0], [2.0]])
+    assert llm.embed(["a", "b"]) == [[1.0], [2.0]]      # lista -> lista de vetores
+
+
+def test_groq_nao_suporta_embed():
+    prov = GroqProvider(model="llama-3.3-70b")
+    with pytest.raises(UnsupportedError):
+        prov.embed(["x"])
+
+
+def test_anthropic_nao_suporta_embed():
+    from jangada_ai.providers.anthropic import AnthropicProvider
+    with pytest.raises(UnsupportedError):
+        AnthropicProvider(model="claude-opus-4-8").embed(["x"])
+
+
+def test_gemini_embed():
+    pytest.importorskip("google.genai")
+    from jangada_ai.providers.gemini import GeminiProvider
+    prov = GeminiProvider(model="gemini-embedding-001")
+
+    class Models:
+        def embed_content(self, **kw):
+            return _Obj(embeddings=[_Obj(values=[0.5, 0.6])])
+    prov._client = _Obj(models=Models())
+    out = prov.embed(["texto"])   # sem task -> sem import de types
+    assert out == [[0.5, 0.6]]

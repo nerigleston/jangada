@@ -17,7 +17,7 @@ WORK="$(mktemp -d)/jangada-docs"
 
 # Ordem canônica dos docs no llms-full.txt (fonte única para os dois repos).
 DOCS_ORDER="getting-started providers capabilities llm-openai llm-groq llm-gemini llm-anthropic \
-parameters structured-output tools vision detect audio documents \
+parameters structured-output tools vision detect audio documents rag \
 streaming retry-fallback cost observability errors flows debug extending"
 
 # Regenera o llms-full.txt do REPO DE CÓDIGO (evita defasagem com o público).

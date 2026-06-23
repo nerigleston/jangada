@@ -272,6 +272,24 @@ class LLM:
         """Versão async de :meth:`transcribe`."""
         return await self._arun_audio("atranscribe", _as_audio(audio), opts)
 
+    # ----- embeddings -----
+    def embed(self, texts, *, task: str | None = None, **opts):
+        """Gera embeddings. `texts` pode ser uma string (retorna um vetor) ou uma
+        lista (retorna a lista de vetores). `task`: "document" ao indexar,
+        "query" ao buscar (usado pelo Gemini; ignorado pela OpenAI).
+
+        Suportado em OpenAI e Gemini. Anthropic/Groq levantam `UnsupportedError`.
+        """
+        single = isinstance(texts, str)
+        vetores = self.provider.embed([texts] if single else list(texts), task=task, **opts)
+        return vetores[0] if single else vetores
+
+    async def aembed(self, texts, *, task: str | None = None, **opts):
+        """Versão async de :meth:`embed`."""
+        single = isinstance(texts, str)
+        vetores = await self.provider.aembed([texts] if single else list(texts), task=task, **opts)
+        return vetores[0] if single else vetores
+
     # ----- texto -----
     def complete(self, prompt, *, system=None, history=None, images=None, files=None,
                  tools=None, tool_choice=None, params=None, **variables) -> Completion:

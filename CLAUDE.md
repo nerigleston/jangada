@@ -35,6 +35,7 @@ jangada_ai/
   detect.py             # detect_objects: bounding boxes (vision + structured), leitor de dimensões sem deps
   tools.py              # Tool/to_tool: function calling (schema de função/Pydantic/dict)
   prebuilt/             # ferramentas prontas (tavily_search, ...)
+  rag/                  # RAG opcional (jangada[rag]): chunk, embed, vector_store(pgvector/mongo), busca híbrida
   observability.py      # Observability/Trace: envia lotes de chamadas p/ plataforma
   template.py           # motor {{ }} (regex, acesso por ponto, strict)
   errors.py             # hierarquia de erro normalizada + classify()
@@ -145,6 +146,18 @@ nome). O client tem runners próprios (`_run_audio`/`_arun_audio`) com retry+
 fallback, mas SEM injetar params de geração (transcrição usa `language`,
 `prompt`, `response_format`, etc. via `**opts`). `UnsupportedError` fica fora do
 failover padrão (é erro de config, não falha transitória).
+
+## Embeddings e RAG
+
+`embed`/`aembed` são **capacidade opcional** (como áudio): só **OpenAI**
+(`embeddings.create`) e **Gemini** (`embed_content`, `task`→`task_type`)
+implementam; Anthropic/Groq levantam `UnsupportedError`. `LLM.embed` aceita str
+(devolve um vetor) ou lista (devolve lista de vetores). O módulo `rag/` é extra
+opcional (`jangada[rag]`): `chunk_text`, `vector_store(url)` (detecta
+pgvector/Mongo pela string de conexão), busca por modo `vector`/`text`/`hybrid`
+(híbrido = RRF na base; cada adapter só faz `_vector_search`/`_text_search`) e o
+orquestrador `RAG` (add_document→chunk→embed→store; ask→search→complete). Deps de
+DB são import preguiçoso — `import jangada_ai` segue leve.
 
 ## Documentos (docx, pdf, csv, xlsx)
 
