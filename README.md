@@ -4,6 +4,9 @@
 
 # jangada 🛶
 
+[![PyPI](https://img.shields.io/pypi/v/jangada-ai)](https://pypi.org/project/jangada-ai/)
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/nerigleston/jangada-docs/blob/main/examples/notebooks/jangada_quickstart.ipynb)
+
 Uma camada fina e adaptável sobre os SDKs de LLM. Uma jangada leve que te leva
 entre **Anthropic, OpenAI, Groq e Gemini** sem trocar o leme: você muda
 `provider / model / api_key` e o resto do código continua igual.
