@@ -46,8 +46,8 @@ cp "$SRC"/examples/*.py "$WORK/examples/"
 # subpastas: cookbook (receitas) e notebooks (Colab)
 mkdir -p "$WORK/examples/cookbook" "$WORK/examples/notebooks"
 rm -f "$WORK"/examples/cookbook/* "$WORK"/examples/notebooks/*
-cp "$SRC"/examples/cookbook/* "$WORK/examples/cookbook/"
-cp "$SRC"/examples/notebooks/* "$WORK/examples/notebooks/"
+cp "$SRC"/examples/cookbook/*.py "$SRC"/examples/cookbook/*.md "$WORK/examples/cookbook/"
+cp "$SRC"/examples/notebooks/*.ipynb "$WORK/examples/notebooks/"
 # nas receitas/notebook, reaponta links de código privado -> repo público
 sed -i '' \
   -e 's#nerigleston/jangada/blob/master/#nerigleston/jangada-docs/blob/main/#g' \
