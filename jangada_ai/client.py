@@ -98,7 +98,6 @@ class LLM:
         return Template(text, strict=self.template_strict).render(**variables) if variables else text
 
     def _messages(self, prompt, system, history, images, variables, files=None) -> list[Message]:
-        rendered = self._render(prompt, variables) or ""
         sys = self._render(system if system is not None else self.system, variables)
         messages: list[Message] = []
         if sys:
@@ -112,6 +111,10 @@ class LLM:
         if images:
             for img in images:
                 parts.append(img if isinstance(img, ImagePart) else Image.from_path(img))
+        # prompt=None (sem files/images) => continua só do histórico (loops de tools/agente)
+        if prompt is None and not parts:
+            return messages
+        rendered = self._render(prompt, variables) or ""
         if parts:
             messages.append(Message("user", [TextPart(rendered), *parts]))
         else:

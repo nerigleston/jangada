@@ -2,7 +2,21 @@
 
 **Código:** `jangada_ai/mcp.py` (`MCPServer`/`split_mcp`); tradução em `providers/*`
 
+## Dois jeitos na jangada
+
+1. **Nativo** (`mcp_servers=`): server-side por URL (Anthropic/OpenAI/Groq) e
+   sessão client-side (Gemini, async). É o MCP de cada SDK (beta).
+2. **Próprio** (`MCPClient` + `run_agent`, extra `[mcp]` = pacote oficial `mcp`):
+   cliente MCP da jangada (URL streamable-http ou stdio) + loop de agente que
+   lista as tools e roda o ciclo via `tools=` — **funciona em qualquer provider**.
+   Depende de `mcp>=1.0`; o agente usa `acomplete(None, history=..., tools=...)`
+   (prompt=None = continua só do histórico).
+
 ## Pesquisar SEMPRE antes de mexer (muda rápido, é beta)
+
+- [ ] **Pacote `mcp`** (oficial): `ClientSession`, `streamablehttp_client`,
+  `stdio_client`/`StdioServerParameters`; `list_tools().tools`, `call_tool().content`.
+  https://github.com/modelcontextprotocol/python-sdk
 
 - [ ] **Anthropic** — Messages API, param `mcp_servers` + `MCPToolset` no `tools`.
   ⚠️ **Header beta**: hoje `anthropic-beta: mcp-client-2025-11-20` (era

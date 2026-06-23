@@ -206,9 +206,21 @@ llm.complete("Liste as issues.", mcp_servers=[
 # Gemini é client-side (sessão), só no async: await llm.acomplete(..., mcp_servers=[session])
 ```
 
-Dois modelos conforme o SDK: **remoto/URL** (Anthropic/OpenAI/Groq, server-side;
-OpenAI/Groq via Responses API) e **client-side por sessão** (Gemini, async). Veja
-[docs/mcp.md](https://github.com/nerigleston/jangada-docs/blob/main/docs/mcp.md).
+MCP nativo (server-side) — dois modelos conforme o SDK: **remoto/URL**
+(Anthropic/OpenAI/Groq) e **sessão** (Gemini, async).
+
+Ou use o **cliente + agente próprios** (`jangada-ai[mcp]`), que conecta no
+servidor e roda o loop sozinho em **qualquer provider**:
+
+```python
+from jangada_ai import LLM, MCPClient, run_agent
+
+async with MCPClient("https://meu-mcp/mcp/") as mcp:    # ou stdio (command=/args=)
+    ans = await run_agent(LLM("openai", "gpt-4o-mini"), "Role uns dados", client=mcp)
+    print(ans.text)
+```
+
+Veja [docs/mcp.md](https://github.com/nerigleston/jangada-docs/blob/main/docs/mcp.md).
 
 ## Detecção de objetos
 

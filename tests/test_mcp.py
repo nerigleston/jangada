@@ -131,3 +131,47 @@ def test_gemini_sessao_no_sync_exige_acomplete():
     prov = GeminiProvider(model="gemini-2.5-flash")
     with pytest.raises(UnsupportedError, match="acomplete"):
         prov.complete([Message("user", "x")], mcp_servers=[object()])
+
+
+# ----------------- agente MCP client-side (loop, provider-agnóstico) -----------------
+
+from jangada_ai.message import ToolCall  # noqa: E402
+
+
+class _FakeMCP:
+    async def list_tools(self):
+        return [_Obj(name="roll_dice", description="rola dados",
+                     inputSchema={"type": "object", "properties": {"n": {"type": "integer"}}})]
+
+    async def call_tool(self, name, args):
+        return _Obj(content=[_Obj(text=f"{name}({args}) = 4")])
+
+
+class _FakeAgentLLM:
+    def __init__(self):
+        self.calls = 0
+        self.seen_tools = None
+
+    async def acomplete(self, prompt, *, history=None, system=None, tools=None):
+        self.calls += 1
+        self.seen_tools = tools
+        if self.calls == 1:
+            return Completion(text="", model="m", provider="fake",
+                              tool_calls=[ToolCall(id="c1", name="roll_dice", args={"n": 3})])
+        return Completion(text="rolei e deu 4", model="m", provider="fake")
+
+
+async def test_run_agent_loop_mcp():
+    from jangada_ai.mcp import run_agent
+    llm, mcp = _FakeAgentLLM(), _FakeMCP()
+    comp = await run_agent(llm, "role uns dados", client=mcp)
+    assert comp.text == "rolei e deu 4"
+    assert llm.calls == 2                          # 1 pediu a tool, 2 respondeu
+    assert llm.seen_tools[0].name == "roll_dice"   # tools vieram do MCP (list_tools)
+
+
+def test_prompt_none_continua_so_do_historico():
+    from jangada_ai import LLM
+    llm = LLM("fake", "m")   # FakeProvider (conftest) ecoa a última mensagem em .raw
+    comp = llm.complete(None, history=[Message("user", "oi"), Message("assistant", "olá")])
+    assert comp.raw == "olá"   # prompt=None NÃO adicionou mensagem de usuário vazia
