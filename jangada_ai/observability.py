@@ -7,7 +7,7 @@ observations, enviado num único POST ao final do `with`:
     from jangada_ai import LLM
     from jangada_ai.observability import Observability
 
-    obs = Observability(api_key=os.environ["LOBS_API_KEY"], endpoint="https://api.exemplo.com")
+    obs = Observability(api_key=os.environ["LOBS_API_KEY"])  # endpoint padrão: https://api.jangada.dev.br
     llm = LLM("openai", "gpt-4o-mini")
 
     with obs.trace(name="resumo+tradução") as t:
@@ -171,7 +171,7 @@ class Observability:
     def __init__(
         self,
         api_key: str,
-        endpoint: str,
+        endpoint: str = "https://api.jangada.dev.br",
         *,
         timeout: float = 5.0,
         raise_on_error: bool = False,
