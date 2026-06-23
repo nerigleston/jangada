@@ -12,6 +12,9 @@
   - Groq: https://console.groq.com/docs/models
 - [ ] **Novos params de geração** comuns (e se algum vira canônico) — `COMMON_PARAMS` no `client.py`.
 - [ ] **Versão mínima dos SDKs** no `pyproject.toml` (extras `anthropic/openai/groq/gemini`).
+  - ⚠️ A **Responses API** (`client.responses.create`, usada no MCP) só existe em
+    versões mais novas do `openai`. Pinamos `>=1.66` como floor — **CONFIRMAR o
+    número exato** em https://github.com/openai/openai-python/releases (não verifiquei).
 - [ ] Mudança de **default de modelo** recomendado nos exemplos/docs.
 
 ## Pontos sensíveis a versão
@@ -25,3 +28,6 @@
 
 - `tests/test_adapters.py` (clientes nativos falsos) cobre tradução de params,
   mensagens e classify por provider. Rode após bump de SDK.
+
+---
+_Última verificação: jun/2026 (busca web/context7). Reverifique modelos, preços, endpoints, headers e versões de SDK na próxima manutenção — ver CLAUDE.md._

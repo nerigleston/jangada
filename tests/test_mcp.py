@@ -84,9 +84,12 @@ def test_openai_sem_mcp_continua_chat_completions():
     assert prov.complete([Message("user", "oi")]).text == "oi"   # caminho normal intacto
 
 
-def test_groq_mcp_tambem_responses():
+def test_groq_mcp_usa_client_openai_no_base_url_groq():
     prov = GroqProvider(model="llama-3.3-70b")
-    prov._client, r = _responses_client()
+    # o caminho de Responses do Groq usa _responses_client() (client OpenAI no
+    # base_url do Groq), não o self.client nativo — injetamos o fake aí.
+    client, r = _responses_client()
+    prov._resp_client = client
     prov.complete(MSGS, mcp_servers=[SRV])
     assert r.calls[-1]["tools"][0]["type"] == "mcp"
 

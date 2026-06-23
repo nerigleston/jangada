@@ -88,6 +88,18 @@ class GeminiProvider(Provider):
                 out[k] = v  # temperature, top_p, top_k, seed passam direto
         return out
 
+    @staticmethod
+    def _clean_schema(node: Any) -> Any:
+        """Remove chaves de JSON Schema que o FunctionDeclaration do Gemini não
+        aceita (`additionalProperties`, `$schema`, `title`) — comuns em schemas
+        gerados pelo Pydantic. Recursivo."""
+        if isinstance(node, dict):
+            return {k: GeminiProvider._clean_schema(v) for k, v in node.items()
+                    if k not in ("additionalProperties", "$schema", "title")}
+        if isinstance(node, list):
+            return [GeminiProvider._clean_schema(x) for x in node]
+        return node
+
     def _tools_config(self, params) -> dict[str, Any]:
         """Monta tools + tool_config para o GenerateContentConfig."""
         from google.genai import types
@@ -95,7 +107,8 @@ class GeminiProvider(Provider):
         tools = params["tools"]
         decls = [
             types.FunctionDeclaration(
-                name=t.name, description=t.description, parameters_json_schema=t.parameters)
+                name=t.name, description=t.description,
+                parameters_json_schema=self._clean_schema(t.parameters))
             for t in tools
         ]
         cfg: dict[str, Any] = {

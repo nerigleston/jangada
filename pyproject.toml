@@ -1,6 +1,6 @@
 [project]
 name = "jangada-ai"
-version = "0.14.1"
+version = "0.15.0"
 description = "Camada fina e adaptável sobre SDKs de LLM: texto e vision, async, structured output, fluxos e fallback por erro"
 requires-python = ">=3.10"
 readme = "README.md"
@@ -28,7 +28,7 @@ Issues = "https://github.com/nerigleston/jangada/issues"
 
 [project.optional-dependencies]
 anthropic = ["anthropic>=0.79"]
-openai = ["openai>=1.40"]
+openai = ["openai>=1.66"]
 groq = ["groq>=0.11"]
 gemini = ["google-genai>=1.0"]
 files = ["pypdf>=4.0", "python-docx>=1.1", "openpyxl>=3.1"]
@@ -36,7 +36,7 @@ rag = ["psycopg[binary]>=3.1", "pymongo>=4.6"]
 dev = ["pytest>=8.0", "pytest-asyncio>=0.23", "pypdf>=4.0", "python-docx>=1.1", "openpyxl>=3.1", "reportlab>=4.0"]
 all = [
     "anthropic>=0.79",
-    "openai>=1.40",
+    "openai>=1.66",
     "groq>=0.11",
     "google-genai>=1.0",
     "pypdf>=4.0",

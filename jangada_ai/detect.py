@@ -12,6 +12,7 @@ dependência externa. Para outros formatos, passe `image_size=(w, h)`.
 """
 from __future__ import annotations
 
+import json
 import pathlib
 import struct
 from dataclasses import dataclass
@@ -137,6 +138,39 @@ def _build_prompt(
     return base
 
 
+def _parse_detections(comp: Any) -> _DetectionList:
+    """Extrai as caixas de forma tolerante: usa o structured output quando vem
+    válido, senão parseia o texto cru aceitando chaves alternativas (`objetos`,
+    `items`, lista no topo) e descarta boxes que não tenham 4 números — modelos
+    mais fracos às vezes localizam a chave ou devolvem box incompleto."""
+    parsed = getattr(comp, "parsed", None)
+    if parsed is not None and getattr(parsed, "objects", None):
+        return parsed
+    try:
+        data = json.loads(comp.text)
+    except (json.JSONDecodeError, TypeError, ValueError):
+        return _DetectionList(objects=[])
+    if isinstance(data, dict):
+        itens = (data.get("objects") or data.get("objetos") or data.get("items")
+                 or data.get("detections") or [])
+    elif isinstance(data, list):
+        itens = data
+    else:
+        itens = []
+    boxes: list[_Box] = []
+    for it in itens:
+        if not isinstance(it, dict):
+            continue
+        box = it.get("box_2d") or it.get("box") or it.get("bbox")
+        label = it.get("label") or it.get("name") or it.get("nome") or ""
+        if isinstance(box, (list, tuple)) and len(box) == 4:
+            try:
+                boxes.append(_Box(label=str(label), box_2d=[int(x) for x in box]))
+            except (TypeError, ValueError):
+                continue
+    return _DetectionList(objects=boxes)
+
+
 def _convert(result: _DetectionList, width: int, height: int) -> list[Detection]:
     out: list[Detection] = []
     for o in result.objects:
@@ -179,7 +213,7 @@ def detect_objects(
     text = _build_prompt(prompt, target, max_objects, instructions)
     comp = llm.parse(text, _DetectionList, images=[part], params=params)
     w, h = image_size or image_size_of(part)
-    return _convert(comp.parsed, w, h)
+    return _convert(_parse_detections(comp), w, h)
 
 
 async def adetect_objects(
@@ -198,7 +232,7 @@ async def adetect_objects(
     text = _build_prompt(prompt, target, max_objects, instructions)
     comp = await llm.aparse(text, _DetectionList, images=[part], params=params)
     w, h = image_size or image_size_of(part)
-    return _convert(comp.parsed, w, h)
+    return _convert(_parse_detections(comp), w, h)
 
 
 def image_size_of(part: ImagePart) -> tuple[int, int]:

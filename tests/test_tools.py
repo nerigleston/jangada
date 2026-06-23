@@ -171,6 +171,23 @@ class TestGeminiTools:
         assert cfg.tools  # tem function_declarations
 
 
+# ----------------- Gemini: limpeza de schema (Pydantic -> FunctionDeclaration) -----------------
+
+def test_gemini_clean_schema_remove_chaves_nao_suportadas():
+    from jangada_ai.providers.gemini import GeminiProvider
+    schema = {
+        "type": "object", "title": "Pessoa", "additionalProperties": False,
+        "$schema": "http://json-schema.org/draft/2020-12/schema",
+        "properties": {"nome": {"type": "string", "title": "Nome"}},
+        "required": ["nome"],
+    }
+    out = GeminiProvider._clean_schema(schema)
+    assert "title" not in out and "additionalProperties" not in out and "$schema" not in out
+    assert "title" not in out["properties"]["nome"]      # recursivo
+    assert out["properties"]["nome"]["type"] == "string"  # preserva o resto
+    assert out["required"] == ["nome"]
+
+
 # ----------------- tool pré-pronta: Tavily (schema, sem rede) -----------------
 
 def test_tavily_tem_schema_valido():

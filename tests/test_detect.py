@@ -39,6 +39,20 @@ def test_image_size_gif():
     assert image_size(data) == (320, 240)
 
 
+def test_parse_tolerante_a_chave_localizada_e_box_invalido():
+    from jangada_ai.detect import _parse_detections
+    from jangada_ai.message import Completion
+    # modelo devolveu chave "objetos" (PT) e um box com 3 números (deve descartar)
+    comp = Completion(
+        text='{"objetos": [{"label": "gato", "box_2d": [10, 20, 30, 40]}, '
+             '{"label": "ruim", "box_2d": [1, 2, 3]}]}',
+        model="m", provider="gemini", parsed=None,
+    )
+    res = _parse_detections(comp)
+    assert len(res.objects) == 1
+    assert res.objects[0].label == "gato"
+
+
 def test_image_size_formato_desconhecido():
     with pytest.raises(ValueError, match="dimensões"):
         image_size(b"\x00\x01\x02\x03qualquer")

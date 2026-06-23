@@ -30,3 +30,6 @@
 ## Como validar
 
 `tests/test_embed.py` e `tests/test_rag.py` (chunk, RRF, filtro, min_score, k, store em memória).
+
+---
+_Última verificação: jun/2026 (busca web/context7). Reverifique modelos, preços, endpoints, headers e versões de SDK na próxima manutenção — ver CLAUDE.md._

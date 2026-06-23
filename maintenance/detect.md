@@ -13,11 +13,15 @@
 ## Pontos sensíveis
 
 - É **vision + structured output** por baixo — depende do schema (`objects: [...]`).
-  Modelos fracos podem devolver chave localizada (ex.: `objetos`) ou box com
-  tamanho ≠ 4 → o parse fica vazio. Avaliar tornar mais tolerante.
+  ✅ Já é **tolerante** (`_parse_detections`): se o structured vier vazio, parseia
+  o texto cru aceitando chaves alternativas (`objetos`/`items`/lista) e **descarta
+  boxes com tamanho ≠ 4** (modelos fracos às vezes localizam a chave / cortam o box).
 - Leitor de dimensões é **sem deps** (PNG/JPEG/GIF/BMP/WEBP). Outros formatos →
   `image_size=`.
 
 ## Como validar
 
 `tests/test_detect.py` (leitura de dimensões, conversão 0–1000→pixels, e2e fake).
+
+---
+_Última verificação: jun/2026 (busca web/context7). Reverifique modelos, preços, endpoints, headers e versões de SDK na próxima manutenção — ver CLAUDE.md._

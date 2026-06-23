@@ -19,6 +19,12 @@
   (robusto a versão do SDK). Reconfirmar o valor do header.
 - OpenAI/Groq: caminho **Responses API** separado (input/output ≠ chat). Se o
   SDK mudar `responses.create`, ajustar `_responses_kwargs`/`_responses_completion`.
+- ⚠️ **Groq**: o SDK nativo tem suporte **limitado** à Responses API (confirmado
+  na GroqDocs/community). O jeito robusto é o client OpenAI com
+  `base_url=https://api.groq.com/openai/v1`. Nosso código usa o SDK groq direto —
+  testar no real; pode precisar trocar para o client OpenAI.
+- ⚠️ `openai>=1.66` para a Responses API — **número exato NÃO confirmado**;
+  conferir releases do `openai-python`.
 - Gemini sessão = **assíncrona**: sync levanta `UnsupportedError` (use `acomplete`).
 - Modelos de MCP por provider: URL (Anthropic/OpenAI/Groq) vs sessão (Gemini) —
   cada um recusa o outro com `UnsupportedError`.
@@ -27,3 +33,6 @@
 
 `tests/test_mcp.py` (shape da request por provider + Unsupported). Testar
 contra um servidor MCP **real** antes de confiar (é beta).
+
+---
+_Última verificação: jun/2026 (busca web/context7). Reverifique modelos, preços, endpoints, headers e versões de SDK na próxima manutenção — ver CLAUDE.md._

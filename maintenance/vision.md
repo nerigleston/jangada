@@ -18,3 +18,6 @@
 ## Como validar
 
 `tests/test_adapters.py` (vision vira o formato nativo correto por provider).
+
+---
+_Última verificação: jun/2026 (busca web/context7). Reverifique modelos, preços, endpoints, headers e versões de SDK na próxima manutenção — ver CLAUDE.md._

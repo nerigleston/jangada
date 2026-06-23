@@ -198,12 +198,20 @@ class _OpenAICompatible(Provider):
         return Completion(text=getattr(resp, "output_text", "") or "", model=self.model,
                           provider=self.name, raw=resp, usage=usage)
 
+    # Cliente da Responses API. OpenAI usa o próprio; Groq sobrescreve (o SDK
+    # nativo do Groq tem suporte limitado — usa o client OpenAI no base_url do Groq).
+    def _responses_client(self) -> Any:
+        return self.client
+
+    def _aresponses_client(self) -> Any:
+        return self.aclient
+
     # --- texto ---
     def complete(self, messages, **params) -> Completion:
         if params.get("mcp_servers"):
             kw = self._responses_kwargs(messages, params)
             try:
-                resp = self.client.responses.create(**kw)
+                resp = self._responses_client().responses.create(**kw)
             except Exception as e:
                 raise classify(e, self.name) from e
             return self._responses_completion(resp)
@@ -218,7 +226,7 @@ class _OpenAICompatible(Provider):
         if params.get("mcp_servers"):
             kw = self._responses_kwargs(messages, params)
             try:
-                resp = await self.aclient.responses.create(**kw)
+                resp = await self._aresponses_client().responses.create(**kw)
             except Exception as e:
                 raise classify(e, self.name) from e
             return self._responses_completion(resp)
@@ -353,3 +361,30 @@ class GroqProvider(_OpenAICompatible):
     async_class = "AsyncGroq"
     install_hint = "pip install groq"
     supports_parse_helper = False
+
+    # A Responses API (usada no MCP) no SDK nativo do Groq tem suporte limitado;
+    # o caminho confiável é o client OpenAI apontando para o endpoint do Groq.
+    GROQ_BASE_URL = "https://api.groq.com/openai/v1"
+    _resp_client: Any = None
+    _aresp_client: Any = None
+
+    def _openai_class(self, name: str) -> Any:
+        try:
+            module = __import__("openai", fromlist=[name])
+            return getattr(module, name)
+        except ImportError as exc:  # pragma: no cover
+            raise ImportError(
+                "MCP no Groq usa a Responses API via client OpenAI: pip install openai"
+            ) from exc
+
+    def _responses_client(self) -> Any:
+        if self._resp_client is None:
+            self._resp_client = self._openai_class("OpenAI")(
+                api_key=self._resolve_api_key(), base_url=self.GROQ_BASE_URL)
+        return self._resp_client
+
+    def _aresponses_client(self) -> Any:
+        if self._aresp_client is None:
+            self._aresp_client = self._openai_class("AsyncOpenAI")(
+                api_key=self._resolve_api_key(), base_url=self.GROQ_BASE_URL)
+        return self._aresp_client

@@ -21,3 +21,6 @@ Roda **depois** do `_translate` de cada adapter (canônico → nativo → profil
 
 `tests/test_adapters.py::test_profile_*` (gpt-5 dropa temperature/renomeia;
 gemini-3 thinking_budget→level).
+
+---
+_Última verificação: jun/2026 (busca web/context7). Reverifique modelos, preços, endpoints, headers e versões de SDK na próxima manutenção — ver CLAUDE.md._

@@ -20,7 +20,13 @@
 - ⚠️ **role da function_response no Gemini = `tool`** (mudou de `function`).
   Se quebrar multi-turn no Gemini, é o primeiro lugar a olhar.
 - Schema de função: keyword-only (após `*`) NÃO entra no schema do modelo.
+- ✅ **Gemini rejeita** `additionalProperties`/`$schema`/`title` no
+  `FunctionDeclaration` (vêm de schema Pydantic) — `GeminiProvider._clean_schema`
+  remove recursivamente. Se um schema Pydantic novo quebrar, olhar aqui.
 
 ## Como validar
 
 `tests/test_tools.py` (schema + request + parse + round-trip nos 4 providers).
+
+---
+_Última verificação: jun/2026 (busca web/context7). Reverifique modelos, preços, endpoints, headers e versões de SDK na próxima manutenção — ver CLAUDE.md._
