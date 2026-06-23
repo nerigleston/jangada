@@ -53,7 +53,14 @@ class RAG:
         max_context_chars: int | None = None,
         rrf_k: int = 60,
         weights: tuple[float, float] = (1.0, 1.0),
+        alpha: float | None = None,
     ) -> None:
+        # alpha (conveniência): 0 = só BM25/texto, 1 = só vetorial. Define os pesos
+        # do híbrido como (vetorial, texto) = (alpha, 1-alpha).
+        if alpha is not None:
+            if not 0.0 <= alpha <= 1.0:
+                raise ValueError("alpha deve estar entre 0 e 1")
+            weights = (alpha, 1.0 - alpha)
         self.embedder = embedder
         self.store = store
         self.chat = chat or embedder

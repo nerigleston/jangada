@@ -12,11 +12,19 @@ O factory `vector_store(url)` escolhe o adapter pela string de conexão:
 from __future__ import annotations
 
 import math
+import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
 Mode = Literal["vector", "text", "hybrid"]
+
+_PUNCT = re.compile(r"[^\w\s]", re.UNICODE)
+
+
+def tokenize(text: str) -> list[str]:
+    """Tokenização simples para busca lexical: minúsculas, sem pontuação."""
+    return [t for t in _PUNCT.sub(" ", text.lower()).split() if t]
 
 
 @dataclass
@@ -115,7 +123,9 @@ class VectorStore(ABC):
 
 
 class InMemoryVectorStore(VectorStore):
-    """Store em memória (sem dependências). Bom para testes e bases pequenas."""
+    """Store em memória (sem dependências). Busca lexical com **BM25**
+    (`rank_bm25`, se instalado — `jangada-ai[rag]`) ou contagem de termos como
+    fallback. Bom para testes e bases pequenas/médias."""
 
     def __init__(self) -> None:
         self._chunks: list[Chunk] = []
@@ -135,11 +145,22 @@ class InMemoryVectorStore(VectorStore):
         return com_vetor[:k]
 
     def _text_search(self, query, k, filter=None):
-        termos = [t for t in query.lower().split() if t]
-        marcados = [
-            (c, float(sum(c.content.lower().count(t) for t in termos)))
-            for c in self._chunks if self._matches(c, filter)
-        ]
+        cand = [c for c in self._chunks if self._matches(c, filter)]
+        if not cand:
+            return []
+        try:
+            from rank_bm25 import BM25Okapi
+        except ImportError:
+            return self._text_search_naive(cand, query, k)
+        bm25 = BM25Okapi([tokenize(c.content) for c in cand])
+        scores = bm25.get_scores(tokenize(query))
+        ranked = sorted(zip(cand, scores), key=lambda cs: cs[1], reverse=True)
+        return [(c, float(s)) for c, s in ranked[:k] if s > 0]
+
+    @staticmethod
+    def _text_search_naive(cand: list[Chunk], query: str, k: int) -> Scored:
+        termos = tokenize(query)
+        marcados = [(c, float(sum(tokenize(c.content).count(t) for t in termos))) for c in cand]
         marcados = [(c, s) for c, s in marcados if s > 0]
         marcados.sort(key=lambda cs: cs[1], reverse=True)
         return marcados[:k]

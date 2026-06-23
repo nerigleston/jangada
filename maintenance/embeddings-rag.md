@@ -25,6 +25,11 @@
 - `vector_store(url)` escolhe o adapter pela **string de conexão** (postgres/mongo/memory).
 - Busca híbrida = **RRF** na base; cada adapter só faz `_vector_search`/`_text_search`
   (devolvendo `(chunk, score)` — score real p/ `min_score`).
+- Lexical: `InMemoryVectorStore` usa **BM25** (`rank_bm25`, no extra `[rag]`; cai
+  para contagem de termos sem ele). pgvector/Mongo usam o full-text do DB. `alpha`
+  (0=BM25, 1=vetorial) é atalho para `weights=(alpha, 1-alpha)`.
+- [ ] API do `rank_bm25`: `BM25Okapi(corpus_tokenizado).get_scores(query_tokens)`.
+  https://pypi.org/project/rank-bm25/
 - Filtro por metadata: pgvector `metadata @>`; Mongo `metadata.<chave>`.
 
 ## Como validar

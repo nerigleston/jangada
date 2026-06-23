@@ -109,6 +109,34 @@ def test_rag_indexa_busca_e_responde():
     assert "CONTEXTO" in chat.prompt and "gato" in chat.prompt  # injetou contexto + pergunta
 
 
+def test_tokenize_remove_pontuacao():
+    from jangada_ai.rag.store import tokenize
+    assert tokenize("Olá, Mundo! (teste-123)") == ["olá", "mundo", "teste", "123"]
+
+
+def test_text_search_bm25():
+    pytest.importorskip("rank_bm25")
+    store = InMemoryVectorStore()
+    store.add([
+        Chunk(content="o gato preto dorme no telhado quente"),
+        Chunk(content="cachorro late para o carteiro"),
+        Chunk(content="gato gato gato em todo lugar"),   # mais relevante p/ 'gato'
+    ])
+    res = store.search(query="gato", k=3, mode="text")
+    assert "gato gato gato" in res[0].chunk.content   # BM25 prioriza alta freq do termo
+
+
+def test_alpha_mapeia_para_weights():
+    rag0 = RAG(_FakeEmbedder(), InMemoryVectorStore(), chat=_FakeChat(), alpha=0.0)
+    rag1 = RAG(_FakeEmbedder(), InMemoryVectorStore(), chat=_FakeChat(), alpha=1.0)
+    ragm = RAG(_FakeEmbedder(), InMemoryVectorStore(), chat=_FakeChat(), alpha=0.25)
+    assert rag0.weights == (0.0, 1.0)    # só BM25/texto
+    assert rag1.weights == (1.0, 0.0)    # só vetorial
+    assert ragm.weights == (0.25, 0.75)
+    with pytest.raises(ValueError):
+        RAG(_FakeEmbedder(), InMemoryVectorStore(), alpha=2.0)
+
+
 def test_filtro_por_metadata():
     store = InMemoryVectorStore()
     store.add([
