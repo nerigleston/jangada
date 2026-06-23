@@ -5,28 +5,37 @@ observability própria: backend Hono/Lambda + frontend React) contra as
 referências do mercado. A ideia não é vender — é deixar claro **onde a jangada
 ganha, onde perde e quando escolher cada uma**.
 
-> **Mapa dos concorrentes**
-> - **LangChain** ≈ a **lib** (abstração sobre LLMs, chains, tools, RAG).
-> - **LangSmith** ≈ a **plataforma de observability** (back + front: traces, custo, multi-tenant).
+> **Mapa dos concorrentes** — a jangada tem um **ecossistema** (lib + plataforma
+> de observability própria), então a comparação justa é contra o **ecossistema
+> LangChain**, que junta os dois produtos da mesma empresa:
+> - **LangChain + LangSmith** ≈ a **lib** (abstração) **+** a **observability**
+>   (traces, custo, evals). LangSmith é a camada de observability/eval do LangChain.
 > - **CrewAI** ≈ a **orquestração de agentes** (Flow/Graph + `run_agent` MCP).
 
 ---
 
 ## TL;DR
 
-| Eixo | jangada | LangChain | LangSmith | CrewAI |
-|---|---|---|---|---|
-| Foco | camada fina, trocar provider sem mudar código | framework amplo, "tudo" | observability/eval | agentes por papéis (crews) |
-| Superfície de API | pequena e estável (`Message`/`Completion`) | enorme, muda rápido | SDK + UI | média |
-| Curva de aprendizado | baixa | alta | baixa | média |
-| Integrações prontas | 4 providers + essenciais | **centenas** | — | dezenas |
-| Observability | **própria** (self-host, dados seus) | via LangSmith | **maduríssima** (SaaS) | via terceiros |
-| Multimodal nativo | vision, áudio, docs, detecção | via integrações | — | limitado |
-| MCP | **cliente completo** (todos primitivos) + nativo | parcial/plugins | — | parcial |
-| Maturidade/comunidade | nova, pequena | **gigante** | grande | grande |
-| Lock-in | baixo (SDKs oficiais por baixo) | médio | médio (SaaS) | médio |
+| Eixo | jangada (lib + observability própria) | LangChain + LangSmith | CrewAI |
+|---|---|---|---|
+| Foco | camada fina, trocar provider sem mudar código + observability self-host | framework amplo "tudo" + observability/eval SaaS | agentes por papéis (crews) |
+| Superfície de API | pequena e estável (`Message`/`Completion`) | enorme, muda rápido | média |
+| Curva de aprendizado | baixa | alta | média |
+| Integrações prontas | 4 providers + essenciais | **centenas** | dezenas |
+| Observability | **própria** (self-host, dados seus) | **LangSmith** — maduríssima (SaaS) | via terceiros |
+| Multimodal nativo | vision, áudio, docs, detecção | via integrações | limitado |
+| MCP | **cliente completo** (todos primitivos) + nativo | parcial/plugins | parcial |
+| Maturidade/comunidade | nova, pequena | **gigante** | grande |
+| Lock-in | baixo (SDKs oficiais por baixo) | médio (framework + SaaS) | médio |
 
 ---
+
+# Ecossistema jangada vs Ecossistema LangChain (LangChain + LangSmith)
+
+LangChain (framework) e LangSmith (observability/eval) são do **mesmo time** e
+pensados pra andar juntos. Por isso comparo o **stack inteiro** da jangada (lib +
+plataforma própria) contra os dois. Abaixo, primeiro a **lib** (vs LangChain),
+depois a **observability** (vs LangSmith).
 
 ## 1. jangada (lib) vs LangChain
 
@@ -77,7 +86,9 @@ diferencial real — falta fechar o gap de **evals e playground**.
 
 ---
 
-## 3. Orquestração (Flow / Graph / `run_agent` MCP) vs CrewAI
+# jangada vs CrewAI (orquestração de agentes)
+
+## Orquestração (Flow / Graph / `run_agent` MCP) vs CrewAI
 
 **O que a jangada oferece**
 - `Flow` (sequencial) e `Graph` (condicional + paralelo, async-core), ambos agregando custo/tokens.
@@ -125,9 +136,8 @@ jangada é "infra de agente", o CrewAI é "framework de time de agentes".
 | Você quer... | Escolha |
 |---|---|
 | Trocar de provider/modelo sem reescrever, com leveza | **jangada** |
-| "Tudo já integrado", centenas de conectores, comunidade | **LangChain** |
-| Observability SaaS madura com evals/playground, zero infra | **LangSmith** |
-| Observability com **dados seus** e custo previsível | **jangada (plataforma própria)** |
+| "Tudo já integrado" + observability SaaS madura (evals/playground), zero infra | **LangChain + LangSmith** |
+| Observability com **dados seus**, custo previsível e integração nativa | **jangada (plataforma própria)** |
 | Time de **vários agentes por papéis** colaborando | **CrewAI** |
 | Agente single-loop **portável** com MCP de primeira classe | **jangada (`run_agent`)** |
 
