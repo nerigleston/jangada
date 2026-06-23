@@ -18,11 +18,11 @@ ganha, onde perde e quando escolher cada uma**.
 
 | Eixo | jangada (lib + observability própria) | LangChain + LangSmith | CrewAI |
 |---|---|---|---|
-| Foco | camada fina, trocar provider sem mudar código + observability própria já deployada | framework amplo "tudo" + observability/eval SaaS | agentes por papéis (crews) |
+| Foco | camada fina, trocar provider sem mudar código + observability SaaS própria (login + token) | framework amplo "tudo" + observability/eval SaaS | agentes por papéis (crews) |
 | Superfície de API | pequena e estável (`Message`/`Completion`) | enorme, muda rápido | média |
 | Curva de aprendizado | baixa | alta | média |
 | Integrações prontas | 4 providers + essenciais | **centenas** | dezenas |
-| Observability | **própria, já deployada** (AWS, dados seus) | **LangSmith** — maduríssima (SaaS) | via terceiros |
+| Observability | **própria** (SaaS da jangada, login + token) | **LangSmith** — maduríssima (SaaS) | via terceiros |
 | Multimodal nativo | vision, áudio, docs, detecção | via integrações | limitado |
 | MCP | **cliente completo** (todos primitivos) + nativo | parcial/plugins | parcial |
 | Maturidade/comunidade | nova, pequena | **gigante** | grande |
@@ -59,30 +59,36 @@ tudo já integrado** e topa a complexidade que vem junto.
 
 ---
 
-## 2. Observability (back + front próprios) vs LangSmith
+## 2. Observability (plataforma da jangada) vs LangSmith
 
-A jangada tem **plataforma própria já deployada** (rodando na AWS): backend multi-tenant (Hono + AWS Lambda,
-Cognito, organizações N:N, projetos com API key, **traces** que agrupam as
-chamadas de uma request em **observations**) e um **dashboard React** (Vite +
-TanStack Query + Cognito). O SDK (`Observability`/`Trace`) manda os lotes.
+A jangada oferece a observability como **SaaS gerenciado, hospedado na própria
+infra da jangada** (AWS) — o **mesmo modelo do LangSmith**. O usuário **só faz
+login** (Cognito), cria uma organização/projeto, **pega o token** (`LOBS_API_KEY`)
+e aponta o SDK (`Observability`/`Trace`) pro endpoint da jangada. Não precisa
+subir nada: backend multi-tenant (Hono + AWS Lambda, orgs N:N, projetos, API keys
+com hash) + **dashboard React** (Vite + TanStack Query + Cognito). Os **traces**
+agrupam as chamadas de uma request em **observations** (o "lote").
 
-**Vantagens da plataforma própria**
-- ✅ **Dados são seus**: a plataforma já está **deployada na sua AWS** (não é SaaS de terceiro) — prompts/respostas não saem da sua infra, forte pra compliance/LGPD.
-- ✅ **Sem custo por trace** de SaaS; você paga só a infra (Lambda + Postgres).
-- ✅ **Integração nativa com a lib** — custo/tokens/latência já saem normalizados de cada `Completion`.
-- ✅ **Multi-tenant de verdade** (orgs, membros, projetos, API keys com hash) — pronto pra virar produto.
-- ✅ **Stack enxuta e moderna** (serverless, escala a zero).
+> Ou seja: para o cliente é zero-infra, exatamente como o LangSmith. A diferença
+> não é "dados na sua nuvem" — é **integração com a lib** e **simplicidade**.
+
+**Vantagens vs LangSmith**
+- ✅ **Onboarding trivial**: cria projeto no dashboard, pega o token, pluga no `.env`. Sem subir nada.
+- ✅ **Integração nativa com a lib** — custo/tokens/latência já saem normalizados de cada `Completion`; o `Trace` casa 1:1 com os fluxos da jangada.
+- ✅ **Modelo de dados enxuto e direto** (trace = lote → observations), fácil de entender, sem o peso conceitual do LangSmith.
+- ✅ **Multi-tenant de verdade** (orgs, membros, projetos, API keys) — pensado pra ser produto.
+- ✅ **Um só fornecedor** lib + observability, igual LangChain+LangSmith — só que mais leve.
 
 **Onde o LangSmith ganha**
-- ❌ **Maturidade de produto**: datasets, **avaliações/evals**, **playground**, prompt hub, comparações A/B, anotação humana — anos de features.
-- ❌ **Zero infra pra manter**: é SaaS; você não cuida de Lambda/Postgres/migrations.
-- ❌ **Ecossistema/integração** com LangChain/LangGraph fora da caixa.
-- ❌ **Tracing automático** de cadeias complexas; o seu é explícito (você cria o Trace).
+- ❌ **Maturidade de produto**: datasets, **avaliações/evals**, **playground**, prompt hub, comparações A/B, anotação humana — anos de features que a plataforma da jangada ainda não tem.
+- ❌ **Tracing automático** de cadeias complexas; o da jangada é **explícito** (você cria o `Trace` e dá `log`).
+- ❌ **Ecossistema/integração** com LangChain/LangGraph fora da caixa, e comunidade muito maior.
+- ❌ **Escala e confiabilidade comprovadas** em produção por muito tempo.
 
-**Resumo:** sua observability ganha em **propriedade dos dados, custo e
-integração**; o LangSmith ganha em **maturidade (evals, playground) e zero
-manutenção**. Para um produto que quer **dono dos próprios dados**, a sua é um
-diferencial real — falta fechar o gap de **evals e playground**.
+**Resumo:** as duas são **SaaS hospedados pelo fornecedor** (jangada / LangChain).
+A da jangada ganha em **simplicidade e integração com a própria lib**; o LangSmith
+ganha em **maturidade (evals, playground, datasets) e ecossistema**. O gap mais
+estratégico a fechar é **evals + playground** — é onde o LangSmith mais brilha.
 
 ---
 
@@ -118,14 +124,14 @@ jangada é "infra de agente", o CrewAI é "framework de time de agentes".
 - **Poucas integrações** comparado ao LangChain (4 providers, 2 vector stores) — de propósito (leveza), mas é uma limitação real.
 - **Faltam evals/playground** na observability (o LangSmith brilha aí).
 - **Orquestração multi-agente** ainda é mais simples que LangGraph/CrewAI.
-- **Você mantém a infra** da observability (vs SaaS pronto).
+- **Observability ainda sem evals/playground/datasets** (o LangSmith brilha aí).
 
 ## Vantagens gerais da jangada
 
 - **Leveza e previsibilidade** — superfície pequena, API estável, sem dependências pesadas no core.
 - **Trocar provider/modelo sem mudar código** — a tese, honrada em cada feature.
 - **Multimodal + RAG + MCP + tools** numa só lib coerente.
-- **Observability própria** — dados seus, custo previsível, integração nativa.
+- **Observability própria** (SaaS) — onboarding por token e integração nativa com a lib.
 - **Disciplina de qualidade** — `maintenance/` (verificar na fonte) + testes de integração reais que pegam drift de modelo/preço.
 - **Lock-in baixo** — SDKs oficiais por baixo; sair é fácil.
 
@@ -137,7 +143,7 @@ jangada é "infra de agente", o CrewAI é "framework de time de agentes".
 |---|---|
 | Trocar de provider/modelo sem reescrever, com leveza | **jangada** |
 | "Tudo já integrado" + observability SaaS madura (evals/playground), zero infra | **LangChain + LangSmith** |
-| Observability com **dados seus**, custo previsível e integração nativa | **jangada (plataforma própria)** |
+| Observability **simples**, por token, integrada à lib jangada | **jangada (plataforma própria)** |
 | Time de **vários agentes por papéis** colaborando | **CrewAI** |
 | Agente single-loop **portável** com MCP de primeira classe | **jangada (`run_agent`)** |
 
