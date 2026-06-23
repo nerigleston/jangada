@@ -40,6 +40,24 @@ def _groq_with_unsupported_json_schema():
     return prov, calls
 
 
+def test_strict_json_schema_adiciona_additional_properties_recursivo():
+    from jangada_ai.providers.openai_compat import _OpenAICompatible
+
+    schema = {
+        "type": "object",
+        "properties": {
+            "nome": {"type": "string"},
+            "endereco": {"type": "object", "properties": {"rua": {"type": "string"}}},
+        },
+        "$defs": {"Item": {"type": "object", "properties": {"x": {"type": "integer"}}}},
+    }
+    out = _OpenAICompatible._strict_json_schema(schema)
+    assert out["additionalProperties"] is False                       # raiz
+    assert out["properties"]["endereco"]["additionalProperties"] is False  # aninhado
+    assert out["$defs"]["Item"]["additionalProperties"] is False      # $defs
+    assert out["properties"]["nome"]["type"] == "string"              # não-objeto intacto
+
+
 def test_parse_cai_para_json_object_quando_json_schema_nao_suportado():
     prov, calls = _groq_with_unsupported_json_schema()
     comp = prov.parse([Message("user", "extraia: Ana tem 30")], Pessoa)

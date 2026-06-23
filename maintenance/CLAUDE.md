@@ -60,6 +60,9 @@ verificar na web/context7 → alterar código → rodar `tests/test_<feature>.py
   ... json_schema") e **cai para JSON Object mode** (`response_format={"type":
   "json_object"}` + schema na instrução) — `parse()` funciona em qualquer modelo.
   Fonte: console.groq.com/docs/structured-outputs. Coberto em `test_structured_fallback.py`.
+  - **strict json_schema** exige `additionalProperties: false` em TODO objeto (o
+    Pydantic não põe). `_strict_json_schema()` adiciona recursivamente (inclui
+    `$defs`). Sem isso, llama-4-scout/gpt-oss dão 400. Confirmado rodando real.
 
 ### Anthropic (`providers/anthropic.py`)
 - MCP remoto via Messages API: `mcp_servers` + `MCPToolset` no `tools`, **header

@@ -147,13 +147,27 @@ class _OpenAICompatible(Provider):
             tool_calls=tool_calls,
         )
 
+    @staticmethod
+    def _strict_json_schema(node: Any) -> Any:
+        """json_schema em modo strict exige `additionalProperties: false` em
+        TODO objeto (Groq llama-4 / OpenAI). O Pydantic não adiciona — fazemos
+        recursivamente (inclui `$defs` de modelos aninhados)."""
+        if isinstance(node, dict):
+            out = {k: _OpenAICompatible._strict_json_schema(v) for k, v in node.items()}
+            if out.get("type") == "object" and "additionalProperties" not in out:
+                out["additionalProperties"] = False
+            return out
+        if isinstance(node, list):
+            return [_OpenAICompatible._strict_json_schema(x) for x in node]
+        return node
+
     def _json_schema_format(self, schema) -> dict[str, Any]:
         return {
             "type": "json_schema",
             "json_schema": {
                 "name": schema.__name__,
                 "strict": True,
-                "schema": schema.model_json_schema(),
+                "schema": self._strict_json_schema(schema.model_json_schema()),
             },
         }
 
