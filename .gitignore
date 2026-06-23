@@ -31,6 +31,7 @@ env/
 ENV/
 .env
 .env.*
+!.env.example
 
 # Testes / cobertura
 .pytest_cache/
