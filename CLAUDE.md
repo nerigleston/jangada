@@ -12,6 +12,14 @@ structured output (Pydantic), vision, async e fallback por erro.
 Princípio central: a complexidade de cada SDK fica isolada em um *adapter*;
 o resto da lib só conhece os tipos normalizados (`Message`, `Completion`).
 
+## 🔧 Antes de atualizar uma feature: leia `maintenance/`
+
+`maintenance/` tem um `.md` por funcionalidade com **o que pesquisar nas docs
+oficiais** para mantê-la em dia (modelos, endpoints, headers beta, preços mudam
+sempre). Consulte o arquivo da feature (e use o Context7 MCP para o SDK) **antes**
+de mexer — não confie na memória para nomes de modelo/shapes/preços. É guia
+interno (não vai para o repo público de docs).
+
 ## ⚠️ Documentação pública vive em DOIS lugares — mantenha em sincronia
 
 Este repositório (**privado**) tem o código + a fonte da documentação em `docs/`,
