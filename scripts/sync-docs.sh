@@ -43,6 +43,16 @@ cp "$SRC"/llms.txt "$WORK/llms.txt"
 # espelha os exemplos (referência pública). Limpa removidos e ignora AppleDouble.
 rm -f "$WORK"/examples/*.py
 cp "$SRC"/examples/*.py "$WORK/examples/"
+# subpastas: cookbook (receitas) e notebooks (Colab)
+mkdir -p "$WORK/examples/cookbook" "$WORK/examples/notebooks"
+rm -f "$WORK"/examples/cookbook/* "$WORK"/examples/notebooks/*
+cp "$SRC"/examples/cookbook/* "$WORK/examples/cookbook/"
+cp "$SRC"/examples/notebooks/* "$WORK/examples/notebooks/"
+# nas receitas/notebook, reaponta links de código privado -> repo público
+sed -i '' \
+  -e 's#nerigleston/jangada/blob/master/#nerigleston/jangada-docs/blob/main/#g' \
+  -e 's#nerigleston/jangada/tree/master/#nerigleston/jangada-docs/tree/main/#g' \
+  "$WORK"/examples/cookbook/*.md "$WORK"/examples/notebooks/*.ipynb 2>/dev/null || true
 
 cd "$WORK"
 
