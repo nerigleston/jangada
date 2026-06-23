@@ -38,6 +38,11 @@ _EMBED_MODEL = {
     "openai": "text-embedding-3-small",
     "gemini": "gemini-embedding-001",   # text-embedding-004 não existe na API Gemini
 }
+_STT_MODEL = {
+    "openai": "gpt-4o-transcribe",
+    "groq": "whisper-large-v3-turbo",
+    "gemini": "gemini-2.5-flash",
+}
 
 
 def _has_key(provider: str) -> bool:
@@ -61,6 +66,18 @@ def live_llm(provider: str):
     from jangada_ai import LLM
 
     model = os.environ.get(f"{provider.upper()}_MODEL", _CHAT_MODEL[provider])
+    return LLM(provider, model)
+
+
+def live_stt(provider: str):
+    """LLM real para transcrição. Modelo via env `<PROV>_STT_MODEL`.
+    NÃO mexe no env global (evita vazar modelo para outros testes)."""
+    if provider not in _STT_MODEL:
+        pytest.skip(f"{provider} não faz transcrição")
+    _guard(provider)
+    from jangada_ai import LLM
+
+    model = os.environ.get(f"{provider.upper()}_STT_MODEL", _STT_MODEL[provider])
     return LLM(provider, model)
 
 

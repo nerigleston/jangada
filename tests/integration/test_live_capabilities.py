@@ -9,7 +9,7 @@ import os
 
 import pytest
 
-from ._live import live_embedder, live_llm
+from ._live import live_embedder, live_llm, live_stt
 
 pytestmark = pytest.mark.integration
 
@@ -29,14 +29,7 @@ def test_transcribe(provider):
     caminho = os.environ.get("LIVE_AUDIO_FILE")
     if not caminho:
         pytest.skip("defina LIVE_AUDIO_FILE=/caminho/audio.mp3 para testar transcrição")
-    # modelo de STT por env (defaults razoáveis por provider)
-    stt_model = os.environ.get(f"{provider.upper()}_STT_MODEL") or {
-        "openai": "gpt-4o-transcribe",
-        "groq": "whisper-large-v3-turbo",
-        "gemini": "gemini-2.5-flash",
-    }[provider]
-    os.environ[f"{provider.upper()}_MODEL"] = stt_model
-    llm = live_llm(provider)
+    llm = live_stt(provider)
     out = llm.transcribe(caminho)
     assert out.text.strip()
 
