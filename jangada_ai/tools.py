@@ -62,9 +62,12 @@ def _schema_from_callable(fn: Callable[..., Any]) -> Tool:
     props: dict[str, Any] = {}
     required: list[str] = []
     for nome, param in sig.parameters.items():
+        # keyword-only (após `*`) é config de runtime (ex.: api_key, timeout) —
+        # não fica visível para o modelo.
         if nome in ("self", "cls") or param.kind in (
             inspect.Parameter.VAR_POSITIONAL,
             inspect.Parameter.VAR_KEYWORD,
+            inspect.Parameter.KEYWORD_ONLY,
         ):
             continue
         props[nome] = _json_type(hints.get(nome, param.annotation))
