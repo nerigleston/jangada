@@ -279,3 +279,47 @@ pip install -e ".[all]"      # instala com todos os SDKs
 pip install -e ".[anthropic,groq]"   # subconjunto
 python examples/structured_example.py
 ```
+
+## Publicar no PyPI (GitHub Actions)
+
+O workflow `.github/workflows/publish.yml` publica em **PyPI** via **Trusted
+Publishing (OIDC)** — sem token/senha. Dispara ao dar **push numa tag `v*`**
+(ex.: `v0.20.1`) ou manualmente (aba Actions → Run workflow). Pipeline:
+`test` (pytest) → `build` (sdist+wheel, `twine check`) → `publish` (ambiente
+`pypi`). Antes de taggear: **bumpe `version` no `pyproject.toml`** e confira que
+os testes passam. Fluxo típico:
+
+```bash
+# 1. bump em pyproject.toml (version = "X.Y.Z")
+git commit -am "release: vX.Y.Z" && git push
+git tag vX.Y.Z && git push origin vX.Y.Z   # dispara o publish
+```
+
+## Deploy dos sites (LP, docs, dashboard)
+
+Três sites Next.js em apps **AWS Amplify** (profile `exiby`, `us-east-1`),
+conectados ao GitHub com **auto-build no push da `master`/`main`**:
+
+| Site | Repo (privado) | Amplify appId | Domínio |
+|------|----------------|---------------|---------|
+| Landing page | `nerigleston/jangada-lp` | `d1hj8ltop5l6mg` | `jangada.dev.br` (+ `www`→apex) |
+| Documentação | `nerigleston/jangada-doc` | `d2525o5kf4bdfw` | `docs.jangada.dev.br` |
+| Dashboard (observability) | `nerigleston/jangada-frontend` | `d1e6i3je1tk1lv` | `app.jangada.dev.br` |
+
+- DNS no **Route 53** (zona `jangada.dev.br`, `Z08720531K910N9F668BG`); cert ACM
+  curinga `*.jangada.dev.br`. `api.jangada.dev.br` → API Gateway da observability.
+- O **dashboard** (`jangada-frontend`) usa **deploy manual via zip** (sem CI/CD);
+  veja o CLAUDE.md daquele repo. LP e docs redeployam sozinhos no push.
+- **`llms.txt`/`llms-full.txt`**: servidos SÓ na LP (`jangada.dev.br/llms.txt`);
+  as docs redirecionam `/llms.txt` pra lá. As cópias em `lp/public` foram
+  ajustadas à mão para apontar links de docs para `docs.jangada.dev.br` — o
+  `sync-docs.sh` ainda gera URLs de github, então NÃO recopie cego do gerador.
+
+## Sincronizar docs com o repo público
+
+Após mudar `docs/*.md` ou `llms.txt`, rode **`bash scripts/sync-docs.sh`** (da
+raiz): regenera `llms-full.txt`, copia para o clone de `nerigleston/jangada-docs`,
+reaponta links `jangada/master`→`jangada-docs/main`, remove links de código
+privado e dá push na branch `main`. Idempotente (avisa "Nada a sincronizar" se
+já estiver em dia). Veja também a seção "Documentação pública vive em DOIS
+lugares" no topo.
