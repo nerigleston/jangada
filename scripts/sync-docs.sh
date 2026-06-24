@@ -61,6 +61,8 @@ sed -i '' \
   -e 's#nerigleston/jangada/master/docs/#nerigleston/jangada-docs/main/docs/#g' \
   -e 's#nerigleston/jangada/master/examples/#nerigleston/jangada-docs/main/examples/#g' \
   -e 's#nerigleston/jangada/master/llms-full.txt#nerigleston/jangada-docs/main/llms-full.txt#g' \
+  -e 's#nerigleston/jangada/blob/master/#nerigleston/jangada-docs/blob/main/#g' \
+  -e 's#nerigleston/jangada/tree/master/#nerigleston/jangada-docs/tree/main/#g' \
   llms.txt docs/*.md
 
 # 3) remove links para arquivos de código (não existem no repo público)
