@@ -11,7 +11,7 @@ from typing import Any
 
 import json
 
-from ..errors import classify
+from ..errors import UnsupportedError, classify
 from ..message import (
     AudioPart,
     Completion,
@@ -443,3 +443,66 @@ class GroqProvider(_OpenAICompatible):
             self._aresp_client = self._openai_class("AsyncOpenAI")(
                 api_key=self._resolve_api_key(), base_url=self.GROQ_BASE_URL)
         return self._aresp_client
+
+
+class OpenRouterProvider(_OpenAICompatible):
+    """OpenRouter (https://openrouter.ai): gateway para centenas de modelos
+    (OpenAI, Anthropic, Google, Meta, ...) que fala o dialeto ``chat.completions``
+    da OpenAI. Por isso reusa o SDK ``openai`` apontando para o ``base_url`` do
+    OpenRouter — só muda a URL e a chave.
+
+    Modelos são qualificados por provedor: ``openai/gpt-4o``,
+    ``anthropic/claude-sonnet-4.6``, ``google/gemini-2.5-flash``, etc.
+
+    Cabeçalhos opcionais de ranking (``HTTP-Referer``/``X-Title``) vão via
+    ``default_headers=`` (kwargs do cliente). Argumentos exclusivos do OpenRouter
+    (ex.: ``models=[...]`` para roteamento) vão via ``extra=``/``extra_body=``.
+    """
+    name = "openrouter"
+    env_key = "OPENROUTER_API_KEY"
+    sdk_module = "openai"
+    sync_class = "OpenAI"
+    async_class = "AsyncOpenAI"
+    install_hint = "pip install openai"
+    # Modelos são heterogêneos (cada um com suas quirks): o caminho confiável de
+    # structured output é json_schema com fallback automático p/ JSON Object mode
+    # (mesmo do Groq), em vez do helper .parse (que força strict json_schema).
+    supports_parse_helper = False
+
+    BASE_URL = "https://openrouter.ai/api/v1"
+
+    def _build_client(self) -> Any:
+        kwargs = {"base_url": self.BASE_URL, **self.client_kwargs}
+        return self._import(self.sync_class)(api_key=self._resolve_api_key(), **kwargs)
+
+    def _build_async_client(self) -> Any:
+        kwargs = {"base_url": self.BASE_URL, **self.client_kwargs}
+        return self._import(self.async_class)(api_key=self._resolve_api_key(), **kwargs)
+
+    # OpenRouter fala chat.completions, mas NÃO tem a Responses API da OpenAI
+    # (caminho do MCP server-side) — só esse recurso é bloqueado. Transcrição de
+    # áudio (audio.transcriptions, herdado) e embeddings (abaixo) funcionam: o
+    # OpenRouter expõe esses endpoints e lista modelos de ambos (whisper-*,
+    # gpt-4o-transcribe, text-embedding-3-*, gemini-embedding-001, ...).
+    def _responses_client(self) -> Any:
+        raise UnsupportedError(
+            "OpenRouter não tem Responses API: MCP server-side não é suportado.",
+            provider=self.name)
+
+    _aresponses_client = _responses_client
+
+    # --- embeddings (OpenRouter expõe /embeddings; modelo qualificado por provedor) ---
+    # `task` é ignorado (sem task_type no dialeto OpenAI); `dimensions` via opts.
+    def embed(self, texts: list[str], *, task: str | None = None, **opts) -> list[list[float]]:
+        try:
+            resp = self.client.embeddings.create(input=texts, model=self.model, **opts)
+        except Exception as e:
+            raise classify(e, self.name) from e
+        return [d.embedding for d in resp.data]
+
+    async def aembed(self, texts: list[str], *, task: str | None = None, **opts) -> list[list[float]]:
+        try:
+            resp = await self.aclient.embeddings.create(input=texts, model=self.model, **opts)
+        except Exception as e:
+            raise classify(e, self.name) from e
+        return [d.embedding for d in resp.data]

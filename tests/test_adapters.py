@@ -18,7 +18,7 @@ from jangada_ai.errors import (
 )
 from jangada_ai.message import Image, Message, TextPart
 from jangada_ai.providers.anthropic import AnthropicProvider
-from jangada_ai.providers.openai_compat import GroqProvider, OpenAIProvider
+from jangada_ai.providers.openai_compat import GroqProvider, OpenAIProvider, OpenRouterProvider
 
 
 class P(BaseModel):
@@ -105,6 +105,48 @@ def test_groq_parse_usa_json_schema():
     rf = ep.calls[-1]["response_format"]
     assert rf["type"] == "json_schema"
     assert rf["json_schema"]["name"] == "P"
+
+
+# ============================== OpenRouter ==============================
+
+def test_openrouter_parse_usa_json_schema_como_groq():
+    # OpenRouter herda o caminho sem .parse (json_schema + fallback)
+    prov = OpenRouterProvider(model="openai/gpt-4o")
+    prov._client, ep = _oa_client(_oa_resp(content='{"nome": "Léo"}'))
+    comp = prov.parse(MSGS, P)
+    assert comp.parsed == P(nome="Léo")
+    rf = ep.calls[-1]["response_format"]
+    assert rf["type"] == "json_schema"
+    assert ep.calls[-1]["model"] == "openai/gpt-4o"
+
+
+def test_openrouter_complete_mapeia_texto():
+    prov = OpenRouterProvider(model="anthropic/claude-sonnet-4.6")
+    prov._client, ep = _oa_client(_oa_resp("oi"))
+    comp = prov.complete(MSGS)
+    assert comp.text == "oi" and comp.provider == "openrouter"
+
+
+def test_openrouter_suporta_audio_e_embeddings():
+    from jangada_ai.message import Audio
+    # transcrição (endpoint audio.transcriptions, herdado de _OpenAICompatible)
+    prov = OpenRouterProvider(model="openai/whisper-1")
+    prov._client, ep = _oa_client(_Obj(text="oi", usage=None))
+    assert prov.transcribe(Audio.from_bytes(b"snd", "audio/wav", name="a.wav")).text == "oi"
+    assert ep.calls[-1]["model"] == "openai/whisper-1"
+    # embeddings (endpoint /embeddings do OpenRouter)
+    prov2 = OpenRouterProvider(model="openai/text-embedding-3-small")
+    prov2._client = _Obj(embeddings=_Obj(create=lambda **kw: _Obj(
+        data=[_Obj(embedding=[0.1, 0.2])])))
+    assert prov2.embed(["oi"]) == [[0.1, 0.2]]
+
+
+def test_openrouter_nao_suporta_mcp_server_side():
+    from jangada_ai.errors import UnsupportedError
+    from jangada_ai.mcp import MCPServer
+    prov = OpenRouterProvider(model="openai/gpt-4o")
+    with pytest.raises(UnsupportedError):  # sem Responses API
+        prov.complete(MSGS, mcp_servers=[MCPServer(url="https://ex.com/mcp", name="ex")])
 
 
 def test_openai_stream_emite_deltas():

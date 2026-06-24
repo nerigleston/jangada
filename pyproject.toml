@@ -1,13 +1,13 @@
 [project]
 name = "jangada-ai"
-version = "0.20.0"
+version = "0.21.0"
 description = "Camada fina e adaptável sobre SDKs de LLM: texto e vision, async, structured output, fluxos e fallback por erro"
 requires-python = ">=3.10"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Neri", email = "neri@lizardti.com" }]
-keywords = ["llm", "anthropic", "openai", "groq", "gemini", "claude", "structured-output", "vision", "fallback"]
+keywords = ["llm", "anthropic", "openai", "groq", "gemini", "openrouter", "claude", "structured-output", "vision", "fallback"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",

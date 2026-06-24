@@ -49,7 +49,14 @@ def _gemini() -> type[Provider]:
     return GeminiProvider
 
 
+def _openrouter() -> type[Provider]:
+    from .openai_compat import OpenRouterProvider
+
+    return OpenRouterProvider
+
+
 register("anthropic", _anthropic)
 register("openai", _openai)
 register("groq", _groq)
 register("gemini", _gemini)
+register("openrouter", _openrouter)

@@ -72,3 +72,13 @@ register_price(r"text-embedding-3-small", 0.02, 0.0)       # OpenAI
 register_price(r"text-embedding-3-large", 0.13, 0.0)       # OpenAI
 register_price(r"text-embedding-ada-002", 0.10, 0.0)       # OpenAI (legado)
 register_price(r"gemini-embedding", 0.15, 0.0)             # gemini-embedding-001
+
+# OpenRouter — o modelo é qualificado por provedor (ex.: "openai/gpt-4o"), mas
+# como price_for usa re.search (substring), as regras acima JÁ casam pelo sufixo
+# (openai/gpt-4o, anthropic/claude-sonnet-4.6, google/gemini-2.5-flash, ...). As
+# linhas abaixo cobrem modelos populares exclusivos do OpenRouter (preços aprox.
+# da página de modelos). Modelos não listados aqui ficam sem custo (cost=None) —
+# sobrescreva com register_price() se precisar.
+register_price(r"mistral-medium-3", 1.50, 7.50)            # mistralai/mistral-medium-3.5
+register_price(r"glm-5", 0.95, 3.00)                       # z-ai/glm-5.2
+register_price(r"minimax-m3", 0.30, 1.20)                  # minimax/minimax-m3
