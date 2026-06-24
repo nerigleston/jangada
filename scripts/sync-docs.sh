@@ -19,7 +19,7 @@ WORK="$(mktemp -d)/jangada-docs"
 DOCS_ORDER="getting-started \
 tutorial-primeiros-passos tutorial-extracao-estruturada tutorial-rag tutorial-agente-mcp \
 providers capabilities llm-openai llm-groq llm-gemini llm-anthropic \
-parameters structured-output tools mcp vision detect audio documents rag \
+parameters structured-output tools mcp vision detect stepback audio documents rag \
 streaming retry-fallback cost observability errors flows agents guardrails debug extending"
 
 # Regenera o llms-full.txt do REPO DE CÓDIGO (evita defasagem com o público).

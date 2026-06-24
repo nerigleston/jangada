@@ -27,6 +27,7 @@ from .agents import Agent, AgentResult, Squad, SquadResult, RAGMemory, plan
 from .guardrails import Guardrail, GuardResult, ScopeGuard
 from .mcp import MCPClient, MCPServer, run_agent
 from .observability import Observability, Trace
+from .stepback import astep_back, step_back
 from .tools import Tool, to_tool
 from .pricing import compute_cost, price_for, register_price
 from .profiles import Profile, apply_profile, register_profile
@@ -64,6 +65,8 @@ __all__ = [
     "detect_objects",
     "adetect_objects",
     "Detection",
+    "step_back",
+    "astep_back",
     "Observability",
     "Trace",
     "Tool",
@@ -88,4 +91,4 @@ __all__ = [
     "apply_profile",
     "register_profile",
 ]
-__version__ = "0.22.0"
+__version__ = "0.23.0"
