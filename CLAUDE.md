@@ -45,6 +45,7 @@ jangada_ai/
   prebuilt/             # ferramentas prontas (tavily_search, ...)
   mcp.py                # MCPServer/split_mcp (remoto) + MCPClient/run_agent (cliente próprio: tools/resources/prompts/roots/sampling)
   agents.py             # Agent/Squad (orquestração multi-agente) + RAGMemory + plan — compõe run_agent/Graph/RAG
+  guardrails.py         # ScopeGuard/Guardrail: escopo (blocklist + judge LLM), input/output, recusa via Completion
   rag/                  # RAG opcional (jangada[rag]): chunk, embed, vector_store(pgvector/mongo), híbrido (BM25+vetorial+RRF, alpha)
   observability.py      # Observability/Trace: envia lotes de chamadas p/ plataforma
   template.py           # motor {{ }} (regex, acesso por ponto, strict)
@@ -181,6 +182,20 @@ infra nova). Python puro — só usa `Message`/`Completion`/`to_tool`.
   o módulo `rag/` (duck-typed, sem import obrigatório). `plan(llm, goal)`: decompõe
   um objetivo em tarefas via structured output (`parse`).
 - **NÃO** é "crew" (evite o termo — remete ao CrewAI): o orquestrador é `Squad`.
+
+## Guardrails de escopo (guardrails.py)
+
+Camada de composição (Python puro) que mantém a LLM num domínio e barra falas.
+`LLM(..., guardrails=[ScopeGuard(...)])`. O `client` chama os guards em dois
+pontos: **input** (em `_guard_input`/`_aguard_input`, no topo de `_run`/`_arun`
+e no `stream`/`astream`) e **output** (em `_guard_output`/`_aguard_output`, no
+retorno de sucesso de `_run`/`_arun` — stream não tem output guard). Ao barrar,
+**curto-circuita** com um `Completion` de recusa (`raw={"guardrail": motivo}`,
+`cost=None`); `raise_on_block=True` levanta `GuardrailError` (fora do failover,
+é política). `ScopeGuard` = blocklist (regex, grátis) + classificador `judge=LLM`
+(structured output via `parse`). **Reentrância**: a flag `LLM._guarding` impede
+que o judge — quando é o próprio modelo principal — dispare os guards de novo.
+`GuardrailError` está em `errors.py` mas NÃO entra em TRANSIENT/DEFAULT_FAILOVER.
 
 ## Vision
 

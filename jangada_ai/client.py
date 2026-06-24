@@ -8,7 +8,7 @@ from collections.abc import AsyncIterator, Iterator
 from typing import Any
 
 from .debug import Debugger
-from .errors import DEFAULT_FAILOVER, TRANSIENT, LLMError
+from .errors import DEFAULT_FAILOVER, TRANSIENT, GuardrailError, LLMError
 from .message import Audio, AudioPart, Completion, Image, ImagePart, Message, TextPart
 from .pricing import compute_cost
 from .providers.registry import get_provider
@@ -64,6 +64,7 @@ class LLM:
         backoff_on: tuple[type[LLMError], ...] | None = None,
         debug: bool = False,
         name: str | None = None,
+        guardrails: list | None = None,
         **client_kwargs: Any,
     ) -> None:
         self.provider_name = provider
@@ -89,6 +90,8 @@ class LLM:
         self.jitter = jitter
         self.backoff_on: tuple[type[LLMError], ...] = tuple(backoff_on) if backoff_on else TRANSIENT
         self.debug = Debugger(debug, self.name)
+        self.guardrails = list(guardrails or [])
+        self._guarding = False  # reentrância: o judge não dispara guardrails de novo
         self.provider = get_provider(provider)(model=model, api_key=api_key, **client_kwargs)
 
     # ----- mensagens / params -----
@@ -141,8 +144,78 @@ class LLM:
         comp.cost = compute_cost(comp.model, comp.usage)
         return comp
 
+    # ----- guardrails (input antes do modelo; output depois da resposta) -----
+    def _refusal(self, message: str, reason: str) -> Completion:
+        """Completion de recusa (curto-circuito do guardrail) — sem custo/usage."""
+        self.debug.note(f"guardrail bloqueou: {reason}")
+        return Completion(text=message, model=self.model, provider=self.provider_name,
+                          raw={"guardrail": reason}, usage=None)
+
+    def _guard_input(self, messages) -> Completion | None:
+        if not self.guardrails or self._guarding:
+            return None
+        self._guarding = True
+        try:
+            for g in self.guardrails:
+                r = g.check_input(messages, self)
+                if not r.ok:
+                    if g.raise_on_block:
+                        raise GuardrailError(r.reason or "entrada barrada", provider=self.provider_name)
+                    return self._refusal(g.message, r.reason)
+        finally:
+            self._guarding = False
+        return None
+
+    def _guard_output(self, comp: Completion) -> Completion:
+        if not self.guardrails or self._guarding:
+            return comp
+        self._guarding = True
+        try:
+            for g in self.guardrails:
+                r = g.check_output(comp, self)
+                if not r.ok:
+                    if g.raise_on_block:
+                        raise GuardrailError(r.reason or "saída barrada", provider=self.provider_name)
+                    return self._refusal(g.message, r.reason)
+        finally:
+            self._guarding = False
+        return comp
+
+    async def _aguard_input(self, messages) -> Completion | None:
+        if not self.guardrails or self._guarding:
+            return None
+        self._guarding = True
+        try:
+            for g in self.guardrails:
+                r = await g.acheck_input(messages, self)
+                if not r.ok:
+                    if g.raise_on_block:
+                        raise GuardrailError(r.reason or "entrada barrada", provider=self.provider_name)
+                    return self._refusal(g.message, r.reason)
+        finally:
+            self._guarding = False
+        return None
+
+    async def _aguard_output(self, comp: Completion) -> Completion:
+        if not self.guardrails or self._guarding:
+            return comp
+        self._guarding = True
+        try:
+            for g in self.guardrails:
+                r = await g.acheck_output(comp, self)
+                if not r.ok:
+                    if g.raise_on_block:
+                        raise GuardrailError(r.reason or "saída barrada", provider=self.provider_name)
+                    return self._refusal(g.message, r.reason)
+        finally:
+            self._guarding = False
+        return comp
+
     # ----- runners (retry+backoff por candidato, depois fallback) -----
     def _run(self, method: str, messages, params, **extra) -> Completion:
+        refusal = self._guard_input(messages)
+        if refusal is not None:
+            return refusal
         last: LLMError | None = None
         cands = self._candidates()
         for i, cand in enumerate(cands):
@@ -155,7 +228,7 @@ class LLM:
                     comp = getattr(cand.provider, method)(messages, **{**call_params, **extra})
                     self._finalize(comp)
                     self.debug.end(comp, (time.perf_counter() - t0) * 1000)
-                    return comp
+                    return self._guard_output(comp)
                 except LLMError as e:
                     err = e
                     if isinstance(e, cand.backoff_on) and attempt < cand.max_retries:
@@ -173,6 +246,9 @@ class LLM:
         raise last  # type: ignore[misc]
 
     async def _arun(self, method: str, messages, params, **extra) -> Completion:
+        refusal = await self._aguard_input(messages)
+        if refusal is not None:
+            return refusal
         last: LLMError | None = None
         cands = self._candidates()
         for i, cand in enumerate(cands):
@@ -185,7 +261,7 @@ class LLM:
                     comp = await getattr(cand.provider, method)(messages, **{**call_params, **extra})
                     self._finalize(comp)
                     self.debug.end(comp, (time.perf_counter() - t0) * 1000)
-                    return comp
+                    return await self._aguard_output(comp)
                 except LLMError as e:
                     err = e
                     if isinstance(e, cand.backoff_on) and attempt < cand.max_retries:
@@ -322,6 +398,9 @@ class LLM:
     # ----- streaming (retry+fallback antes do 1º token) -----
     def stream(self, prompt, *, system=None, history=None, images=None, files=None, params=None, **variables) -> Iterator[str]:
         messages = self._messages(prompt, system, history, images, variables, files)
+        refusal = self._guard_input(messages)  # guard de output não se aplica a stream
+        if refusal is not None:
+            return iter((refusal.text,))
         last: LLMError | None = None
         cands = self._candidates()
         for i, cand in enumerate(cands):
@@ -358,6 +437,10 @@ class LLM:
 
     async def astream(self, prompt, *, system=None, history=None, images=None, files=None, params=None, **variables) -> AsyncIterator[str]:
         messages = self._messages(prompt, system, history, images, variables, files)
+        refusal = await self._aguard_input(messages)  # guard de output não se aplica a stream
+        if refusal is not None:
+            yield refusal.text
+            return
         last: LLMError | None = None
         cands = self._candidates()
         for i, cand in enumerate(cands):

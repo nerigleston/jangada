@@ -65,6 +65,10 @@ class UnsupportedError(LLMError):
     category = "unsupported"  # recurso não suportado pelo provider (ex.: áudio no Anthropic)
 
 
+class GuardrailError(LLMError):
+    category = "guardrail"  # entrada/saída barrada por um guardrail (política, não falha de SDK)
+
+
 # Erros transitórios: vale tentar de novo no MESMO provider (com backoff)
 # antes de cair pro fallback. NotFoundError fica de fora (modelo errado não
 # melhora com retry — vai direto pro fallback).

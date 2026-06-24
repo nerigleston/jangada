@@ -24,6 +24,7 @@ from .message import (
     ToolResultPart,
 )
 from .agents import Agent, AgentResult, Squad, SquadResult, RAGMemory, plan
+from .guardrails import Guardrail, GuardResult, ScopeGuard
 from .mcp import MCPClient, MCPServer, run_agent
 from .observability import Observability, Trace
 from .tools import Tool, to_tool
@@ -47,6 +48,9 @@ __all__ = [
     "SquadResult",
     "RAGMemory",
     "plan",
+    "ScopeGuard",
+    "Guardrail",
+    "GuardResult",
     "Template",
     "Message",
     "Completion",
@@ -84,4 +88,4 @@ __all__ = [
     "apply_profile",
     "register_profile",
 ]
-__version__ = "0.21.0"
+__version__ = "0.22.0"
