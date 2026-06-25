@@ -65,3 +65,23 @@ def test_gemini_embed():
     prov._client = _Obj(models=Models())
     out = prov.embed(["texto"])   # sem task -> sem import de types
     assert out == [[0.5, 0.6]]
+
+
+def test_gemini_embed_task_e_output_dimensionality():
+    """`task` vira task_type e `output_dimensionality` flui via opts (5.5)."""
+    pytest.importorskip("google.genai")
+    from jangada_ai.providers.gemini import GeminiProvider
+    prov = GeminiProvider(model="gemini-embedding-001")
+
+    capturado = {}
+
+    class Models:
+        def embed_content(self, **kw):
+            capturado.update(kw)
+            return _Obj(embeddings=[_Obj(values=[0.1, 0.2])])
+    prov._client = _Obj(models=Models())
+
+    prov.embed(["doc"], task="document", output_dimensionality=768)
+    cfg = capturado["config"]
+    assert cfg.task_type == "RETRIEVAL_DOCUMENT"
+    assert cfg.output_dimensionality == 768

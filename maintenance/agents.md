@@ -1,0 +1,72 @@
+# Manutenção — Agentes (`agents.py`)
+
+Guia interno: o que conferir nas fontes oficiais para manter `Agent`/`Squad`
+em dia. Não vai para o repo público de docs.
+
+## Agent Card (método `Agent.card`)
+
+O `card()` segue o vocabulário do **Agent Card** do protocolo A2A. Quando for
+revisar, conferir a spec atual:
+
+- Spec oficial: https://a2a-protocol.org/latest/specification/ (e a versão
+  fixada, ex. `/v0.3.0/specification/`).
+- Repo: https://github.com/a2aproject/A2A (`docs/specification.md`).
+
+Checar mudanças em:
+- **Campos obrigatórios** do Agent Card (hoje: `name`, `description`, `version`,
+  `url`, `skills`). Se a spec adicionar/renomear, refletir em `card()`.
+- **`capabilities`**: hoje expomos `streaming`/`pushNotifications`. A spec também
+  tem `stateTransitionHistory` — avaliar incluir.
+- **`skills[]`**: a spec usa `id`, `name`, `description`, `tags`,
+  `inputModes`/`outputModes`. Mantemos `parameters` (JSON Schema da tool) como
+  extensão útil — checar se a spec passou a padronizar schema de entrada.
+- **`defaultInputModes`/`defaultOutputModes`**: hoje `text/plain`.
+
+## Servidor A2A (`a2a.py`, extra `jangada[a2a]`)
+
+`a2a.py` implementa o **transporte** A2A no binding JSON-RPC: `A2AHandler`
+(lógica pura) + `build_a2a_app` (Starlette). Ao revisar, conferir na spec:
+
+- **Nomes de método** JSON-RPC: hoje `message/send` e `message/stream`. Versões
+  da spec já usaram outras formas (ex.: `a2a.SendMessage` no binding gRPC/proto).
+  Se o binding JSON-RPC mudar os nomes, atualizar `handle_rpc`/`_dispatch`.
+- **Path de descoberta**: hoje `/.well-known/agent.json`. A spec REST mais nova
+  cita `/.well-known/a2a/agent-card` — avaliar servir os dois.
+- **Eventos de stream**: hoje emitimos `task` + `status-update` (com `final`).
+  A spec também tem `artifact-update` (`TaskArtifactUpdateEvent`) — incluir se
+  precisarmos streamar artefatos, não só status.
+- **`TaskState`**: usamos `working`/`completed`. A spec tem mais estados
+  (`submitted`, `failed`, `canceled`, `input-required`, `rejected`,
+  `auth-required`) — mapear conforme cobrirmos esses fluxos.
+- Cobrimos: `message/send`, `message/stream`, `tasks/get`, `tasks/cancel`
+  (tasks ficam em `_tasks` por id, em memória).
+- **NÃO** cobrimos ainda: push notifications (`tasks/pushNotificationConfig/*`),
+  `tasks/resubscribe`, autenticação/`securitySchemes` e assinatura do card
+  (JCS/RFC 8785). Próximos passos se o A2A virar requisito de produção.
+
+`a2a.py` importa Starlette **só dentro de `build_a2a_app`** (invariante de import
+preguiçoso). Não importar no topo.
+
+### Gemini + TestClient (multi event loop)
+
+O `TestClient` do Starlette usa um **event loop novo por request**. O cliente
+async do `google-genai` (`client.aio`) prende seu httpx async ao **primeiro**
+loop, então um 2º request com Gemini quebra com `RuntimeError: Event loop is
+closed`. **Não é bug do A2A** — em produção (uvicorn, loop único persistente) o
+servidor funciona. Por isso o teste de integração de continuidade dirige o
+`A2AHandler` async direto (um só loop), não via `TestClient`. Se algum dia
+quisermos robustez multi-loop, o caminho é recriar o `Client` do genai quando o
+loop corrente mudar (custo: perde cache do client).
+
+## Streaming (`Agent.astream`)
+
+Decisão de design: as tool-calls são resolvidas via `acomplete` (não-stream) e
+só a **resposta final** é streamada por `llm.astream`, porque o protocolo de
+stream da lib emite texto, não `tool_calls`. Se um dia os adapters expuserem
+deltas de tool-call no stream (OpenAI/Anthropic já mandam), dá para streamar
+também os passos intermediários — revisar quando `providers/*.stream` evoluir.
+
+## Tools assíncronas
+
+`_exec_async` aguarda corrotinas (`inspect.isawaitable`); `_exec_sync` recusa
+tool async com erro claro. Manter os dois em paridade ao mexer no laço.

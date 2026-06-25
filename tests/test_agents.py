@@ -25,6 +25,10 @@ class FakeLLM:
     async def acomplete(self, *a, **k):
         return self.complete(*a, **k)
 
+    async def astream(self, prompt, *, system=None, history=None, tools=None, **kw):
+        for pedaco in self.answer.split(" "):
+            yield pedaco + " "
+
 
 class RecordingLLM:
     """Guarda o histórico/system recebidos; sempre responde `answer`."""
@@ -40,6 +44,10 @@ class RecordingLLM:
 
     async def acomplete(self, *a, **k):
         return self.complete(*a, **k)
+
+    async def astream(self, prompt, *, system=None, history=None, tools=None, **kw):
+        self.last_history, self.last_system = history, system
+        yield self.answer
 
 
 # ----------------------------- Agent -----------------------------
@@ -152,3 +160,105 @@ async def test_agent_arun_sem_mcp():
     llm = FakeLLM(answer="async ok")
     res = await Agent(llm, role="X").arun("oi")
     assert res.text == "async ok"
+
+
+async def test_agent_arun_executa_tool_async():
+    """tool `async def` deve ser aguardada (não virar '<coroutine>')."""
+    chamada = []
+
+    async def consulta(x: int) -> str:
+        "Consulta assíncrona."
+        chamada.append(x)
+        return f"valor={x * 2}"
+
+    llm = FakeLLM(answer="deu 84", tool=("consulta", {"x": 42}))
+    res = await Agent(llm, role="Async", tools=[consulta]).arun("consulta 42")
+
+    assert chamada == [42]                       # a corrotina FOI aguardada
+    assert res.text == "deu 84"
+    # o tool_result enviado de volta carrega o valor, não um repr de coroutine
+    tool_msg = res.messages[-1]
+    assert "valor=84" in str(tool_msg.content)
+    assert "coroutine" not in str(tool_msg.content)
+
+
+def test_agent_run_sync_rejeita_tool_async():
+    """no loop síncrono, tool async vira tool_result de erro claro (não trava)."""
+    async def consulta(x: int) -> str:
+        "Consulta assíncrona."
+        return f"valor={x}"
+
+    llm = FakeLLM(answer="final", tool=("consulta", {"x": 1}))
+    res = Agent(llm, role="Sync", tools=[consulta]).run("vai")
+
+    tool_msg = res.messages[2]                   # assistant(tool_call) -> tool_result
+    assert "assíncrona" in str(tool_msg.content)
+    assert "coroutine" not in str(tool_msg.content)
+
+
+# ----------------------------- history multi-turno (5.2) -----------------------------
+
+def test_agent_run_aceita_history():
+    """`history=` injeta turnos anteriores antes da nova tarefa."""
+    from jangada_ai.message import Message
+
+    llm = RecordingLLM("ok")
+    anterior = [Message("user", "quem é você?"), Message("assistant", "sou a Sofia")]
+    Agent(llm, role="Sofia").run("e antes disso?", history=anterior)
+
+    # o histórico recebido pelo LLM começa com os turnos anteriores...
+    assert llm.last_history[0].content == "quem é você?"
+    assert llm.last_history[1].content == "sou a Sofia"
+    # ...e termina com a nova tarefa
+    assert "e antes disso?" in str(llm.last_history[-1].content)
+
+
+async def test_agent_arun_aceita_history():
+    from jangada_ai.message import Message
+
+    llm = RecordingLLM("ok")
+    anterior = [Message("user", "oi"), Message("assistant", "olá")]
+    await Agent(llm, role="X").arun("continua", history=anterior)
+    assert llm.last_history[0].content == "oi"
+    assert "continua" in str(llm.last_history[-1].content)
+
+
+# ----------------------------- streaming (5.4) -----------------------------
+
+async def test_agent_astream_sem_tools():
+    llm = FakeLLM(answer="oi mundo agora")
+    tokens = [t async for t in Agent(llm, role="X").astream("vai")]
+    assert "".join(tokens).strip() == "oi mundo agora"
+
+
+async def test_agent_astream_resolve_tools_antes_de_streamar():
+    chamada = []
+
+    async def consulta(x: int) -> str:
+        "Consulta async."
+        chamada.append(x)
+        return f"v={x}"
+
+    llm = FakeLLM(answer="resposta final", tool=("consulta", {"x": 7}))
+    agente = Agent(llm, role="X", tools=[consulta])
+    tokens = [t async for t in agente.astream("vai")]
+
+    assert chamada == [7]                                  # tool resolvida antes do stream
+    assert "".join(tokens).strip() == "resposta final"
+
+
+# ----------------------------- agent card (5.3) -----------------------------
+
+def test_agent_card_expoe_skills():
+    def buscar(termo: str) -> str:
+        "Busca por um termo."
+        return termo
+
+    card = Agent(FakeLLM(), role="Sofia", goal="ajudar", tools=[buscar]).card(
+        url="https://x/agents/sofia", version="2.0.0"
+    )
+    assert card["name"] == "Sofia" and "ajudar" in card["description"]
+    assert card["version"] == "2.0.0" and card["url"] == "https://x/agents/sofia"
+    assert card["capabilities"]["streaming"] is True
+    assert card["skills"][0]["id"] == "buscar"
+    assert "parameters" in card["skills"][0]

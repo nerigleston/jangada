@@ -91,4 +91,4 @@ __all__ = [
     "apply_profile",
     "register_profile",
 ]
-__version__ = "0.23.0"
+__version__ = "0.24.0"

@@ -13,6 +13,7 @@ Tudo aqui é Python puro (só usa `Message`/`Completion`/`to_tool` + a própria 
 """
 from __future__ import annotations
 
+import inspect
 import re
 from dataclasses import dataclass, field
 from typing import Any, Callable
@@ -128,7 +129,46 @@ class Agent:
             linhas.append(self.backstory)
         return " ".join(linhas)
 
-    def _initial_history(self, task: str, context: str | None) -> list[Message]:
+    def card(self, *, url: str | None = None, version: str = "1.0.0") -> dict[str, Any]:
+        """Metadados descobríveis do agente, no vocabulário do **Agent Card** A2A.
+
+        Útil para catálogos/descoberta (ex.: servir um `GET /.well-known/agent.json`
+        ou um `GET /agents` num servidor A2A próprio). A lib **não** fala o protocolo
+        A2A por HTTP (envelope JSON-RPC, SSE, autenticação) — isso fica a cargo da
+        aplicação; aqui ela só entrega os metadados prontos para serem servidos.
+
+        Segue os campos da especificação A2A (`name`, `description`, `version`,
+        `url`, `capabilities`, `skills`); `url`/`version` vêm de fora porque a lib
+        não conhece o endpoint do deploy. `capabilities.streaming=True` reflete que
+        o agente suporta `astream`.
+        """
+        descricao = " ".join(p for p in (self.goal, self.backstory) if p) or self.role
+        return {
+            "name": self.role,
+            "description": descricao,
+            "version": version,
+            "url": url,
+            "capabilities": {"streaming": True, "pushNotifications": False},
+            "defaultInputModes": ["text/plain"],
+            "defaultOutputModes": ["text/plain"],
+            "skills": [
+                {
+                    "id": t.name,
+                    "name": t.name,
+                    "description": t.description,
+                    "tags": [],
+                    "parameters": t.parameters,
+                }
+                for t in self._tools
+            ],
+        }
+
+    def _initial_history(
+        self, task: str, context: str | None, history: list[Message] | None = None
+    ) -> list[Message]:
+        # `history` = turnos anteriores fiéis (continuidade multi-turno); a nova
+        # tarefa entra como a última mensagem do usuário, após esse histórico.
+        msgs = list(history) if history else []
         partes: list[str] = []
         if self.memory is not None:
             lembrado = self.memory.recall(task)
@@ -137,15 +177,19 @@ class Agent:
         if context:
             partes.append(f"Contexto recebido:\n{context}")
         partes.append(f"Tarefa:\n{task}")
-        return [Message("user", "\n\n".join(partes))]
+        msgs.append(Message("user", "\n\n".join(partes)))
+        return msgs
 
     def _remember(self, task: str, resposta: str) -> None:
         if self.memory is not None and resposta:
             self.memory.remember(f"[{self.role}] Tarefa: {task}\nResposta: {resposta}")
 
     # --- execução sync (function tools) ---
-    def run(self, task: str, *, context: str | None = None) -> AgentResult:
-        history = self._initial_history(task, context)
+    def run(
+        self, task: str, *, context: str | None = None,
+        history: list[Message] | None = None,
+    ) -> AgentResult:
+        history = self._initial_history(task, context, history)
         usage: dict[str, int] = {}
         cost = 0.0
         comp = None
@@ -168,17 +212,28 @@ class Agent:
         if fn is None:
             return call.result(f"tool desconhecida: {call.name}", is_error=True)
         try:
-            return call.result(str(fn(**call.args)))
+            saida = fn(**call.args)
+            if inspect.isawaitable(saida):  # tool async não roda no loop sync
+                if inspect.iscoroutine(saida):
+                    saida.close()
+                return call.result(
+                    f"tool {call.name} é assíncrona: use Agent.arun (não run)",
+                    is_error=True,
+                )
+            return call.result(str(saida))
         except Exception as e:  # erro vira tool_result p/ o modelo reagir
             return call.result(f"erro ao executar {call.name}: {e}", is_error=True)
 
     # --- execução async (function tools + MCP) ---
-    async def arun(self, task: str, *, context: str | None = None) -> AgentResult:
+    async def arun(
+        self, task: str, *, context: str | None = None,
+        history: list[Message] | None = None,
+    ) -> AgentResult:
         tools = list(self._tools)
         if self.mcp_client is not None:
             from .mcp import mcp_tools
             tools += await mcp_tools(self.mcp_client)
-        history = self._initial_history(task, context)
+        history = self._initial_history(task, context, history)
         usage: dict[str, int] = {}
         cost = 0.0
         comp = None
@@ -200,7 +255,10 @@ class Agent:
     async def _exec_async(self, call: Any) -> Any:
         if call.name in self._fns:
             try:
-                return call.result(str(self._fns[call.name](**call.args)))
+                saida = self._fns[call.name](**call.args)
+                if inspect.isawaitable(saida):  # tool async: aguarda a corrotina
+                    saida = await saida
+                return call.result(str(saida))
             except Exception as e:
                 return call.result(f"erro ao executar {call.name}: {e}", is_error=True)
         if self.mcp_client is not None:
@@ -211,6 +269,39 @@ class Agent:
             except Exception as e:
                 return call.result(f"erro na tool MCP {call.name}: {e}", is_error=True)
         return call.result(f"tool desconhecida: {call.name}", is_error=True)
+
+    # --- streaming (resposta final token-a-token) ---
+    async def astream(
+        self, task: str, *, context: str | None = None,
+        history: list[Message] | None = None,
+    ):
+        """Streama a **resposta final** do agente token-a-token.
+
+        As tool-calls (function tools e MCP) são resolvidas internamente via
+        `acomplete` (não há streaming durante a fase de tools, pois o protocolo
+        de stream não expõe `tool_calls`); quando o modelo chega à resposta
+        final, ela é emitida incrementalmente via `llm.astream`. Se o agente não
+        tem tools, streama direto, sem chamada extra.
+        """
+        tools = list(self._tools)
+        if self.mcp_client is not None:
+            from .mcp import mcp_tools
+            tools += await mcp_tools(self.mcp_client)
+        hist = self._initial_history(task, context, history)
+        if tools:  # resolve as tool-calls antes de streamar a resposta final
+            for _ in range(1, self.max_iterations + 1):
+                comp = await self.llm.acomplete(None, history=hist,
+                                                system=self.system_prompt(), tools=tools or None)
+                if not comp.tool_calls:
+                    break
+                hist.append(comp.assistant_message())
+                results = [await self._exec_async(c) for c in comp.tool_calls]
+                hist.append(Message.tool_results(*results))
+        partes: list[str] = []
+        async for token in self.llm.astream(None, history=hist, system=self.system_prompt()):
+            partes.append(token)
+            yield token
+        self._remember(task, "".join(partes))
 
 
 # ----------------------------- time (squad) -----------------------------
