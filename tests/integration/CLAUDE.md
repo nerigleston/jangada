@@ -61,6 +61,10 @@ por falta de credencial. Então é seguro rodar com só as chaves que você tem.
   executamos → reenviamos → resposta final com o resultado).
 - **`test_live_capabilities.py`** — embeddings (OpenAI/Gemini), transcrição e
   vision (estes dois só com `LIVE_AUDIO_FILE` / `LIVE_IMAGE_FILE`).
+- **`test_live_agents.py`** — `Agent` real: tool async no `arun`, `history`
+  multi-turno, `astream` e servidor A2A (`A2AHandler`/`build_a2a_app`).
+- **`test_live_cache.py`** — `SemanticCache` com embeddings reais: paráfrase
+  acerta, pergunta distinta não, escopo respeitado (threshold calibrado por modelo).
 - **`test_live_mcp.py`** — MCP de verdade:
   - **client-side** com o servidor oficial `@modelcontextprotocol/server-everything`
     via **stdio** (precisa de **Node/`npx`** no PATH; o `npx -y` baixa na hora):

@@ -20,7 +20,7 @@ DOCS_ORDER="getting-started \
 tutorial-primeiros-passos tutorial-extracao-estruturada tutorial-rag tutorial-agente-mcp \
 providers capabilities llm-openai llm-groq llm-gemini llm-anthropic \
 parameters structured-output tools mcp vision detect stepback audio documents rag \
-streaming retry-fallback cost observability errors flows agents guardrails debug extending best-practices"
+streaming retry-fallback cost cache observability errors flows agents guardrails debug extending best-practices"
 
 # Regenera o llms-full.txt do REPO DE CÓDIGO (evita defasagem com o público).
 # Você commita esse arquivo no fluxo normal de docs.

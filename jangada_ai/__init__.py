@@ -5,6 +5,7 @@ vision, streaming e structured output (sync e async), fluxos encadeados e
 fallback automático entre modelos/providers conforme o tipo de erro da API.
 """
 from . import errors, pricing, profiles
+from .cache import Cache, ExactCache, SemanticCache
 from .client import LLM
 from .env import _auto_load, load_env
 from .detect import Detection, adetect_objects, detect_objects
@@ -52,6 +53,9 @@ __all__ = [
     "ScopeGuard",
     "Guardrail",
     "GuardResult",
+    "Cache",
+    "ExactCache",
+    "SemanticCache",
     "Template",
     "Message",
     "Completion",
@@ -91,4 +95,4 @@ __all__ = [
     "apply_profile",
     "register_profile",
 ]
-__version__ = "0.24.0"
+__version__ = "0.25.0"

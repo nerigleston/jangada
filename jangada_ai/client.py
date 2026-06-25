@@ -7,6 +7,7 @@ import time
 from collections.abc import AsyncIterator, Iterator
 from typing import Any
 
+from .cache import cache_method, is_cacheable
 from .debug import Debugger
 from .errors import DEFAULT_FAILOVER, TRANSIENT, GuardrailError, LLMError
 from .message import Audio, AudioPart, Completion, Image, ImagePart, Message, TextPart
@@ -65,6 +66,7 @@ class LLM:
         debug: bool = False,
         name: str | None = None,
         guardrails: list | None = None,
+        cache: Any = None,
         **client_kwargs: Any,
     ) -> None:
         self.provider_name = provider
@@ -91,6 +93,7 @@ class LLM:
         self.backoff_on: tuple[type[LLMError], ...] = tuple(backoff_on) if backoff_on else TRANSIENT
         self.debug = Debugger(debug, self.name)
         self.guardrails = list(guardrails or [])
+        self.cache = cache  # Cache opcional (exact/semântico) — consultado em _run/_arun
         self._guarding = False  # reentrância: o judge não dispara guardrails de novo
         self.provider = get_provider(provider)(model=model, api_key=api_key, **client_kwargs)
 
@@ -216,6 +219,13 @@ class LLM:
         refusal = self._guard_input(messages)
         if refusal is not None:
             return refusal
+        scope = None
+        if self.cache is not None and is_cacheable(method, extra):
+            scope = (self.provider_name, self.model, self._call_params(params))
+            hit = self.cache.get(cache_method(method), messages, scope)
+            if hit is not None:
+                self.debug.note("cache hit")
+                return hit
         last: LLMError | None = None
         cands = self._candidates()
         for i, cand in enumerate(cands):
@@ -228,7 +238,10 @@ class LLM:
                     comp = getattr(cand.provider, method)(messages, **{**call_params, **extra})
                     self._finalize(comp)
                     self.debug.end(comp, (time.perf_counter() - t0) * 1000)
-                    return self._guard_output(comp)
+                    guarded = self._guard_output(comp)
+                    if scope is not None and i == 0 and guarded is comp:
+                        self.cache.set(cache_method(method), messages, scope, guarded)
+                    return guarded
                 except LLMError as e:
                     err = e
                     if isinstance(e, cand.backoff_on) and attempt < cand.max_retries:
@@ -249,6 +262,13 @@ class LLM:
         refusal = await self._aguard_input(messages)
         if refusal is not None:
             return refusal
+        scope = None
+        if self.cache is not None and is_cacheable(method, extra):
+            scope = (self.provider_name, self.model, self._call_params(params))
+            hit = await self.cache.aget(cache_method(method), messages, scope)
+            if hit is not None:
+                self.debug.note("cache hit")
+                return hit
         last: LLMError | None = None
         cands = self._candidates()
         for i, cand in enumerate(cands):
@@ -261,7 +281,10 @@ class LLM:
                     comp = await getattr(cand.provider, method)(messages, **{**call_params, **extra})
                     self._finalize(comp)
                     self.debug.end(comp, (time.perf_counter() - t0) * 1000)
-                    return await self._aguard_output(comp)
+                    guarded = await self._aguard_output(comp)
+                    if scope is not None and i == 0 and guarded is comp:
+                        await self.cache.aset(cache_method(method), messages, scope, guarded)
+                    return guarded
                 except LLMError as e:
                     err = e
                     if isinstance(e, cand.backoff_on) and attempt < cand.max_retries:
