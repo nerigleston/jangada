@@ -6,6 +6,7 @@ Busca vetorial por distância cosseno (`<=>`) e busca de texto por full-text
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from .store import Chunk, VectorStore
@@ -16,9 +17,23 @@ def _vec(embedding: list[float]) -> str:
 
 
 class PgVectorStore(VectorStore):
-    def __init__(self, dsn: str, table: str = "jangada_chunks") -> None:
+    """Vector store em Postgres (pgvector) + full-text search.
+
+    `text_config` é a configuração de busca textual do Postgres (regconfig) usada
+    no `tsvector`/`tsquery`. O padrão `'simple'` não faz stemming nem remove
+    stopwords; para conteúdo em português use `text_config="portuguese"` (stemming
+    PT + stopwords), o que melhora a parte lexical da busca híbrida. A config é
+    fixada na **criação** da tabela (a coluna `tsv` é GENERATED), então defina-a
+    antes do primeiro `setup`; mudar depois exige recriar a coluna.
+    """
+
+    def __init__(self, dsn: str, table: str = "jangada_chunks", *,
+                 text_config: str = "simple") -> None:
+        if not re.fullmatch(r"[a-z_][a-z0-9_]*", text_config):
+            raise ValueError(f"text_config inválido (regconfig do Postgres): {text_config!r}")
         self.dsn = dsn
         self.table = table
+        self.text_config = text_config
         self._conn: Any = None
 
     def _connect(self) -> Any:
@@ -42,7 +57,7 @@ class PgVectorStore(VectorStore):
                     content     text NOT NULL,
                     embedding   vector({dim}),
                     metadata    jsonb DEFAULT '{{}}'::jsonb,
-                    tsv         tsvector GENERATED ALWAYS AS (to_tsvector('simple', content)) STORED
+                    tsv         tsvector GENERATED ALWAYS AS (to_tsvector('{self.text_config}', content)) STORED
                 )
             """)
             cur.execute(
@@ -96,13 +111,13 @@ class PgVectorStore(VectorStore):
     def _text_search(self, query, k, filter=None):
         conn = self._connect()
         params: list = [query, query]  # %s do ts_rank (score) e do WHERE tsquery
-        where = " WHERE tsv @@ plainto_tsquery('simple', %s)"
+        where = f" WHERE tsv @@ plainto_tsquery('{self.text_config}', %s)"
         extra = self._filter_sql(filter, params)  # " AND metadata @> %s::jsonb"
         params.append(k)
         with conn.cursor() as cur:
             cur.execute(
                 f"SELECT id, document_id, idx, content, metadata, "
-                f"ts_rank(tsv, plainto_tsquery('simple', %s)) AS score FROM {self.table}"
+                f"ts_rank(tsv, plainto_tsquery('{self.text_config}', %s)) AS score FROM {self.table}"
                 f"{where}{extra} ORDER BY score DESC LIMIT %s",
                 params,
             )

@@ -35,10 +35,80 @@ def _send(texto, *, ctx=None):
     return {"jsonrpc": "2.0", "id": 1, "method": "message/send", "params": {"message": msg}}
 
 
+def _send_ctx(texto, context_msg_extra=None):
+    msg = {"role": "user", "parts": [{"kind": "text", "text": texto}]}
+    return {"message": msg}
+
+
 # ----------------------------- lógica pura -----------------------------
 
 def test_text_from_parts_ignora_nao_texto():
     assert _text_from_parts([{"kind": "text", "text": "oi"}, {"kind": "file"}]) == "oi"
+
+
+# ----------------------------- multi-tenant (resolver dinâmico) -----------------------------
+
+def test_handler_exige_agent_ou_resolver():
+    with pytest.raises(ValueError):
+        A2AHandler()                                   # nenhum
+    with pytest.raises(ValueError):
+        A2AHandler(Agent(FakeLLM(), role="X"), resolver=lambda c: None)  # ambos
+    with pytest.raises(ValueError):
+        A2AHandler(resolver=lambda c: None)            # resolver sem name
+
+
+async def test_resolver_escolhe_agente_por_contexto():
+    """o agente é montado por request a partir do contexto (ex.: tenant do JWT)."""
+    def resolver(ctx):
+        tenant = (ctx or {}).get("tenant")
+        return Agent(FakeLLM(f"sou do {tenant}"), role="Sofia")
+
+    h = A2AHandler(resolver=resolver, name="Sofia", tenant_key=lambda c: c.get("tenant", ""))
+
+    t1 = await h.message_send(_send_ctx("oi"), {"tenant": "acme"})
+    t2 = await h.message_send(_send_ctx("oi"), {"tenant": "globex"})
+    assert t1["artifacts"][0]["parts"][0]["text"] == "sou do acme"
+    assert t2["artifacts"][0]["parts"][0]["text"] == "sou do globex"
+
+
+async def test_historico_isolado_por_tenant():
+    """conversas de tenants distintos não se misturam, mesmo no mesmo contextId."""
+    capturas = {}
+
+    def resolver(ctx):
+        llm = FakeLLM("ok")
+        capturas[ctx["tenant"]] = llm
+        return Agent(llm, role="Sofia")
+
+    h = A2AHandler(resolver=resolver, name="Sofia", tenant_key=lambda c: c["tenant"])
+
+    def turno(texto, tenant):
+        return h.message_send(
+            {"message": {"parts": [{"text": texto}], "contextId": "c1"}}, {"tenant": tenant})
+
+    # mesmo contextId "c1" para dois tenants, com perguntas distintas
+    await turno("segredo-do-acme", "acme")
+    await turno("continua acme", "acme")
+    await turno("pergunta-do-globex", "globex")       # globex/c1: histórico vazio
+
+    # acme no 2º turno retomou seu 1º turno; globex (mesmo contextId) NÃO o viu
+    acme_textos = " ".join(str(m.content) for m in capturas["acme"].last_history)
+    globex_textos = " ".join(str(m.content) for m in capturas["globex"].last_history)
+    assert "segredo-do-acme" in acme_textos            # acme retomou seu fio
+    assert "segredo-do-acme" not in globex_textos      # globex isolado, não vazou
+
+
+async def test_card_estatico_com_resolver_sem_contexto():
+    h = A2AHandler(resolver=lambda c: Agent(FakeLLM(), role="X"),
+                   name="Sofia", description="assistente", url="https://x")
+    card = h.agent_card()                              # descoberta, sem contexto
+    assert card["name"] == "Sofia" and card["description"] == "assistente"
+    assert card["capabilities"]["streaming"] is True and card["skills"] == []
+
+
+def test_agente_fixo_continua_funcionando():
+    h = A2AHandler(Agent(FakeLLM(), role="Sofia"))
+    assert h.agent_card()["name"] == "Sofia"
 
 
 async def test_handler_message_send_devolve_task():
@@ -155,3 +225,22 @@ def test_message_stream_sse(client):
     import json as _json
     ultimo = _json.loads(linhas[-1][len("data:"):])
     assert ultimo["result"]["final"] is True
+
+
+def test_servidor_multitenant_resolve_pelo_header():
+    """o agente é escolhido pelo header Authorization de cada request."""
+    pytest.importorskip("starlette")
+    from starlette.testclient import TestClient
+
+    def resolver(ctx):
+        tenant = (ctx.get("auth") or "").removeprefix("Bearer ")
+        return Agent(FakeLLM(f"resposta de {tenant}"), role="Sofia")
+
+    handler = A2AHandler(resolver=resolver, name="Sofia",
+                         tenant_key=lambda c: c.get("auth", ""))
+    client = TestClient(build_a2a_app(handler))
+
+    a = client.post("/", json=_send("oi"), headers={"Authorization": "Bearer acme"}).json()
+    b = client.post("/", json=_send("oi"), headers={"Authorization": "Bearer globex"}).json()
+    assert a["result"]["artifacts"][0]["parts"][0]["text"] == "resposta de acme"
+    assert b["result"]["artifacts"][0]["parts"][0]["text"] == "resposta de globex"

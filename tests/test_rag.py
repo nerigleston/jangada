@@ -76,6 +76,67 @@ def test_factory_detecta_pelo_esquema():
         vector_store("redis://x")
 
 
+# ----------------- pgvector: text_config (full-text PT) -----------------
+
+class _FakeCursor:
+    """Captura os SQLs executados (sem Postgres real)."""
+
+    def __init__(self):
+        self.sqls: list[str] = []
+
+    def execute(self, sql, params=None):
+        self.sqls.append(sql)
+
+    def fetchall(self):
+        return []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+class _FakeConn:
+    def __init__(self, cur):
+        self._cur = cur
+        self.closed = False
+
+    def cursor(self):
+        return self._cur
+
+
+def test_pgvector_text_config_default_simple():
+    from jangada_ai.rag.pgvector import PgVectorStore
+    assert PgVectorStore("postgresql://u:p@h/db").text_config == "simple"
+
+
+def test_pgvector_text_config_invalido_rejeitado():
+    from jangada_ai.rag.pgvector import PgVectorStore
+    with pytest.raises(ValueError):
+        PgVectorStore("postgresql://u:p@h/db", text_config="portuguese'; DROP TABLE x;--")
+
+
+def test_pgvector_portugues_no_ddl_e_na_busca():
+    from jangada_ai.rag.pgvector import PgVectorStore
+    store = PgVectorStore("postgresql://u:p@h/db", text_config="portuguese")
+    cur = _FakeCursor()
+    store._conn = _FakeConn(cur)
+
+    store.setup(3)
+    assert any("to_tsvector('portuguese', content)" in s for s in cur.sqls)
+
+    cur.sqls.clear()
+    store._text_search("gatos correndo", k=5)
+    assert any("plainto_tsquery('portuguese', %s)" in s for s in cur.sqls)
+
+
+def test_pgvector_text_config_via_factory():
+    from jangada_ai.rag.pgvector import PgVectorStore
+    store = vector_store("postgresql://u:p@h/db", text_config="portuguese")
+    assert isinstance(store, PgVectorStore) and store.text_config == "portuguese"
+
+
 # ----------------- orquestrador RAG (fakes) -----------------
 
 class _FakeEmbedder:

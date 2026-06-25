@@ -228,7 +228,9 @@ pgvector/Mongo pela string de conexão), busca por modo `vector`/`text`/`hybrid`
 orquestrador `RAG` (add_document→chunk→embed→store; ask→search→complete). Deps de
 DB são import preguiçoso — `import jangada_ai` segue leve. A busca lexical do
 `InMemoryVectorStore` usa **BM25** (`rank_bm25`, no extra; cai p/ contagem de
-termos sem ele); pgvector/Mongo usam o full-text do DB. O balanço vetorial×lexical
+termos sem ele); pgvector/Mongo usam o full-text do DB (no pgvector, `text_config`
+escolhe a `regconfig` do `tsvector`/`tsquery` — default `'simple'`, use
+`"portuguese"` para PT). O balanço vetorial×lexical
 sai de `weights=(vetorial,texto)` ou do atalho `alpha` (0=só BM25, 1=só vetorial →
 `weights=(alpha,1-alpha)`). Nota: modelo de embedding do Gemini é
 `gemini-embedding-001` (NÃO `text-embedding-004`).

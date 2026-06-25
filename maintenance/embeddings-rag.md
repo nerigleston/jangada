@@ -17,6 +17,11 @@
 
 - [ ] **pgvector**: operador de distância `<=>` (cosine), `CREATE EXTENSION vector`,
   índice HNSW `vector_cosine_ops`, full-text `tsvector`/`plainto_tsquery`. https://github.com/pgvector/pgvector
+  - `text_config` (regconfig) parametriza `to_tsvector`/`plainto_tsquery`. Default
+    `'simple'` (sem stemming); `'portuguese'` para PT. Fixado na coluna GENERATED
+    `tsv` na criação — mudar exige recriar a coluna. Configs: `SELECT cfgname FROM
+    pg_ts_config;`. Validamos com regex `[a-z_][a-z0-9_]*` (a config é interpolada
+    no DDL, não dá pra passar via %s) — não relaxar sem manter o anti-injeção.
 - [ ] **Mongo Atlas**: `$vectorSearch` (índice de vector search) + `$text`; campo
   `filter`. https://www.mongodb.com/docs/atlas/atlas-vector-search/
 

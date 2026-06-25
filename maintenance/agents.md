@@ -47,6 +47,17 @@ Checar mudanças em:
 `a2a.py` importa Starlette **só dentro de `build_a2a_app`** (invariante de import
 preguiçoso). Não importar no topo.
 
+### Multi-tenant (resolver dinâmico)
+
+`A2AHandler` aceita `agent` (fixo) **ou** `resolver(ctx)` (resolve o `Agent` por
+request a partir do contexto). `build_a2a_app` monta o contexto via
+`context_factory(request)` (default `request_context`: headers + `Authorization`).
+Isolamento de histórico por `tenant_key(ctx)` → a chave do store vira
+`tenant\x00contextId`. A lib **não** decodifica JWT (responsabilidade da app via
+`context_factory`/`resolver`). Ao mexer no card de descoberta: com `resolver` e
+sem contexto, `agent_card()` devolve um card estático (sem skills) — manter assim,
+pois não há agente para inspecionar na descoberta.
+
 ### Gemini + TestClient (multi event loop)
 
 O `TestClient` do Starlette usa um **event loop novo por request**. O cliente
