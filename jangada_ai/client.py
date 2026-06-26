@@ -26,6 +26,39 @@ def _as_audio(audio) -> AudioPart:
     return Audio.from_path(audio)
 
 
+_INPUT_MAX = 20_000  # corta conteúdos enormes (docs extraídos) antes de enviar
+
+
+def _summarize_input(messages) -> list[dict[str, str]] | None:
+    """Serializa as mensagens enviadas ao modelo para registrar como `input` na
+    observabilidade — lista de {role, content} em texto. Defensivo: nunca quebra."""
+    try:
+        out: list[dict[str, str]] = []
+        for m in messages:
+            content = getattr(m, "content", None)
+            if isinstance(content, str):
+                text = content
+            else:
+                parts = []
+                for p in content or []:
+                    kind = getattr(p, "type", None)
+                    if kind == "text":
+                        parts.append(getattr(p, "text", ""))
+                    elif kind == "image":
+                        parts.append("[imagem]")
+                    elif kind == "tool_call":
+                        parts.append(f"[tool_call {getattr(p, 'name', '')}]")
+                    elif kind == "tool_result":
+                        parts.append("[tool_result]")
+                text = "\n".join(parts)
+            if len(text) > _INPUT_MAX:
+                text = text[:_INPUT_MAX] + "…(truncado)"
+            out.append({"role": getattr(m, "role", "user"), "content": text})
+        return out or None
+    except Exception:
+        return None
+
+
 def _tool_extra(tools, tool_choice) -> dict[str, Any]:
     """Monta os kwargs de ferramentas para o provider (só quando há tools)."""
     from .tools import normalize_tools
@@ -248,6 +281,7 @@ class LLM:
                             latency_ms=int((time.perf_counter() - t0) * 1000),
                             capabilities=caps,
                             name=method,
+                            input=_summarize_input(messages),
                         )
                     return guarded
                 except LLMError as e:
@@ -298,6 +332,7 @@ class LLM:
                             latency_ms=int((time.perf_counter() - t0) * 1000),
                             capabilities=caps,
                             name=method,
+                            input=_summarize_input(messages),
                         )
                     return guarded
                 except LLMError as e:

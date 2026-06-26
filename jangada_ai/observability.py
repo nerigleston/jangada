@@ -162,6 +162,7 @@ def _build_observation(
     latency_ms: int | None,
     capabilities: list[str] | None,
     name: str | None,
+    input: Any = None,
 ) -> dict[str, Any]:
     """Monta o dict de uma observation a partir do Completion (campos não-nulos)."""
     usage = completion.usage or {}
@@ -186,6 +187,7 @@ def _build_observation(
         "provider": completion.provider,
         "model": completion.model,
         "name": name,
+        "input": input,
         "output": completion.text,
         "promptTokens": usage.get("input_tokens"),
         "completionTokens": usage.get("output_tokens"),
@@ -205,6 +207,7 @@ def auto_report(
     latency_ms: int | None = None,
     capabilities: list[str] | None = None,
     name: str | None = None,
+    input: Any = None,
 ) -> None:
     """Envia (em background) um trace com a observation desta chamada.
 
@@ -229,7 +232,7 @@ def auto_report(
 
     payload = {
         "trace": trace,
-        "observations": [_build_observation(completion, latency_ms, capabilities, name)],
+        "observations": [_build_observation(completion, latency_ms, capabilities, name, input)],
     }
 
     def _go() -> None:

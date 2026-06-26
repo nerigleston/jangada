@@ -26,8 +26,12 @@
 - [ ] **Contrato do payload** SDK↔backend (precisa casar):
   - SDK envia `POST {endpoint}/v1/ingest` `{trace:{id,startedAt,...}, observations:[...]}`.
   - Backend valida em `src/schemas.ts` (`ingestSchema`/`observationSchema`).
-  - Campos da observation: provider, model, output, **tools**, **capabilities**,
-    promptTokens/completionTokens, costUsd, latencyMs, status, error, **startedAt**.
+  - Campos da observation: provider, model, **input** (mensagens serializadas),
+    output, **tools**, **capabilities**, promptTokens/completionTokens, costUsd,
+    latencyMs, status, error, **startedAt**.
+  - O `input` é montado no client (`_summarize_input`) a partir das `messages`
+    (lista {role, content} em texto; trunca em ~20k chars). Passado ao
+    `auto_report(..., input=...)`.
 - [ ] Ao adicionar campo na observation: atualizar **os dois** (SDK
   `_build_observation` + backend `observationSchema` + Prisma + migration).
 
