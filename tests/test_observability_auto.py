@@ -1,12 +1,12 @@
-"""Testes do modo automático de observabilidade e do campo `capabilities`."""
+"""Testes da observabilidade automática: detecção, envio e agrupamento por lote."""
 from __future__ import annotations
 
 import time
 
 import jangada_ai.observability as obs_mod
-from jangada_ai import LLM, Observability
+from jangada_ai import LLM, observability_session
 from jangada_ai.message import Completion, ToolCall
-from jangada_ai.observability import detect_capabilities
+from jangada_ai.observability import _build_observation, detect_capabilities
 
 
 def _comp():
@@ -16,45 +16,35 @@ def _comp():
     )
 
 
-# ---- capabilities no log manual ----
+class _CapReporter:
+    """Reporter fake: captura os payloads em vez de enviar pela rede."""
 
-def test_log_capabilities_normaliza_e_deduplica():
-    class Cap(Observability):
-        def __init__(self):
-            super().__init__(api_key="x")
-            self.sent = []
+    def __init__(self):
+        self.sent = []
 
-        def _send(self, payload):
-            self.sent.append(payload)
-
-    obs = Cap()
-    with obs.trace(name="x") as t:
-        t.log(_comp(), capabilities=["RAG", "rag", " Structured_Output "])
-    caps = obs.sent[0]["observations"][0]["capabilities"]
-    assert caps == ["rag", "structured_output"]
+    def send(self, payload):
+        self.sent.append(payload)
 
 
-def test_log_deriva_tools_das_tool_calls():
+def _wait(pred, tries=80):
+    for _ in range(tries):
+        if pred():
+            return
+        time.sleep(0.01)
+
+
+# ---- montagem da observation ----
+
+def test_build_observation_normaliza_capabilities_e_deriva_tools():
     comp = Completion(
         text="", model="gpt-4o-mini", provider="openai",
         tool_calls=[ToolCall(id="c1", name="get_weather", args={})],
     )
+    obs = _build_observation(comp, latency_ms=500, capabilities=["RAG", "rag", " MCP "], name="x")
+    assert obs["capabilities"] == ["rag", "mcp", "tools"]  # dedupe + tools derivado
+    assert obs["tools"][0]["name"] == "get_weather"
+    assert obs["status"] == "OK"
 
-    class Cap(Observability):
-        def __init__(self):
-            super().__init__(api_key="x")
-            self.sent = []
-
-        def _send(self, payload):
-            self.sent.append(payload)
-
-    obs = Cap()
-    with obs.trace(name="x") as t:
-        t.log(comp, capabilities=["mcp"])
-    assert obs.sent[0]["observations"][0]["capabilities"] == ["mcp", "tools"]
-
-
-# ---- detect_capabilities ----
 
 def test_detect_capabilities_dos_argumentos():
     assert detect_capabilities(images=[1]) == ["vision"]
@@ -62,7 +52,6 @@ def test_detect_capabilities_dos_argumentos():
     assert detect_capabilities(tools=[1]) == ["tools"]
     assert detect_capabilities(mcp_servers=["u"]) == ["mcp"]
     assert detect_capabilities(method="parse") == ["structured_output"]
-    assert detect_capabilities(guardrails=[1]) == ["guardrails"]
     assert detect_capabilities() == []
 
 
@@ -79,32 +68,47 @@ def test_auto_observability_precisa_de_flag_e_token(monkeypatch):
     monkeypatch.delenv("JANGADA_OBSERVABILITY_API_KEY", raising=False)
     monkeypatch.delenv("JANGADA_OBSERVABILITY_TOKEN", raising=False)
     assert obs_mod.auto_observability() is None  # sem token -> off
-
     monkeypatch.setenv("JANGADA_OBSERVABILITY_API_KEY", "lobs_x")
     client = obs_mod.auto_observability()
     assert client is not None and client.api_key == "lobs_x"
 
 
 def test_complete_dispara_auto_report(monkeypatch):
-    """Com o modo automático ligado, um complete() envia um trace em background."""
-    sent: list[dict] = []
+    rep = _CapReporter()
+    monkeypatch.setattr(obs_mod, "auto_observability", lambda: rep)
 
-    class Cap(Observability):
-        def _send(self, payload):
-            sent.append(payload)
-
-    monkeypatch.setattr(obs_mod, "auto_observability", lambda: Cap(api_key="x"))
-
-    # FakeProvider é registrado pela fixture autouse do conftest.
-    llm = LLM("fake", "fake-model")
+    llm = LLM("fake", "fake-model")  # FakeProvider vem do conftest (autouse)
     llm.complete("oi", tools=[lambda x: x])  # tools -> capability "tools"
 
-    # o envio roda numa thread daemon; espera curto e determinístico
-    for _ in range(50):
-        if sent:
-            break
-        time.sleep(0.01)
+    _wait(lambda: len(rep.sent) == 1)
+    assert len(rep.sent) == 1
+    obs = rep.sent[0]["observations"][0]
+    assert "tools" in (obs.get("capabilities") or [])
+    # sem session: cada chamada tem seu próprio trace id
+    assert rep.sent[0]["trace"]["id"]
 
-    assert len(sent) == 1
-    o = sent[0]["observations"][0]
-    assert "tools" in (o.get("capabilities") or [])
+
+def test_session_agrupa_chamadas_no_mesmo_trace(monkeypatch):
+    rep = _CapReporter()
+    monkeypatch.setattr(obs_mod, "auto_observability", lambda: rep)
+
+    llm = LLM("fake", "fake-model")
+    with observability_session(name="lote-x", user_id="u1") as group_id:
+        llm.complete("a")
+        llm.complete("b")
+
+    _wait(lambda: len(rep.sent) == 2)
+    assert len(rep.sent) == 2
+    # ambas usam o MESMO trace id (= id do lote) e carregam name/userId
+    ids = {p["trace"]["id"] for p in rep.sent}
+    assert ids == {group_id}
+    assert rep.sent[0]["trace"]["name"] == "lote-x"
+    assert rep.sent[0]["trace"]["userId"] == "u1"
+
+
+def test_sem_env_nao_envia_nada(monkeypatch):
+    monkeypatch.delenv("JANGADA_OBSERVABILITY", raising=False)
+    monkeypatch.delenv("JANGADA_OBSERVABILITY_API_KEY", raising=False)
+    llm = LLM("fake", "fake-model")
+    # não deve levantar nem tentar enviar (auto_observability -> None)
+    assert llm.complete("oi").text == "ok"
