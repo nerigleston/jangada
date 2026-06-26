@@ -11,6 +11,7 @@ from .cache import cache_method, is_cacheable
 from .debug import Debugger
 from .errors import DEFAULT_FAILOVER, TRANSIENT, GuardrailError, LLMError
 from .message import Audio, AudioPart, Completion, Image, ImagePart, Message, TextPart
+from .observability import auto_report, detect_capabilities
 from .pricing import compute_cost
 from .providers.registry import get_provider
 from .template import Template
@@ -215,7 +216,7 @@ class LLM:
         return comp
 
     # ----- runners (retry+backoff por candidato, depois fallback) -----
-    def _run(self, method: str, messages, params, **extra) -> Completion:
+    def _run(self, method: str, messages, params, *, caps=None, **extra) -> Completion:
         refusal = self._guard_input(messages)
         if refusal is not None:
             return refusal
@@ -241,6 +242,13 @@ class LLM:
                     guarded = self._guard_output(comp)
                     if scope is not None and i == 0 and guarded is comp:
                         self.cache.set(cache_method(method), messages, scope, guarded)
+                    if not getattr(self, "_guarding", False):
+                        auto_report(
+                            guarded,
+                            latency_ms=int((time.perf_counter() - t0) * 1000),
+                            capabilities=caps,
+                            name=method,
+                        )
                     return guarded
                 except LLMError as e:
                     err = e
@@ -258,7 +266,7 @@ class LLM:
                 self.debug.fallback(cands[i + 1].provider_name, cands[i + 1].model)
         raise last  # type: ignore[misc]
 
-    async def _arun(self, method: str, messages, params, **extra) -> Completion:
+    async def _arun(self, method: str, messages, params, *, caps=None, **extra) -> Completion:
         refusal = await self._aguard_input(messages)
         if refusal is not None:
             return refusal
@@ -284,6 +292,13 @@ class LLM:
                     guarded = await self._aguard_output(comp)
                     if scope is not None and i == 0 and guarded is comp:
                         await self.cache.aset(cache_method(method), messages, scope, guarded)
+                    if not getattr(self, "_guarding", False):
+                        auto_report(
+                            guarded,
+                            latency_ms=int((time.perf_counter() - t0) * 1000),
+                            capabilities=caps,
+                            name=method,
+                        )
                     return guarded
                 except LLMError as e:
                     err = e
@@ -399,7 +414,11 @@ class LLM:
         extra = _tool_extra(tools, tool_choice)
         if mcp_servers:
             extra["mcp_servers"] = list(mcp_servers)
-        return self._run("complete", messages, params, **extra)
+        caps = detect_capabilities(
+            method="complete", images=images, files=files, tools=tools,
+            mcp_servers=mcp_servers, guardrails=self.guardrails,
+        )
+        return self._run("complete", messages, params, caps=caps, **extra)
 
     async def acomplete(self, prompt, *, system=None, history=None, images=None, files=None,
                         tools=None, tool_choice=None, mcp_servers=None, params=None, **variables) -> Completion:
@@ -407,16 +426,22 @@ class LLM:
         extra = _tool_extra(tools, tool_choice)
         if mcp_servers:
             extra["mcp_servers"] = list(mcp_servers)
-        return await self._arun("acomplete", messages, params, **extra)
+        caps = detect_capabilities(
+            method="acomplete", images=images, files=files, tools=tools,
+            mcp_servers=mcp_servers, guardrails=self.guardrails,
+        )
+        return await self._arun("acomplete", messages, params, caps=caps, **extra)
 
     # ----- structured -----
     def parse(self, prompt, schema, *, system=None, history=None, images=None, files=None, params=None, **variables) -> Completion:
         messages = self._messages(prompt, system, history, images, variables, files)
-        return self._run("parse", messages, params, schema=schema)
+        caps = detect_capabilities(method="parse", images=images, files=files, guardrails=self.guardrails)
+        return self._run("parse", messages, params, caps=caps, schema=schema)
 
     async def aparse(self, prompt, schema, *, system=None, history=None, images=None, files=None, params=None, **variables) -> Completion:
         messages = self._messages(prompt, system, history, images, variables, files)
-        return await self._arun("aparse", messages, params, schema=schema)
+        caps = detect_capabilities(method="aparse", images=images, files=files, guardrails=self.guardrails)
+        return await self._arun("aparse", messages, params, caps=caps, schema=schema)
 
     # ----- streaming (retry+fallback antes do 1º token) -----
     def stream(self, prompt, *, system=None, history=None, images=None, files=None, params=None, **variables) -> Iterator[str]:
