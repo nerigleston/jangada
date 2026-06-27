@@ -76,6 +76,12 @@ class TruncatedError(LLMError):
     # aumentar max_tokens, não trocar de provider.
 
 
+class OutputValidationError(LLMError):
+    category = "output_validation"  # parse() devolveu JSON que não casa com o schema.
+    # Entra em DEFAULT_FAILOVER (tenta o PRÓXIMO modelo — outro pode acertar) mas
+    # NÃO em TRANSIENT (repetir o mesmo modelo tende a repetir o JSON inválido).
+
+
 # Erros transitórios: vale tentar de novo no MESMO provider (com backoff)
 # antes de cair pro fallback. NotFoundError fica de fora (modelo errado não
 # melhora com retry — vai direto pro fallback).
@@ -94,6 +100,7 @@ DEFAULT_FAILOVER: tuple[type[LLMError], ...] = (
     APIConnectionError,
     ServerError,        # cobre OverloadedError por herança
     NotFoundError,      # modelo ruim -> tenta o modelo de fallback
+    OutputValidationError,  # JSON fora do schema -> tenta o próximo modelo
 )
 
 
@@ -101,6 +108,14 @@ def classify(exc: BaseException, provider: str | None = None) -> LLMError:
     """Converte uma exceção nativa de SDK em um LLMError normalizado."""
     if isinstance(exc, LLMError):
         return exc
+
+    # Structured output inválido (Pydantic) — vira erro de failover (não transitório).
+    from pydantic import ValidationError as _PydValidationError
+
+    if isinstance(exc, _PydValidationError):
+        return OutputValidationError(
+            f"[{provider}] saída não casa com o schema: {exc}", provider=provider, original=exc
+        )
 
     status = getattr(exc, "status_code", None)
     if status is None:

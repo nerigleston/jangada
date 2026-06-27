@@ -7,9 +7,11 @@ import time
 from collections.abc import AsyncIterator, Iterator
 from typing import Any
 
+from pydantic import ValidationError as _PydValidationError
+
 from .cache import cache_method, is_cacheable
 from .debug import Debugger
-from .errors import DEFAULT_FAILOVER, TRANSIENT, GuardrailError, LLMError
+from .errors import DEFAULT_FAILOVER, TRANSIENT, GuardrailError, LLMError, classify
 from .message import Audio, AudioPart, Completion, Image, ImagePart, Message, TextPart
 from .observability import auto_report, detect_capabilities
 from .pricing import compute_cost
@@ -257,6 +259,20 @@ class LLM:
         return comp
 
     # ----- runners (retry+backoff por candidato, depois fallback) -----
+    @staticmethod
+    def _ensure_parsed(method: str, comp: Completion, extra: dict) -> Completion:
+        """Garante `comp.parsed` no `parse()`: alguns SDKs deixam `parsed=None`
+        mesmo com JSON válido em `.text` — então valida o texto pelo schema.
+        Se o JSON não casar, levanta `ValidationError` (vira failover no _run)."""
+        if cache_method(method) != "parse":
+            return comp
+        schema = extra.get("schema")
+        if schema is not None and getattr(comp, "parsed", None) is None:
+            text = getattr(comp, "text", None)
+            if text:
+                comp.parsed = schema.model_validate_json(text)
+        return comp
+
     def _run(self, method: str, messages, params, *, caps=None, **extra) -> Completion:
         refusal = self._guard_input(messages)
         if refusal is not None:
@@ -278,6 +294,7 @@ class LLM:
                 t0 = time.perf_counter()
                 try:
                     comp = getattr(cand.provider, method)(messages, **{**call_params, **extra})
+                    comp = self._ensure_parsed(method, comp, extra)
                     self._finalize(comp)
                     self.debug.end(comp, (time.perf_counter() - t0) * 1000)
                     guarded = self._guard_output(comp)
@@ -292,7 +309,9 @@ class LLM:
                             input=_summarize_input(messages),
                         )
                     return guarded
-                except LLMError as e:
+                except (LLMError, _PydValidationError) as e:
+                    # JSON fora do schema -> OutputValidationError (entra no failover)
+                    e = e if isinstance(e, LLMError) else classify(e, cand.provider_name)
                     err = e
                     if isinstance(e, cand.backoff_on) and attempt < cand.max_retries:
                         delay = cand._backoff(attempt)
@@ -329,6 +348,7 @@ class LLM:
                 t0 = time.perf_counter()
                 try:
                     comp = await getattr(cand.provider, method)(messages, **{**call_params, **extra})
+                    comp = self._ensure_parsed(method, comp, extra)
                     self._finalize(comp)
                     self.debug.end(comp, (time.perf_counter() - t0) * 1000)
                     guarded = await self._aguard_output(comp)
@@ -343,7 +363,8 @@ class LLM:
                             input=_summarize_input(messages),
                         )
                     return guarded
-                except LLMError as e:
+                except (LLMError, _PydValidationError) as e:
+                    e = e if isinstance(e, LLMError) else classify(e, cand.provider_name)
                     err = e
                     if isinstance(e, cand.backoff_on) and attempt < cand.max_retries:
                         delay = cand._backoff(attempt)
