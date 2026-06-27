@@ -54,6 +54,15 @@
   `prompt_tokens_details`) e Anthropic (`cache_read/creation_input_tokens`) cobram
   o cache a uma taxa menor; hoje a jangada conta tudo a preço cheio de input
   (superestima quando há cache). Decidir se vale capturar + taxa de cache.
+  - **Gatilho para sair de "limitação" e virar bug** (faça na MESMA PR): no dia em
+    que `cost`/`custo_ia_usd` deixar de ser métrica interna **relativa** e for
+    exposto **por tenant** (painel, `GET /jobs`) ou virar base de faturamento.
+    Aí "estimei ~3x o input real" não é disclaimer, é número errado num lugar que
+    importa. O erro infla justamente em workload com **system prompt grande e
+    estável reusado** (analyzers página a página) — o pior caso é o nosso.
+  - Taxas de cache read p/ quando modelar: **Anthropic ~10%** do input,
+    **OpenAI ~50%** (reconfirmar na página de pricing). Capturar `cached_tokens`
+    no `_completion` de cada adapter e descontar em `compute_cost`.
 
 ## Detecção de objetos (`detect.py`) — não devolve custo
 
