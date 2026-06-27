@@ -54,6 +54,8 @@ class RAG:
         rrf_k: int = 60,
         weights: tuple[float, float] = (1.0, 1.0),
         alpha: float | None = None,
+        reranker: Any = None,
+        fetch_k: int | None = None,
     ) -> None:
         # alpha (conveniência): 0 = só BM25/texto, 1 = só vetorial. Define os pesos
         # do híbrido como (vetorial, texto) = (alpha, 1-alpha).
@@ -72,6 +74,8 @@ class RAG:
         self.max_context_chars = max_context_chars  # orçamento de contexto
         self.rrf_k = rrf_k                  # constante do RRF (híbrido)
         self.weights = weights              # pesos (vetorial, texto) no híbrido
+        self.reranker = reranker            # reordena os candidatos por relevância
+        self.fetch_k = fetch_k              # quantos buscar ANTES de reordenar (default: k*4)
         self._ready = False
 
     def _chunk(self, text: str) -> list[str]:
@@ -112,15 +116,26 @@ class RAG:
 
     # ----- busca -----
     def search(self, query: str, *, k: int | None = None, mode: Mode = "hybrid",
-               filter: dict | None = None, min_score: float | None = None) -> list[SearchResult]:
+               filter: dict | None = None, min_score: float | None = None,
+               rerank: Any = None) -> list[SearchResult]:
         """`k` controla quantos trechos voltam; `filter` escopa por metadata;
-        `min_score` descarta os fracos. Padrões vêm do `RAG(...)`."""
+        `min_score` descarta os fracos. Padrões vêm do `RAG(...)`.
+
+        Reranking: se houver `reranker` (no `RAG(...)` ou via `rerank=`), busca
+        `fetch_k` candidatos e reordena, devolvendo os `k` melhores. `rerank=False`
+        desliga; passar um `Reranker` sobrescreve o padrão."""
+        k = k or self.k
+        reranker = self.reranker if rerank is None else (None if rerank is False else rerank)
+        fetch = (self.fetch_k or max(k * 4, 20)) if reranker else k
         emb = self.embedder.embed(query, task="query") if mode in ("vector", "hybrid") else None
-        return self.store.search(
-            embedding=emb, query=query, k=k or self.k, mode=mode, filter=filter,
+        results = self.store.search(
+            embedding=emb, query=query, k=fetch, mode=mode, filter=filter,
             min_score=self.min_score if min_score is None else min_score,
             rrf_k=self.rrf_k, weights=self.weights,
         )
+        if reranker:
+            results = reranker.rerank(query, results, top_n=k)
+        return results
 
     def _build_context(self, results: list[SearchResult]) -> str:
         """Concatena os trechos respeitando o orçamento `max_context_chars`."""

@@ -43,3 +43,18 @@
 
 ---
 _Última verificação: jun/2026 (busca web/context7). Reverifique modelos, preços, endpoints, headers e versões de SDK na próxima manutenção — ver CLAUDE.md._
+
+## Reranking (atualizar quando mudar modelos/SDK)
+
+`jangada_ai/rag/rerank.py` — `Reranker.cohere/voyage/fn` + `RAG(reranker=, fetch_k=)`.
+
+Pesquisar nas docs oficiais ao manter:
+- **Cohere Rerank**: modelo atual (hoje `rerank-v3.5`) e shape da resposta
+  (`resp.results[].index` / `.relevance_score`); `ClientV2` vs `Client` por versão
+  do SDK. https://docs.cohere.com/docs/rerank
+- **Voyage Rerank**: modelo atual (hoje `rerank-2`) e `client.rerank(query, docs,
+  model)` → `.results[].index/.relevance_score`. https://docs.voyageai.com/docs/reranker
+- Extra `jangada-ai[rerank]` (cohere, voyageai) — bumpar versões mínimas se a API
+  mudar. Imports são preguiçosos (dentro do scorer).
+- Invariante: o reranker reordena `SearchResult` e seta `.score` = score do reranker;
+  o RAG busca `fetch_k` (default k*4) antes de reordenar para `k`.

@@ -115,4 +115,4 @@ __all__ = [
     "apply_profile",
     "register_profile",
 ]
-__version__ = "0.32.5"
+__version__ = "0.33.0"
