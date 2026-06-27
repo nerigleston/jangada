@@ -12,10 +12,20 @@ import re
 # (regex do modelo, (input_per_mtok, output_per_mtok)). Primeira regra que casa vence.
 _PRICES: list[tuple[re.Pattern[str], tuple[float, float]]] = []
 
+# (regex do modelo, usd_por_minuto). Transcrição Whisper/gpt-4o-transcribe é
+# cobrada por MINUTO de áudio, não por token. Só entra no custo quando o usage
+# traz 'audio_seconds' (ver os providers de transcrição). Primeira regra vence.
+_AUDIO_PRICES: list[tuple[re.Pattern[str], float]] = []
+
 
 def register_price(pattern: str, input_per_mtok: float, output_per_mtok: float) -> None:
-    """Registra/sobrescreve preço (no início, tem prioridade)."""
+    """Registra/sobrescreve preço por token (no início, tem prioridade)."""
     _PRICES.insert(0, (re.compile(pattern), (input_per_mtok, output_per_mtok)))
+
+
+def register_audio_price(pattern: str, usd_per_minute: float) -> None:
+    """Registra/sobrescreve preço de transcrição POR MINUTO (no início, tem prioridade)."""
+    _AUDIO_PRICES.insert(0, (re.compile(pattern), usd_per_minute))
 
 
 def price_for(model: str) -> tuple[float, float] | None:
@@ -25,15 +35,43 @@ def price_for(model: str) -> tuple[float, float] | None:
     return None
 
 
+def audio_price_for(model: str) -> float | None:
+    """Preço de transcrição em USD por minuto, se houver regra para o modelo."""
+    for rx, price in _AUDIO_PRICES:
+        if rx.search(model):
+            return price
+    return None
+
+
 def compute_cost(model: str, usage: dict | None) -> float | None:
-    """Custo em USD a partir do usage ({'input_tokens', 'output_tokens'})."""
+    """Custo em USD a partir do usage.
+
+    Dois regimes, sem dupla contagem:
+    - **Áudio por minuto** (transcrição): quando `usage['audio_seconds']` existe e
+      o modelo tem preço de áudio, cobra `segundos/60 * preço_por_minuto` e ignora
+      tokens (modelos token-based de transcrição também caem aqui se trouxerem
+      duração — ver providers).
+    - **Tokens** (texto, e imagem que os providers já contam como input tokens):
+      `input*preço_in + output*preço_out`.
+
+    Retorna `None` quando não há como estimar (modelo fora das tabelas, ou usage
+    sem tokens nem duração) — honesto, não inventa preço.
+    """
     if not usage:
         return None
+    secs = usage.get("audio_seconds")
+    if secs:
+        ap = audio_price_for(model)
+        if ap is not None:
+            return (secs / 60.0) * ap
+        # tem duração mas sem preço de áudio: tenta cair para tokens, se houver.
     price = price_for(model)
     if price is None:
         return None
     inp = usage.get("input_tokens") or 0
     out = usage.get("output_tokens") or 0
+    if not inp and not out:
+        return None
     return (inp * price[0] + out * price[1]) / 1_000_000
 
 
@@ -82,3 +120,16 @@ register_price(r"gemini-embedding", 0.15, 0.0)             # gemini-embedding-00
 register_price(r"mistral-medium-3", 1.50, 7.50)            # mistralai/mistral-medium-3.5
 register_price(r"glm-5", 0.95, 3.00)                       # z-ai/glm-5.2
 register_price(r"minimax-m3", 0.30, 1.20)                  # minimax/minimax-m3
+
+# ---------- transcrição de áudio (aproximado, USD / MINUTO) ----------
+# Cobrado por minuto de ÁUDIO, não por token. Só conta quando o usage traz
+# 'audio_seconds' (a transcrição precisa devolver a duração — ver os adapters e
+# o doc de áudio). GENÉRICO primeiro, ESPECÍFICO depois (register_audio_price
+# PREPENDE, então o específico vence). Verificado jun/2026.
+register_audio_price(r"whisper-1", 0.006)                  # OpenAI $0.006/min
+register_audio_price(r"gpt-4o-transcribe", 0.006)         # OpenAI $0.006/min
+register_audio_price(r"gpt-4o-mini-transcribe", 0.003)    # OpenAI $0.003/min
+register_audio_price(r"whisper-large-v3", 0.111 / 60)     # Groq $0.111/h
+register_audio_price(r"whisper-large-v3-turbo", 0.04 / 60)  # Groq $0.04/h (vence o genérico acima)
+# Gemini transcreve via modelo multimodal (generateContent): o áudio entra como
+# input tokens e o custo já sai pela tabela de tokens — não há preço por minuto.

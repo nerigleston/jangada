@@ -3,7 +3,13 @@ from __future__ import annotations
 
 import pytest
 
-from jangada_ai.pricing import compute_cost, price_for, register_price
+from jangada_ai.pricing import (
+    audio_price_for,
+    compute_cost,
+    price_for,
+    register_audio_price,
+    register_price,
+)
 
 
 @pytest.mark.parametrize("model,esperado", [
@@ -41,3 +47,44 @@ def test_compute_cost():
 def test_register_price_sobrescreve():
     register_price(r"meu-modelo", 1.0, 2.0)
     assert price_for("meu-modelo-x") == (1.0, 2.0)
+
+
+# ---------- áudio (transcrição por minuto) ----------
+
+@pytest.mark.parametrize("model,por_min", [
+    ("whisper-1", 0.006),
+    ("gpt-4o-transcribe", 0.006),
+    ("gpt-4o-mini-transcribe", 0.003),          # específico vence o gpt-4o-transcribe
+    ("whisper-large-v3", 0.111 / 60),
+    ("whisper-large-v3-turbo", 0.04 / 60),       # turbo vence o whisper-large-v3 genérico
+])
+def test_audio_price_for(model, por_min):
+    assert audio_price_for(model) == por_min
+
+
+def test_audio_cost_por_minuto():
+    # 90s de whisper-1 a $0.006/min = 1.5min * 0.006
+    custo = compute_cost("whisper-1", {"audio_seconds": 90})
+    assert round(custo, 6) == round(1.5 * 0.006, 6)
+
+
+def test_audio_tem_prioridade_e_nao_dupla_conta():
+    # gpt-4o-transcribe casa com a tabela de tokens (gpt-4o) E com a de áudio.
+    # Com duração presente, deve cobrar por minuto e ignorar tokens (sem somar).
+    custo = compute_cost(
+        "gpt-4o-transcribe",
+        {"audio_seconds": 60, "input_tokens": 1000, "output_tokens": 50},
+    )
+    assert round(custo, 6) == round(0.006, 6)
+
+
+def test_audio_sem_preco_cai_para_tokens():
+    # modelo multimodal (gemini) sem preço de áudio: usa tokens se houver.
+    custo = compute_cost("gemini-2.5-flash", {"audio_seconds": 60, "input_tokens": 1_000_000})
+    assert round(custo, 4) == round(0.30, 4)
+
+
+def test_register_audio_price_sobrescreve():
+    register_audio_price(r"meu-stt", 0.01)
+    assert audio_price_for("meu-stt-x") == 0.01
+    assert round(compute_cost("meu-stt-x", {"audio_seconds": 120}), 4) == round(0.02, 4)

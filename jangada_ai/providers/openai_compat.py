@@ -348,7 +348,7 @@ class _OpenAICompatible(Provider):
             raise classify(e, self.name) from e
 
     # --- transcrição de áudio (endpoint dedicado audio.transcriptions) ---
-    def _audio_completion(self, resp) -> Completion:
+    def _audio_completion(self, resp, audio: AudioPart | None = None) -> Completion:
         usage = None
         u = getattr(resp, "usage", None)
         if u is not None:  # gpt-4o-transcribe traz usage; whisper-1 não
@@ -356,6 +356,13 @@ class _OpenAICompatible(Provider):
                 "input_tokens": getattr(u, "input_tokens", None) or getattr(u, "prompt_tokens", None),
                 "output_tokens": getattr(u, "output_tokens", None) or getattr(u, "completion_tokens", None),
             }
+        # Duração do áudio -> custo por minuto. Vem do response com
+        # response_format="verbose_json"; senão, usa a duração informada no AudioPart.
+        dur = getattr(resp, "duration", None)
+        if dur is None and audio is not None:
+            dur = audio.duration
+        if dur is not None:
+            usage = {**(usage or {}), "audio_seconds": float(dur)}
         text = resp if isinstance(resp, str) else getattr(resp, "text", "") or ""
         return Completion(text=text, model=self.model, provider=self.name, raw=resp, usage=usage)
 
@@ -368,7 +375,7 @@ class _OpenAICompatible(Provider):
             )
         except Exception as e:
             raise classify(e, self.name) from e
-        return self._audio_completion(resp)
+        return self._audio_completion(resp, audio)
 
     async def atranscribe(self, audio: AudioPart, **opts) -> Completion:
         try:
@@ -379,7 +386,7 @@ class _OpenAICompatible(Provider):
             )
         except Exception as e:
             raise classify(e, self.name) from e
-        return self._audio_completion(resp)
+        return self._audio_completion(resp, audio)
 
 
 class OpenAIProvider(_OpenAICompatible):

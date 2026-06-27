@@ -147,7 +147,35 @@ class GeminiProvider(Provider):
             # o SDK do Gemini chama as tools do MCP automaticamente (function calling)
             cfg["tools"] = [*cfg.get("tools", []), *sessions]
         cfg, _ = apply_profile(self.name, self.model, cfg)
+        self._wrap_thinking(cfg)
         return types.GenerateContentConfig(**cfg)
+
+    @staticmethod
+    def _wrap_thinking(cfg: dict[str, Any]) -> None:
+        """Empacota `thinking_budget`/`thinking_level`/`include_thoughts` no objeto
+        nativo `thinking_config` que o `GenerateContentConfig` espera.
+
+        Assim o cliente passa só `thinking_budget` (ou `thinking_level`) e a jangada
+        monta o shape certo. O perfil já converteu budget→level no Gemini 3.x (que
+        rejeita budget) e level→budget no 2.5 (que rejeita level); aqui só se faz o
+        empacotamento. Um `thinking_config` pronto (dict ou objeto) é respeitado.
+        """
+        from google.genai import types
+
+        tc = cfg.get("thinking_config")
+        if tc is not None:
+            if isinstance(tc, dict):
+                cfg["thinking_config"] = types.ThinkingConfig(**tc)
+            for k in ("thinking_budget", "thinking_level", "include_thoughts"):
+                cfg.pop(k, None)  # evita duplicar com o config explícito
+            return
+        kwargs = {}
+        for k in ("thinking_budget", "thinking_level", "include_thoughts"):
+            v = cfg.pop(k, None)
+            if v is not None:
+                kwargs[k] = v
+        if kwargs:
+            cfg["thinking_config"] = types.ThinkingConfig(**kwargs)
 
     def _completion(self, resp, parsed=None) -> Completion:
         usage = None

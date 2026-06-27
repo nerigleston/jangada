@@ -30,7 +30,13 @@ from .mcp import MCPClient, MCPServer, run_agent
 from .observability import observability_session
 from .stepback import astep_back, step_back
 from .tools import Tool, to_tool
-from .pricing import compute_cost, price_for, register_price
+from .pricing import (
+    audio_price_for,
+    compute_cost,
+    price_for,
+    register_audio_price,
+    register_price,
+)
 from .profiles import Profile, apply_profile, register_profile
 from .providers import Provider, available_providers, register
 from .template import Template
@@ -85,7 +91,9 @@ __all__ = [
     "available_providers",
     "load_env",
     "register_price",
+    "register_audio_price",
     "price_for",
+    "audio_price_for",
     "compute_cost",
     "errors",
     "pricing",
@@ -94,4 +102,4 @@ __all__ = [
     "apply_profile",
     "register_profile",
 ]
-__version__ = "0.29.0"
+__version__ = "0.30.0"

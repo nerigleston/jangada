@@ -359,8 +359,48 @@ def test_profile_gpt5_chat_nao_e_afetado():
 
 def test_profile_gemini3_thinking_budget_vira_level():
     from jangada_ai.profiles import apply_profile
+    # budget <= 0 -> LOW; sampling descartado no 3.x
     out, warnings = apply_profile("gemini", "gemini-3-pro", {"thinking_budget": 0, "temperature": 0.5})
-    assert out["thinking_level"] == "minimal"
+    assert out["thinking_level"] == "LOW"
     assert "thinking_budget" not in out
-    assert "temperature" not in out     # sampling descartado no 3.x
-    assert warnings                      # gera avisos
+    assert "temperature" not in out
+    assert warnings
+    # budget > 0 -> HIGH
+    out2, _ = apply_profile("gemini", "gemini-3-pro", {"thinking_budget": 1024})
+    assert out2["thinking_level"] == "HIGH"
+    assert "thinking_budget" not in out2
+
+
+def test_profile_gemini25_mantem_budget_e_converte_level():
+    from jangada_ai.profiles import apply_profile
+    # 2.5 aceita budget nativo -> passa direto
+    out, _ = apply_profile("gemini", "gemini-2.5-flash", {"thinking_budget": 1024})
+    assert out["thinking_budget"] == 1024
+    assert "thinking_level" not in out
+    # se vier level (inválido no 2.5), converte para budget
+    out2, warnings = apply_profile("gemini", "gemini-2.5-pro", {"thinking_level": "HIGH"})
+    assert out2["thinking_budget"] == 24576
+    assert "thinking_level" not in out2
+    assert warnings
+
+
+def test_gemini_wrap_thinking_empacota_em_thinking_config():
+    pytest.importorskip("google.genai")
+    from google.genai import types
+    from jangada_ai.providers.gemini import GeminiProvider
+    # budget (2.5) -> ThinkingConfig(thinking_budget=...)
+    cfg = {"thinking_budget": 1024}
+    GeminiProvider._wrap_thinking(cfg)
+    assert isinstance(cfg["thinking_config"], types.ThinkingConfig)
+    assert cfg["thinking_config"].thinking_budget == 1024
+    assert "thinking_budget" not in cfg
+    # level (3.x) -> ThinkingConfig(thinking_level=...)
+    cfg2 = {"thinking_level": "HIGH"}
+    GeminiProvider._wrap_thinking(cfg2)
+    assert isinstance(cfg2["thinking_config"], types.ThinkingConfig)
+    # thinking_config explícito (dict) é respeitado e vira objeto
+    cfg3 = {"thinking_config": {"thinking_budget": 50}, "thinking_budget": 999}
+    GeminiProvider._wrap_thinking(cfg3)
+    assert isinstance(cfg3["thinking_config"], types.ThinkingConfig)
+    assert cfg3["thinking_config"].thinking_budget == 50
+    assert "thinking_budget" not in cfg3

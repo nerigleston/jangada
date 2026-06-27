@@ -18,6 +18,12 @@
 - É capacidade **opcional** (default na base levanta `UnsupportedError`).
 - Sem injetar params de geração — usa `language`/`prompt`/`response_format` via `**opts`.
 - Gemini transcreve via prompt + `Part.from_bytes` (não tem endpoint dedicado).
+- **Custo por minuto**: Whisper/gpt-4o-transcribe são cobrados por minuto de áudio
+  (não por token). O custo só sai se o `usage` tiver `audio_seconds` — os adapters
+  OpenAI/Groq leem a `duration` do response (**precisa** `response_format=
+  "verbose_json"`) ou usam o `AudioPart.duration` que o usuário informar. Sem
+  duração, `cost=None`. Preços ficam em `_AUDIO_PRICES` no `pricing.py` (ver
+  `maintenance/pricing.md`). Gemini (multimodal) já sai por tokens.
 
 ## Como validar
 

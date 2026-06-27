@@ -52,10 +52,16 @@ class Image:
 
 @dataclass
 class AudioPart:
-    """Áudio em bytes para transcrição. `name` ajuda os SDKs a inferir o formato."""
+    """Áudio em bytes para transcrição. `name` ajuda os SDKs a inferir o formato.
+
+    `duration` (segundos) é opcional: se você já souber a duração (ex.: extraiu
+    com ffmpeg), informe-a para o custo por minuto da transcrição sair mesmo sem
+    `response_format="verbose_json"`.
+    """
     data: bytes
     mime_type: str
     name: str = "audio"
+    duration: float | None = None
     type: str = "audio"
 
 
@@ -63,18 +69,24 @@ class Audio:
     """Fábrica de AudioPart a partir de caminho, bytes ou base64."""
 
     @staticmethod
-    def from_path(path: str | pathlib.Path) -> AudioPart:
+    def from_path(path: str | pathlib.Path, *, duration: float | None = None) -> AudioPart:
         p = pathlib.Path(path)
         mime = mimetypes.guess_type(str(p))[0] or "audio/mpeg"
-        return AudioPart(data=p.read_bytes(), mime_type=mime, name=p.name)
+        return AudioPart(data=p.read_bytes(), mime_type=mime, name=p.name, duration=duration)
 
     @staticmethod
-    def from_bytes(data: bytes, mime_type: str, name: str = "audio") -> AudioPart:
-        return AudioPart(data=data, mime_type=mime_type, name=name)
+    def from_bytes(
+        data: bytes, mime_type: str, name: str = "audio", *, duration: float | None = None
+    ) -> AudioPart:
+        return AudioPart(data=data, mime_type=mime_type, name=name, duration=duration)
 
     @staticmethod
-    def from_base64(b64: str, mime_type: str, name: str = "audio") -> AudioPart:
-        return AudioPart(data=base64.b64decode(b64), mime_type=mime_type, name=name)
+    def from_base64(
+        b64: str, mime_type: str, name: str = "audio", *, duration: float | None = None
+    ) -> AudioPart:
+        return AudioPart(
+            data=base64.b64decode(b64), mime_type=mime_type, name=name, duration=duration
+        )
 
 
 @dataclass

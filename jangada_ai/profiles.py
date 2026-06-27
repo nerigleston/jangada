@@ -57,14 +57,31 @@ def apply_profile(provider: str, model: str, params: dict[str, Any]) -> tuple[di
 
 
 # ---------- transformações especiais ----------
+# Mapeamentos thinking entre as duas convenções (o cliente passa só uma; a
+# jangada adapta à versão do modelo). Gemini 3.x SÓ aceita thinking_level;
+# Gemini 2.5 SÓ aceita thinking_budget (misturar dá 400).
+_LEVEL_TO_BUDGET = {"MINIMAL": 0, "LOW": 1024, "MEDIUM": 8192, "HIGH": 24576}
+
+
 def _gemini3_thinking(params: dict[str, Any]) -> list[str]:
-    """Converte thinking_budget (legado) em thinking_level no Gemini 3.x."""
+    """Gemini 3.x rejeita `thinking_budget`: converte para `thinking_level`."""
     if "thinking_budget" not in params:
         return []
     budget = params.pop("thinking_budget")
+    if params.get("thinking_level") is None:
+        # aproxima o budget para um nível válido (LOW/HIGH cobrem todos os 3.x).
+        params["thinking_level"] = "LOW" if not budget or budget < 0 else "HIGH"
+    return [f"thinking_budget -> thinking_level='{params['thinking_level']}' (Gemini 3.x não aceita budget)"]
+
+
+def _gemini25_thinking(params: dict[str, Any]) -> list[str]:
+    """Gemini 2.5 rejeita `thinking_level`: converte para `thinking_budget`."""
     if "thinking_level" not in params:
-        params["thinking_level"] = "minimal" if budget in (0, None) else "medium"
-    return [f"thinking_budget -> thinking_level='{params.get('thinking_level')}' (Gemini 3.x)"]
+        return []
+    level = str(params.pop("thinking_level")).upper()
+    if params.get("thinking_budget") is None:
+        params["thinking_budget"] = _LEVEL_TO_BUDGET.get(level, -1)  # -1 = automático
+    return [f"thinking_level='{level}' -> thinking_budget={params['thinking_budget']} (Gemini 2.5 não aceita level)"]
 
 
 # ---------- regras embutidas ----------
@@ -87,5 +104,15 @@ register_profile(
         drop=("temperature", "top_p", "top_k", "candidate_count"),
         transform=_gemini3_thinking,
         note="Gemini 3.x usa defaults de sampling",
+    ),
+)
+
+# Gemini 2.5: aceita thinking_budget nativo; se vier thinking_level, converte.
+register_profile(
+    "gemini",
+    r"gemini-2\.5",
+    Profile(
+        transform=_gemini25_thinking,
+        note="Gemini 2.5 usa thinking_budget",
     ),
 )

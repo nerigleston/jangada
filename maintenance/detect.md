@@ -18,6 +18,10 @@
   boxes com tamanho ≠ 4** (modelos fracos às vezes localizam a chave / cortam o box).
 - Leitor de dimensões é **sem deps** (PNG/JPEG/GIF/BMP/WEBP). Outros formatos →
   `image_size=`.
+- **Não devolve custo**: retorna `list[Detection]`, não `Completion` — o
+  `cost`/`usage` da `llm.parse()` interna é descartado. Chamada barata (use
+  flash/lite). Quem precisar do custo chama `llm.parse(...)` direto. Ver
+  `maintenance/pricing.md`.
 
 ## Como validar
 
