@@ -52,6 +52,22 @@ def test_pull_resolve(monkeypatch):
     assert captured["method"] == "GET"
 
 
+def test_use_injeta_prompt_na_observation():
+    from jangada_ai.observability import _build_observation
+    from jangada_ai.message import Completion
+
+    comp = Completion(text="ok", model="m", provider="fake")
+    p = PromptVersion("assistente-fiscal", 3, "...")
+    # fora do with: sem prompt na observation
+    obs0 = _build_observation(comp, latency_ms=1, capabilities=None, name=None)
+    assert "promptName" not in obs0
+    # dentro do with: registra name+version
+    with p.use():
+        obs = _build_observation(comp, latency_ms=1, capabilities=None, name=None)
+    assert obs["promptName"] == "assistente-fiscal"
+    assert obs["promptVersion"] == 3
+
+
 def test_push_cria_versao(monkeypatch):
     monkeypatch.setenv("JANGADA_OBSERVABILITY_API_KEY", "lobs_x")
     captured = {}

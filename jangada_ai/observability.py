@@ -61,6 +61,26 @@ _current_group: ContextVar[dict[str, Any] | None] = ContextVar(
     "jangada_obs_group", default=None
 )
 
+# Prompt (registry) atual — quando ativo (via PromptVersion.use()), as chamadas
+# registram qual prompt/versão as gerou.
+_current_prompt: ContextVar[dict[str, Any] | None] = ContextVar(
+    "jangada_obs_prompt", default=None
+)
+
+
+@contextmanager
+def use_prompt(name: str, version: int) -> Iterator[None]:
+    """Marca as chamadas de LLM do `with` como geradas por um prompt do registry.
+
+    Use via `PromptVersion.use()`. As observations enviadas ganham
+    `promptName`/`promptVersion` — o painel mostra "qual prompt gerou isso".
+    """
+    token = _current_prompt.set({"name": name, "version": version})
+    try:
+        yield
+    finally:
+        _current_prompt.reset(token)
+
 
 @contextmanager
 def observability_session(
@@ -245,6 +265,10 @@ def _build_observation(
         "tools": tools,
         "capabilities": caps or None,
     }
+    prompt = _current_prompt.get()
+    if prompt:
+        obs["promptName"] = prompt["name"]
+        obs["promptVersion"] = prompt["version"]
     return {k: v for k, v in obs.items() if v is not None or k == "status"}
 
 

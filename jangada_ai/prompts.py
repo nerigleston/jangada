@@ -65,6 +65,18 @@ class PromptVersion:
     def render(self, **context: Any) -> str:
         return Template(self.template).render(**context)
 
+    def use(self):
+        """Context manager: marca as chamadas de LLM do `with` como geradas por
+        este prompt — o trace registra `promptName`/`promptVersion`.
+
+            p = PromptVersion.pull("assistente-fiscal")
+            with p.use():
+                llm.complete(p.render(tema="ICMS"))   # trace sabe o prompt
+        """
+        from .observability import use_prompt
+
+        return use_prompt(self.name, self.version)
+
     def __str__(self) -> str:  # usar direto onde se espera o texto
         return self.template
 
