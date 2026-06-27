@@ -51,7 +51,7 @@ instalado.
 - [Guardrails de escopo](https://raw.githubusercontent.com/nerigleston/jangada/master/docs/guardrails.md): `ScopeGuard` mantém a LLM num domínio e barra falas (blocklist + judge LLM); recusa via `Completion`, input/output, sync/async.
 - [Debug](https://raw.githubusercontent.com/nerigleston/jangada/master/docs/debug.md): trace passo a passo por agente.
 - [Estendendo (novo provider)](https://raw.githubusercontent.com/nerigleston/jangada/master/docs/extending.md): contrato `Provider`, atalho `_OpenAICompatible` e invariantes.
-- [Melhores práticas](https://raw.githubusercontent.com/nerigleston/jangada/master/docs/best-practices.md): recomendações de produção — provider/model, structured output, guardrails, RAG, retry/fallback, custo, cache, orquestração, agentes, transcrição (vídeo/mp4), async/FastAPI e pontos de atenção (contratos da lib).
+- [Melhores práticas](https://raw.githubusercontent.com/nerigleston/jangada/master/docs/best-practices.md): recomendações de produção — provider/model, structured output, guardrails, RAG (reranker + semantic chunking + multi-query/parent-document/compress + indexação incremental), retry/fallback, custo, cache, orquestração, agentes, transcrição (vídeo/mp4), async/FastAPI e pontos de atenção (contratos da lib).
 
 ## Migração e exemplos
 

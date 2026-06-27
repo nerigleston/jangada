@@ -53,6 +53,7 @@ por falta de credencial. Então é seguro rodar com só as chaves que você tem.
 | `LIVE_IMAGE_FILE=/caminho/img.png` | `test_live_capabilities.py::test_vision` |
 | `LIVE_MCP_URL=https://seu-mcp/sse` (+ `LIVE_MCP_TOKEN`) | `test_live_mcp.py::test_mcp_remoto_serverside` |
 | `JANGADA_OBSERVABILITY_API_KEY=lobs_...` (chave do projeto) | `test_live_observability.py` (ingest real no backend). Endpoint via `JANGADA_OBSERVABILITY_ENDPOINT`, default `https://api.jangada.dev.br` |
+| `COHERE_API_KEY` / `VOYAGE_API_KEY` | reranking real em `test_live_rag_advanced.py` (sem a chave, esses 2 casos pulam) |
 
 ## O que cada arquivo cobre
 
@@ -66,6 +67,10 @@ por falta de credencial. Então é seguro rodar com só as chaves que você tem.
   multi-turno, `astream` e servidor A2A (`A2AHandler`/`build_a2a_app`).
 - **`test_live_cache.py`** — `SemanticCache` com embeddings reais: paráfrase
   acerta, pergunta distinta não, escopo respeitado (threshold calibrado por modelo).
+- **`test_live_rag_advanced.py`** — RAG avançado real (OpenAI embed/chat):
+  semantic chunking, reranking (`Reranker.fn` sempre; Cohere/Voyage com chave),
+  `strategy="multi_query"|"parent_document"`, `compress=True` e indexação
+  incremental (`sync_texts`).
 - **`test_live_observability.py`** — observabilidade ponta a ponta: chamada real
   de LLM → `_build_observation` → `POST /v1/ingest` no backend implantado.
   Cobre `status` OK e **INCOMPLETE** (resposta truncada, `finishReason "length"`)
