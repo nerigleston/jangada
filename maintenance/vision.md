@@ -14,10 +14,15 @@
 ## Pontos sensíveis
 
 - Só bytes circulam (`Image.from_path/bytes/base64`). Sem URLs remotas no core.
+- **`images=` rotulado**: além de `str`/`ImagePart`, `client._messages` aceita
+  tuplas `(rótulo, imagem)` e intercala `TextPart(rótulo)+imagem` na ordem dada
+  (rotular recortes sem montar `Message` à mão). Cobre o caso comum; ordem total
+  ainda via `Message`/`history`.
 
 ## Como validar
 
-`tests/test_adapters.py` (vision vira o formato nativo correto por provider).
+`tests/test_adapters.py` (vision vira o formato nativo correto por provider) e
+`tests/test_client_files.py` (`images=` rotulado/misto).
 
 ---
 _Última verificação: jun/2026 (busca web/context7). Reverifique modelos, preços, endpoints, headers e versões de SDK na próxima manutenção — ver CLAUDE.md._

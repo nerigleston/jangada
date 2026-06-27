@@ -17,10 +17,19 @@
 
 - Pydantic v2 (`model_json_schema`, `model_validate`).
 - OpenAI exige **objeto** no root do schema (não array) — ver `tools.py`/detect.
+- **Truncamento por max_tokens**: `parse`/`aparse` chamam `Provider._check_truncation`
+  (base.py) ANTES de validar — se `finish_reason == "length"` levanta
+  `TruncatedError` com mensagem clara, em vez do `ValidationError` confuso sobre
+  JSON cortado. Cada adapter normaliza o `finish_reason` no `_completion`: OpenAI/Groq
+  `"length"` direto; Anthropic `stop_reason="max_tokens"`→`"length"`; Gemini
+  `candidates[0].finish_reason` enum `MAX_TOKENS`→`"length"`. Reconfirme esses nomes
+  a cada versão de SDK. `TruncatedError` fica FORA de TRANSIENT/DEFAULT_FAILOVER
+  (retry/failover com o mesmo max_tokens não ajuda).
 
 ## Como validar
 
-`tests/test_adapters.py` (parse por provider) e `tests/test_structured*`.
+`tests/test_adapters.py` (parse por provider), `tests/test_structured*` e
+`tests/test_truncation.py` (normalização de finish_reason + TruncatedError).
 
 ---
 _Última verificação: jun/2026 (busca web/context7). Reverifique modelos, preços, endpoints, headers e versões de SDK na próxima manutenção — ver CLAUDE.md._

@@ -123,7 +123,8 @@ class _OpenAICompatible(Provider):
         return kw
 
     def _completion(self, resp, parsed=None) -> Completion:
-        msg = resp.choices[0].message
+        choice = resp.choices[0]
+        msg = choice.message
         usage = None
         if getattr(resp, "usage", None):
             usage = {
@@ -145,6 +146,7 @@ class _OpenAICompatible(Provider):
             usage=usage,
             parsed=parsed,
             tool_calls=tool_calls,
+            finish_reason=getattr(choice, "finish_reason", None),  # "stop"/"length"/...
         )
 
     @staticmethod
@@ -280,7 +282,10 @@ class _OpenAICompatible(Provider):
                 resp = self.client.chat.completions.parse(**kw)
             except Exception as e:
                 raise classify(e, self.name) from e
-            return self._completion(resp, parsed=resp.choices[0].message.parsed)
+            comp = self._completion(resp)
+            self._check_truncation(comp, self.name)
+            comp.parsed = resp.choices[0].message.parsed
+            return comp
         # sem helper (Groq): json_schema; se o modelo não suportar -> JSON Object mode
         kw = self._kwargs(messages, params)
         kw["response_format"] = self._json_schema_format(schema)
@@ -295,6 +300,7 @@ class _OpenAICompatible(Provider):
             except Exception as e2:
                 raise classify(e2, self.name) from e2
         comp = self._completion(resp)
+        self._check_truncation(comp, self.name)
         comp.parsed = schema.model_validate_json(comp.text)
         return comp
 
@@ -306,7 +312,10 @@ class _OpenAICompatible(Provider):
                 resp = await self.aclient.chat.completions.parse(**kw)
             except Exception as e:
                 raise classify(e, self.name) from e
-            return self._completion(resp, parsed=resp.choices[0].message.parsed)
+            comp = self._completion(resp)
+            self._check_truncation(comp, self.name)
+            comp.parsed = resp.choices[0].message.parsed
+            return comp
         kw = self._kwargs(messages, params)
         kw["response_format"] = self._json_schema_format(schema)
         try:
@@ -320,6 +329,7 @@ class _OpenAICompatible(Provider):
             except Exception as e2:
                 raise classify(e2, self.name) from e2
         comp = self._completion(resp)
+        self._check_truncation(comp, self.name)
         comp.parsed = schema.model_validate_json(comp.text)
         return comp
 

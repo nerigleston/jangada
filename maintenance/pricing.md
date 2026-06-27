@@ -20,10 +20,20 @@
 
 ## Como multimodal é contabilizado (VERIFICADO jun/2026)
 
-- **Imagem (vision)**: NÃO há preço separado e **não precisa** — OpenAI, Anthropic
-  e Gemini já contam os tokens da imagem dentro de `prompt_tokens`/`input_tokens`.
-  Então o custo da imagem já sai pela tabela de tokens normal. Nada a fazer no
-  código além de ter o modelo na tabela.
+- **Imagem (vision)**: NÃO há preço separado e **não precisa** — os três providers
+  **tokenizam a imagem** (por tiles/patches) e contam esses tokens dentro de
+  `prompt_tokens`/`input_tokens`. Logo o custo da imagem já sai pela tabela de
+  tokens normal; nada a fazer no código além de ter o modelo na tabela.
+  Como cada um conta (VERIFICADO jun/2026 — reconfirmar, muda por modelo):
+  - **OpenAI**: tiles de 512×512 em `detail:"high"`; `detail:"low"` é **fixo ~85
+    tokens** (bem mais barato). [community.openai vision tokens]
+  - **Anthropic**: ~`(largura×altura)/750` tokens (patches de 28×28); imagens
+    grandes são redimensionadas antes. [platform.claude vision]
+  - **Gemini**: ≤384px = **258 tokens**; maiores em tiles de 768×768 × 258 tokens.
+    [ai.google.dev tokens]
+  - Dica de custo p/ quem usa a lib: reduzir resolução / `detail:"low"` (OpenAI) ou
+    `media_resolution` baixa (Gemini) corta tokens de imagem 2–10×. Isso é escolha
+    do chamador (a jangada repassa os bytes), não da tabela de preços.
 - **Áudio (transcrição)**: cobrado **por minuto de áudio**, não por token. Tratado
   em `_AUDIO_PRICES` + `compute_cost`:
   - Só entra se o `usage` trouxer `audio_seconds`. Os adapters OpenAI/Groq leem a

@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, Field
 
-from .message import Image, ImagePart
+from .message import Completion, Image, ImagePart
 
 if TYPE_CHECKING:
     from .client import LLM
@@ -54,6 +54,26 @@ class Detection:
     label: str
     box: list[int]
     box_2d: list[int]
+
+
+@dataclass
+class DetectionResult:
+    """Resultado completo da detecção: as caixas **e** o `Completion` da chamada.
+
+    `detect_objects` devolve só `list[Detection]` (atalho); use as variantes
+    `detect_objects_full`/`adetect_objects_full` quando precisar do custo/uso para
+    fechar o acumulador por job — `result.cost`, `result.usage` ou
+    `result.completion`."""
+    detections: list[Detection]
+    completion: Completion
+
+    @property
+    def cost(self) -> float | None:
+        return self.completion.cost
+
+    @property
+    def usage(self) -> dict | None:
+        return self.completion.usage
 
 
 # ---------------- leitura de dimensões sem dependência ----------------
@@ -207,13 +227,33 @@ def detect_objects(
     - `prompt`: sobrescreve a instrução inteira (o formato de saída ainda é
       garantido pelo schema). Pode combinar com `instructions`.
 
-    Use um modelo com visão.
+    Use um modelo com visão. Para também obter custo/uso da chamada, use
+    :func:`detect_objects_full`.
     """
+    return detect_objects_full(
+        llm, image, prompt=prompt, target=target, max_objects=max_objects,
+        instructions=instructions, image_size=image_size, params=params,
+    ).detections
+
+
+def detect_objects_full(
+    llm: "LLM",
+    image: str | pathlib.Path | ImagePart,
+    *,
+    prompt: str | None = None,
+    target: str | None = None,
+    max_objects: int | None = None,
+    instructions: str | None = None,
+    image_size: tuple[int, int] | None = None,
+    params: dict[str, Any] | None = None,
+) -> DetectionResult:
+    """Como :func:`detect_objects`, mas devolve um :class:`DetectionResult` com as
+    caixas **e** o `Completion` (custo/uso) — para fechar o acumulador por job."""
     part = _as_part(image)
     text = _build_prompt(prompt, target, max_objects, instructions)
     comp = llm.parse(text, _DetectionList, images=[part], params=params)
     w, h = image_size or image_size_of(part)
-    return _convert(_parse_detections(comp), w, h)
+    return DetectionResult(_convert(_parse_detections(comp), w, h), comp)
 
 
 async def adetect_objects(
@@ -228,11 +268,30 @@ async def adetect_objects(
     params: dict[str, Any] | None = None,
 ) -> list[Detection]:
     """Versão async de :func:`detect_objects`."""
+    res = await adetect_objects_full(
+        llm, image, prompt=prompt, target=target, max_objects=max_objects,
+        instructions=instructions, image_size=image_size, params=params,
+    )
+    return res.detections
+
+
+async def adetect_objects_full(
+    llm: "LLM",
+    image: str | pathlib.Path | ImagePart,
+    *,
+    prompt: str | None = None,
+    target: str | None = None,
+    max_objects: int | None = None,
+    instructions: str | None = None,
+    image_size: tuple[int, int] | None = None,
+    params: dict[str, Any] | None = None,
+) -> DetectionResult:
+    """Versão async de :func:`detect_objects_full`."""
     part = _as_part(image)
     text = _build_prompt(prompt, target, max_objects, instructions)
     comp = await llm.aparse(text, _DetectionList, images=[part], params=params)
     w, h = image_size or image_size_of(part)
-    return _convert(_parse_detections(comp), w, h)
+    return DetectionResult(_convert(_parse_detections(comp), w, h), comp)
 
 
 def image_size_of(part: ImagePart) -> tuple[int, int]:

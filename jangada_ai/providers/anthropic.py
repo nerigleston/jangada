@@ -158,9 +158,12 @@ class AnthropicProvider(Provider):
                 "input_tokens": resp.usage.input_tokens,
                 "output_tokens": resp.usage.output_tokens,
             }
+        # Anthropic: stop_reason "max_tokens" -> normaliza para "length".
+        stop = getattr(resp, "stop_reason", None)
+        finish = "length" if stop == "max_tokens" else stop
         return Completion(
             text=text, model=self.model, provider=self.name, raw=resp, usage=usage,
-            parsed=parsed, tool_calls=tool_calls,
+            parsed=parsed, tool_calls=tool_calls, finish_reason=finish,
         )
 
     def _tool_kwargs(self, messages, schema, params) -> dict[str, Any]:
@@ -176,8 +179,9 @@ class AnthropicProvider(Provider):
         return kw
 
     def _parse_tool(self, resp, schema) -> Completion:
-        tool_use = next(b for b in resp.content if getattr(b, "type", None) == "tool_use")
         comp = self._completion(resp)
+        self._check_truncation(comp, self.name)  # antes de validar o tool_use cortado
+        tool_use = next(b for b in resp.content if getattr(b, "type", None) == "tool_use")
         comp.text = json.dumps(tool_use.input, ensure_ascii=False)
         comp.parsed = schema.model_validate(tool_use.input)
         comp.tool_calls = []  # structured output não é uma tool call do usuário

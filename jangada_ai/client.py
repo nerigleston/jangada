@@ -150,7 +150,15 @@ class LLM:
             parts.extend(to_part(f) for f in files)
         if images:
             for img in images:
-                parts.append(img if isinstance(img, ImagePart) else Image.from_path(img))
+                # (rótulo, imagem): intercala TextPart(rótulo) + imagem, p/ rotular
+                # cada recorte sem precisar montar Message à mão.
+                if isinstance(img, tuple):
+                    label, item = img
+                    if label:
+                        parts.append(TextPart(label if isinstance(label, str) else str(label)))
+                    parts.append(item if isinstance(item, ImagePart) else Image.from_path(item))
+                else:
+                    parts.append(img if isinstance(img, ImagePart) else Image.from_path(img))
         # prompt=None (sem files/images) => continua só do histórico (loops de tools/agente)
         if prompt is None and not parts:
             return messages

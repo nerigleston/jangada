@@ -69,6 +69,13 @@ class GuardrailError(LLMError):
     category = "guardrail"  # entrada/saída barrada por um guardrail (política, não falha de SDK)
 
 
+class TruncatedError(LLMError):
+    category = "truncated"  # resposta cortada por max_tokens (finish_reason='length').
+    # Não é falha de SDK nem transitório: repetir com o MESMO max_tokens corta de
+    # novo. Fica fora de TRANSIENT/DEFAULT_FAILOVER de propósito — a correção é
+    # aumentar max_tokens, não trocar de provider.
+
+
 # Erros transitórios: vale tentar de novo no MESMO provider (com backoff)
 # antes de cair pro fallback. NotFoundError fica de fora (modelo errado não
 # melhora com retry — vai direto pro fallback).

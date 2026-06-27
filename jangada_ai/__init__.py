@@ -8,7 +8,14 @@ from . import errors, pricing, profiles
 from .cache import Cache, ExactCache, SemanticCache
 from .client import LLM
 from .env import _auto_load, load_env
-from .detect import Detection, adetect_objects, detect_objects
+from .detect import (
+    Detection,
+    DetectionResult,
+    adetect_objects,
+    adetect_objects_full,
+    detect_objects,
+    detect_objects_full,
+)
 from .files import Document, DocumentError
 from .flow import Flow, FlowResult, Step
 from .graph import Graph, GraphResult
@@ -74,7 +81,10 @@ __all__ = [
     "DocumentError",
     "detect_objects",
     "adetect_objects",
+    "detect_objects_full",
+    "adetect_objects_full",
     "Detection",
+    "DetectionResult",
     "step_back",
     "astep_back",
     "observability_session",
@@ -102,4 +112,4 @@ __all__ = [
     "apply_profile",
     "register_profile",
 ]
-__version__ = "0.30.0"
+__version__ = "0.31.0"

@@ -5,13 +5,28 @@ from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator, Iterator
 from typing import Any
 
-from ..errors import UnsupportedError
+from ..errors import TruncatedError, UnsupportedError
 from ..message import AudioPart, Completion, Message
 
 
 class Provider(ABC):
     name: str = "base"
     env_key: str | None = None
+
+    @staticmethod
+    def _check_truncation(comp: Completion, provider: str) -> None:
+        """Levanta `TruncatedError` quando a resposta foi cortada por `max_tokens`
+        (`finish_reason == "length"`). Chamado em `parse`/`aparse` ANTES de validar
+        o JSON — assim o usuário recebe um erro claro ("aumente max_tokens") em vez
+        do `ValidationError` confuso do Pydantic sobre um JSON cortado no meio."""
+        if comp.finish_reason == "length":
+            out = (comp.usage or {}).get("output_tokens")
+            onde = f" em {out} tokens de saída" if out else ""
+            raise TruncatedError(
+                f"resposta truncada{onde}: o modelo atingiu max_tokens antes de "
+                "fechar o JSON. Aumente max_tokens (ex.: params={'max_tokens': 8192}).",
+                provider=provider,
+            )
 
     def __init__(self, model: str, api_key: str | None = None, **client_kwargs: Any) -> None:
         self.model = model

@@ -144,7 +144,8 @@ def _json_dumps(obj: Any) -> str:
 class Completion:
     """Resposta normalizada. `parsed` traz a instância Pydantic em structured
     output; `usage` traz tokens; `cost` traz o custo estimado em USD;
-    `tool_calls` traz as ferramentas que o modelo pediu para chamar."""
+    `tool_calls` traz as ferramentas que o modelo pediu para chamar;
+    `finish_reason` é normalizado (`"length"` = cortado por max_tokens)."""
     text: str
     model: str
     provider: str
@@ -153,6 +154,7 @@ class Completion:
     parsed: Any = None
     cost: float | None = None
     tool_calls: list[ToolCall] = field(default_factory=list)
+    finish_reason: str | None = None
 
     def assistant_message(self) -> Message:
         """Reconstrói a mensagem do assistant (texto + tool calls) para o histórico."""

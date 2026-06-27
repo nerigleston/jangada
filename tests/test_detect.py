@@ -87,7 +87,10 @@ class _DetectProvider(Provider):
         parsed = schema.model_validate(
             {"objects": [{"label": "cadeira", "box_2d": [100, 100, 300, 400]}]}
         )
-        return Completion(text="{}", model=self.model, provider=self.name, parsed=parsed)
+        return Completion(
+            text="{}", model=self.model, provider=self.name, parsed=parsed,
+            usage={"input_tokens": 100, "output_tokens": 20}, cost=0.0012,
+        )
 
     def complete(self, *a, **k): ...
     async def acomplete(self, *a, **k): ...
@@ -114,3 +117,31 @@ def test_detect_objects_image_size_explicito():
     img = Image.from_bytes(b"raw-bytes-sem-header", "image/tiff")
     dets = detect_objects(llm, img, image_size=(500, 500))
     assert dets[0].box == [50, 50, 200, 150]
+
+
+def test_detect_objects_full_traz_completion_e_custo():
+    from jangada_ai import DetectionResult, detect_objects_full
+    register("fakedetect", lambda: _DetectProvider)
+    # modelo precificado -> o client calcula cost no _finalize a partir do usage
+    llm = LLM("fakedetect", "gpt-4o-mini")
+    img = Image.from_bytes(_png(1000, 1000), "image/png")
+    res = detect_objects_full(llm, img)
+    assert isinstance(res, DetectionResult)
+    assert [d.label for d in res.detections] == ["cadeira"]
+    assert res.completion.provider == "fakedetect"
+    assert res.usage == {"input_tokens": 100, "output_tokens": 20}
+    assert res.cost == res.completion.cost          # atalho p/ o custo da chamada
+    assert res.cost == (100 * 0.15 + 20 * 0.60) / 1_000_000
+    # o atalho clássico devolve só as caixas
+    assert detect_objects(llm, img) == res.detections
+
+
+@pytest.mark.asyncio
+async def test_adetect_objects_full():
+    from jangada_ai import adetect_objects_full
+    register("fakedetect", lambda: _DetectProvider)
+    llm = LLM("fakedetect", "gpt-4o-mini")
+    img = Image.from_bytes(_png(1000, 1000), "image/png")
+    res = await adetect_objects_full(llm, img)
+    assert res.detections[0].label == "cadeira"
+    assert res.cost == res.completion.cost and res.cost is not None

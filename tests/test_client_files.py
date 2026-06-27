@@ -46,3 +46,26 @@ def test_template_renderiza_com_files():
 async def test_acomplete_anexa_arquivo():
     comp = await _llm().acomplete("X", files=[Document(CSV_BYTES, name="d.csv")])
     assert any(isinstance(p, TextPart) and "d.csv" in p.text for p in comp.raw)
+
+
+def test_images_rotuladas_intercala_label_e_imagem():
+    # (rótulo, imagem) -> TextPart(rótulo) seguido da ImagePart, na ordem dada
+    a = Image.from_bytes(b"a", "image/png")
+    b = Image.from_bytes(b"b", "image/png")
+    comp = _llm().complete("Compare:", images=[("frente", a), ("verso", b)])
+    parts = comp.raw
+    kinds = [(type(p).__name__, getattr(p, "text", None)) for p in parts]
+    assert kinds == [
+        ("TextPart", "Compare:"),
+        ("TextPart", "frente"), ("ImagePart", None),
+        ("TextPart", "verso"), ("ImagePart", None),
+    ]
+
+
+def test_images_mistura_rotulada_e_simples():
+    a = Image.from_bytes(b"a", "image/png")
+    comp = _llm().complete("X", images=[("rot", a), Image.from_bytes(b"b", "image/png")])
+    parts = comp.raw
+    assert isinstance(parts[1], TextPart) and parts[1].text == "rot"
+    assert isinstance(parts[2], ImagePart)
+    assert isinstance(parts[3], ImagePart)   # imagem sem rótulo entra direto

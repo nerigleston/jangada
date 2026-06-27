@@ -194,9 +194,17 @@ class GeminiProvider(Provider):
             texto = resp.text or ""
         except Exception:
             texto = ""
+        # finish_reason vem do 1º candidate como enum; normaliza MAX_TOKENS -> "length".
+        finish = None
+        cands = getattr(resp, "candidates", None) or []
+        if cands:
+            fr = getattr(cands[0], "finish_reason", None)
+            if fr is not None:
+                name = getattr(fr, "name", None) or str(fr).rsplit(".", 1)[-1]
+                finish = "length" if name == "MAX_TOKENS" else name
         return Completion(
             text=texto, model=self.model, provider=self.name, raw=resp, usage=usage,
-            parsed=parsed, tool_calls=tool_calls,
+            parsed=parsed, tool_calls=tool_calls, finish_reason=finish,
         )
 
     def _guard_mcp_sync(self, params) -> None:
@@ -242,7 +250,10 @@ class GeminiProvider(Provider):
             )
         except Exception as e:
             raise classify(e, self.name) from e
-        return self._completion(resp, parsed=resp.parsed)
+        comp = self._completion(resp)
+        self._check_truncation(comp, self.name)  # antes de ler resp.parsed (JSON cortado)
+        comp.parsed = resp.parsed
+        return comp
 
     async def aparse(self, messages, schema, **params) -> Completion:
         try:
@@ -253,7 +264,10 @@ class GeminiProvider(Provider):
             )
         except Exception as e:
             raise classify(e, self.name) from e
-        return self._completion(resp, parsed=resp.parsed)
+        comp = self._completion(resp)
+        self._check_truncation(comp, self.name)
+        comp.parsed = resp.parsed
+        return comp
 
     # --- streaming ---
     def stream(self, messages, **params) -> Iterator[str]:

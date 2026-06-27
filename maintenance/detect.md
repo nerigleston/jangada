@@ -18,10 +18,10 @@
   boxes com tamanho ≠ 4** (modelos fracos às vezes localizam a chave / cortam o box).
 - Leitor de dimensões é **sem deps** (PNG/JPEG/GIF/BMP/WEBP). Outros formatos →
   `image_size=`.
-- **Não devolve custo**: retorna `list[Detection]`, não `Completion` — o
-  `cost`/`usage` da `llm.parse()` interna é descartado. Chamada barata (use
-  flash/lite). Quem precisar do custo chama `llm.parse(...)` direto. Ver
-  `maintenance/pricing.md`.
+- **Custo**: `detect_objects`/`adetect_objects` retornam só `list[Detection]`. Para
+  custo/uso use `detect_objects_full`/`adetect_objects_full` → `DetectionResult`
+  (`.detections` + `.completion`/`.cost`/`.usage`). As versões curtas delegam às
+  `*_full`. Ver `maintenance/pricing.md`.
 
 ## Como validar
 
