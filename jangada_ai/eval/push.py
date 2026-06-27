@@ -57,22 +57,21 @@ def build_experiment_payload(
 ) -> dict[str, Any]:
     runs = []
     for r in result.runs:
-        runs.append(
-            {
-                "inputs": r.get("inputs"),
-                "output": _json_safe(r.get("output")),
-                "reference": _json_safe(r.get("reference")),
-                "traceId": r.get("traceId"),
-                "costUsd": r.get("costUsd"),
-                "latencyMs": r.get("latencyMs"),
-                "error": r.get("error"),
-                "scores": [
-                    {"evaluatorKey": k, "score": v}
-                    for k, v in r.get("scores", {}).items()
-                    if v is not None
-                ],
-            }
-        )
+        run: dict[str, Any] = {
+            "inputs": r.get("inputs"),
+            "output": _json_safe(r.get("output")),
+            "reference": _json_safe(r.get("reference")),
+            "scores": [
+                {"evaluatorKey": k, "score": v}
+                for k, v in r.get("scores", {}).items()
+                if v is not None
+            ],
+        }
+        # campos opcionais: só envia quando houver valor (o backend não aceita null)
+        for key in ("traceId", "costUsd", "latencyMs", "error"):
+            if r.get(key) is not None:
+                run[key] = r[key]
+        runs.append(run)
     payload: dict[str, Any] = {
         "name": result.name or "experiment",
         "aggregate": result.aggregate,
