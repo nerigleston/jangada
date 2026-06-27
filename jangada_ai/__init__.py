@@ -34,7 +34,7 @@ from .message import (
 from .agents import Agent, AgentResult, Squad, SquadResult, RAGMemory, plan
 from .guardrails import Guardrail, GuardResult, ScopeGuard
 from .mcp import MCPClient, MCPServer, run_agent
-from .observability import observability_session
+from .observability import feedback, observability_session
 from .stepback import astep_back, step_back
 from .tools import Tool, to_tool
 from .pricing import (
@@ -88,6 +88,7 @@ __all__ = [
     "step_back",
     "astep_back",
     "observability_session",
+    "feedback",
     "Tool",
     "to_tool",
     "ToolCall",
@@ -112,4 +113,4 @@ __all__ = [
     "apply_profile",
     "register_profile",
 ]
-__version__ = "0.32.1"
+__version__ = "0.32.2"

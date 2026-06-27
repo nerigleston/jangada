@@ -66,6 +66,47 @@ def test_build_observation_finish_reason_normal_fica_ok():
     assert obs["finishReason"] == "stop"
 
 
+def test_feedback_sem_chave_retorna_false(monkeypatch):
+    from jangada_ai import feedback
+
+    monkeypatch.delenv("JANGADA_OBSERVABILITY_API_KEY", raising=False)
+    monkeypatch.delenv("JANGADA_OBSERVABILITY_TOKEN", raising=False)
+    # sem chave: no-op best-effort, não levanta e devolve False
+    assert feedback("trace-123", 1, comment="ok") is False
+
+
+def test_feedback_envia_payload_com_chave(monkeypatch):
+    from jangada_ai import observability as obs
+
+    monkeypatch.setenv("JANGADA_OBSERVABILITY_API_KEY", "lobs_x")
+    captured = {}
+
+    class _Resp:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self):
+            return b""
+
+    def fake_urlopen(req, timeout=None):
+        import json
+
+        captured["url"] = req.full_url
+        captured["key"] = req.headers.get("X-api-key")
+        captured["body"] = json.loads(req.data.decode("utf-8"))
+        return _Resp()
+
+    monkeypatch.setattr(obs.urllib.request, "urlopen", fake_urlopen)
+    ok = obs.feedback("trace-abc", -1, name="thumbs", comment="errado")
+    assert ok is True
+    assert captured["url"].endswith("/v1/feedback")
+    assert captured["key"] == "lobs_x"
+    assert captured["body"] == {"traceId": "trace-abc", "name": "thumbs", "value": -1.0, "comment": "errado"}
+
+
 def test_detect_capabilities_dos_argumentos():
     assert detect_capabilities(images=[1]) == ["vision"]
     assert detect_capabilities(files=[1]) == ["documents"]

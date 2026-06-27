@@ -157,6 +157,47 @@ def auto_observability() -> _Reporter | None:
     return _Reporter(token, endpoint)
 
 
+def feedback(
+    trace_id: str,
+    value: float,
+    *,
+    name: str = "thumbs",
+    comment: str | None = None,
+    timeout: float = 5.0,
+) -> bool:
+    """Envia feedback de produção para um trace. Best-effort (nunca levanta).
+
+    Use o id do trace no SDK — o devolvido por ``observability_session`` (ou o id
+    do lote). 👍/👎 em escala numérica: ``value=1`` (positivo) / ``value=-1`` ou
+    ``0`` (negativo). Requer ``JANGADA_OBSERVABILITY_API_KEY``; devolve ``True`` se
+    enviou, ``False`` se faltou chave/deu erro de rede (não derruba a app).
+
+        with observability_session() as tid:
+            resp = llm.complete("...")
+        # mais tarde, quando o usuário avaliar:
+        feedback(tid, 1, comment="resolveu meu problema")
+    """
+    token = os.getenv("JANGADA_OBSERVABILITY_API_KEY") or os.getenv("JANGADA_OBSERVABILITY_TOKEN")
+    if not token:
+        return False
+    endpoint = os.getenv("JANGADA_OBSERVABILITY_ENDPOINT", "https://api.jangada.dev.br").rstrip("/")
+    payload: dict[str, Any] = {"traceId": trace_id, "name": name, "value": float(value)}
+    if comment:
+        payload["comment"] = comment
+    req = urllib.request.Request(
+        f"{endpoint}/v1/feedback",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"content-type": "application/json", "x-api-key": token},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            resp.read()
+        return True
+    except Exception:  # pragma: no cover - best-effort
+        return False
+
+
 def _build_observation(
     completion: Completion,
     latency_ms: int | None,
