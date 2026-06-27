@@ -6,7 +6,7 @@ from typing import Any, Callable
 
 from .chunk import chunk_text
 from .loaders import load_text
-from .store import Chunk, Mode, SearchResult, VectorStore
+from .store import Chunk, Mode, SearchResult, VectorStore, content_hash
 
 _PROMPT = """Responda à PERGUNTA usando SOMENTE o CONTEXTO abaixo. Se a resposta
 não estiver no contexto, diga que não encontrou a informação. Cite os trechos
@@ -89,52 +89,137 @@ class RAG:
             self._ready = True
 
     # ----- indexação -----
-    def add_texts(self, texts: list[str], *, metadatas: list[dict] | None = None,
-                  document_id: str | None = None) -> int:
-        """Faz chunking + embedding (task='document') + grava. Retorna nº de chunks."""
-        metadatas = metadatas or [{} for _ in texts]
+    def _build_chunks(self, texts: list[str], metadatas: list[dict],
+                      document_id: str | None, parent_chunk_size: int | None) -> list[Chunk]:
+        """Monta os chunks (com hash; e metadata de pai se `parent_chunk_size`) sem embeddar."""
         chunks: list[Chunk] = []
+        idx = 0
         for text, meta in zip(texts, metadatas):
-            for i, piece in enumerate(self._chunk(text)):
-                chunks.append(Chunk(content=piece, metadata=dict(meta),
-                                    document_id=document_id, index=i))
-        if not chunks:
-            return 0
+            if parent_chunk_size:
+                # parent-document: indexa chunks pequenos, guarda o trecho-pai grande
+                for pi, parent in enumerate(chunk_text(text, parent_chunk_size, self.overlap)):
+                    pid = f"{document_id or ''}#p{pi}-{content_hash(parent)[:8]}"
+                    for piece in self._chunk(parent):
+                        m = dict(meta)
+                        m["_parent"] = parent
+                        m["_parent_id"] = pid
+                        chunks.append(Chunk(content=piece, metadata=m, document_id=document_id,
+                                            index=idx, hash=content_hash(piece)))
+                        idx += 1
+            else:
+                for piece in self._chunk(text):
+                    chunks.append(Chunk(content=piece, metadata=dict(meta), document_id=document_id,
+                                        index=idx, hash=content_hash(piece)))
+                    idx += 1
+        return chunks
+
+    def _embed_and_store(self, chunks: list[Chunk]) -> None:
         vetores = self.embedder.embed([c.content for c in chunks], task="document")
         for c, v in zip(chunks, vetores):
             c.embedding = v
         self._ensure_setup(len(vetores[0]))
         self.store.add(chunks)
+
+    def add_texts(self, texts: list[str], *, metadatas: list[dict] | None = None,
+                  document_id: str | None = None, parent_chunk_size: int | None = None) -> int:
+        """Faz chunking + embedding (task='document') + grava. Retorna nº de chunks.
+        `parent_chunk_size`: ativa parent-document (indexa filhos pequenos, guarda o pai)."""
+        metadatas = metadatas or [{} for _ in texts]
+        chunks = self._build_chunks(texts, metadatas, document_id, parent_chunk_size)
+        if not chunks:
+            return 0
+        self._embed_and_store(chunks)
         return len(chunks)
 
     def add_document(self, source: Any, *, name: str | None = None,
-                     metadata: dict | None = None, document_id: str | None = None) -> int:
+                     metadata: dict | None = None, document_id: str | None = None,
+                     parent_chunk_size: int | None = None) -> int:
         """Carrega o texto de um arquivo e indexa."""
         texto = load_text(source, name=name)
         return self.add_texts([texto], metadatas=[metadata or {}],
-                              document_id=document_id or name)
+                              document_id=document_id or name, parent_chunk_size=parent_chunk_size)
+
+    # ----- indexação incremental (só reembeda o que mudou) -----
+    def sync_texts(self, texts: list[str], *, document_id: str,
+                   metadatas: list[dict] | None = None,
+                   parent_chunk_size: int | None = None) -> dict[str, int]:
+        """Reindexa `document_id` de forma incremental: só embeda chunks novos e
+        remove os que sumiram (dedup por hash de conteúdo). Devolve
+        `{added, removed, unchanged}`. Requer um store com suporte (ex.: memória)."""
+        if not document_id:
+            raise ValueError("sync_* exige document_id")
+        metadatas = metadatas or [{} for _ in texts]
+        chunks = self._build_chunks(texts, metadatas, document_id, parent_chunk_size)
+        novos_hashes = {c.hash for c in chunks if c.hash}
+        existentes = self.store.existing_hashes(document_id)
+        a_inserir = [c for c in chunks if c.hash not in existentes]
+        if a_inserir:
+            self._embed_and_store(a_inserir)
+        removidos = self.store.delete_missing(document_id, novos_hashes)
+        return {"added": len(a_inserir), "removed": removidos,
+                "unchanged": len(chunks) - len(a_inserir)}
+
+    def sync_document(self, source: Any, *, name: str | None = None,
+                      metadata: dict | None = None, document_id: str | None = None,
+                      parent_chunk_size: int | None = None) -> dict[str, int]:
+        """Versão incremental do `add_document` (só reprocessa o que mudou)."""
+        texto = load_text(source, name=name)
+        did = document_id or name
+        if not did:
+            raise ValueError("sync_document exige name ou document_id")
+        return self.sync_texts([texto], document_id=did, metadatas=[metadata or {}],
+                               parent_chunk_size=parent_chunk_size)
 
     # ----- busca -----
-    def search(self, query: str, *, k: int | None = None, mode: Mode = "hybrid",
-               filter: dict | None = None, min_score: float | None = None,
-               rerank: Any = None) -> list[SearchResult]:
-        """`k` controla quantos trechos voltam; `filter` escopa por metadata;
-        `min_score` descarta os fracos. Padrões vêm do `RAG(...)`.
-
-        Reranking: se houver `reranker` (no `RAG(...)` ou via `rerank=`), busca
-        `fetch_k` candidatos e reordena, devolvendo os `k` melhores. `rerank=False`
-        desliga; passar um `Reranker` sobrescreve o padrão."""
-        k = k or self.k
-        reranker = self.reranker if rerank is None else (None if rerank is False else rerank)
-        fetch = (self.fetch_k or max(k * 4, 20)) if reranker else k
+    def _retrieve(self, query: str, k: int, mode: Mode,
+                  filter: dict | None, min_score: float | None) -> list[SearchResult]:
         emb = self.embedder.embed(query, task="query") if mode in ("vector", "hybrid") else None
-        results = self.store.search(
-            embedding=emb, query=query, k=fetch, mode=mode, filter=filter,
+        return self.store.search(
+            embedding=emb, query=query, k=k, mode=mode, filter=filter,
             min_score=self.min_score if min_score is None else min_score,
             rrf_k=self.rrf_k, weights=self.weights,
         )
+
+    def search(self, query: str, *, k: int | None = None, mode: Mode = "hybrid",
+               filter: dict | None = None, min_score: float | None = None,
+               rerank: Any = None, strategy: str | None = None, n_queries: int = 3,
+               compress: bool = False) -> list[SearchResult]:
+        """`k`/`filter`/`min_score` ajustam a recuperação (padrões do `RAG(...)`).
+
+        Opt-in:
+        - `rerank`: usa o `reranker` (do `RAG` ou passado aqui); `False` desliga.
+        - `strategy="multi_query"`: o LLM gera variações da pergunta e funde (RRF).
+        - `strategy="parent_document"`: devolve o trecho-pai (indexe com
+          `parent_chunk_size=`).
+        - `compress=True`: o LLM extrai de cada trecho só o relevante."""
+        k = k or self.k
+        reranker = self.reranker if rerank is None else (None if rerank is False else rerank)
+        expande = bool(reranker) or strategy in ("multi_query", "parent_document") or compress
+        fetch = (self.fetch_k or max(k * 4, 20)) if expande else k
+
+        if strategy == "multi_query":
+            from .retrieve import expand_queries, rrf_fuse
+
+            queries = expand_queries(self.chat, query, n_queries)
+            listas = [self._retrieve(q, fetch, mode, filter, min_score) for q in queries]
+            results = rrf_fuse(listas, rrf_k=self.rrf_k, top_k=fetch)
+        else:
+            results = self._retrieve(query, fetch, mode, filter, min_score)
+
         if reranker:
             results = reranker.rerank(query, results, top_n=k)
+
+        if strategy == "parent_document":
+            from .retrieve import to_parents
+
+            results = to_parents(results, top_k=k)
+        elif not reranker:
+            results = results[:k]
+
+        if compress:
+            from .retrieve import compress_results
+
+            results = compress_results(self.chat, query, results)
         return results
 
     def _build_context(self, results: list[SearchResult]) -> str:
@@ -154,10 +239,12 @@ class RAG:
     # ----- pergunta com contexto -----
     def ask(self, question: str, *, k: int | None = None, mode: Mode = "hybrid",
             filter: dict | None = None, min_score: float | None = None,
-            system: str | None = None, prompt: str | None = None) -> Answer:
+            system: str | None = None, prompt: str | None = None,
+            strategy: str | None = None, compress: bool = False) -> Answer:
         """`k`/`filter`/`min_score` ajustam a recuperação; o contexto respeita
-        `max_context_chars`. Padrões vêm do `RAG(...)`."""
-        results = self.search(question, k=k or self.k, mode=mode, filter=filter, min_score=min_score)
+        `max_context_chars`. `strategy`/`compress` (opt-in) vêm do `search`."""
+        results = self.search(question, k=k or self.k, mode=mode, filter=filter,
+                              min_score=min_score, strategy=strategy, compress=compress)
         context = self._build_context(results)
         template = prompt or _PROMPT
         comp = self.chat.complete(template.format(context=context, question=question), system=system)

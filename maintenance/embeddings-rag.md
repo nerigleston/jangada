@@ -58,3 +58,16 @@ Pesquisar nas docs oficiais ao manter:
   mudar. Imports são preguiçosos (dentro do scorer).
 - Invariante: o reranker reordena `SearchResult` e seta `.score` = score do reranker;
   o RAG busca `fetch_k` (default k*4) antes de reordenar para `k`.
+
+## RAG avançado (semantic chunking / estratégias / incremental)
+
+- **semantic_chunker** (`rag/semantic.py`): quebra por similaridade entre frases
+  (embeda 1 vetor por frase). Sem deps novas (usa `embedder.embed` + `cosine`).
+  Conferir: regex de fim de frase cobre o seu corpus; `threshold`/`max_chars`.
+- **Estratégias** (`rag/retrieve.py`, `RAG.search(strategy=, compress=)`):
+  multi_query (LLM gera variações → RRF), parent_document (filhos pequenos +
+  `_parent` na metadata), compress (LLM extrai relevante). Usam `self.chat`.
+- **Incremental** (`RAG.sync_*` + `store.existing_hashes/delete_missing`): dedup
+  por `content_hash`. Implementado só no InMemory; pgvector/Mongo levantam
+  NotImplementedError (adicionar quando precisar: SELECT de hashes por document_id
+  + DELETE dos ausentes).

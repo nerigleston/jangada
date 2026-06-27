@@ -14,6 +14,7 @@ para MongoDB). O store em memória não precisa de nada.
 from .chunk import chunk_text
 from .rag import RAG, Answer
 from .rerank import Reranker
+from .semantic import semantic_chunker
 from .store import (
     Chunk,
     InMemoryVectorStore,
@@ -27,6 +28,7 @@ __all__ = [
     "RAG",
     "Answer",
     "Reranker",
+    "semantic_chunker",
     "chunk_text",
     "vector_store",
     "VectorStore",

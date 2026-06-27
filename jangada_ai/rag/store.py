@@ -35,6 +35,14 @@ class Chunk:
     document_id: str | None = None
     index: int = 0
     id: str | None = None
+    hash: str | None = None  # hash do conteúdo (indexação incremental)
+
+
+def content_hash(text: str) -> str:
+    """Hash estável do conteúdo de um chunk (para dedup/indexação incremental)."""
+    import hashlib
+
+    return hashlib.sha1(text.encode("utf-8")).hexdigest()
 
 
 @dataclass
@@ -121,6 +129,19 @@ class VectorStore(ABC):
     def _matches(chunk: Chunk, filter: dict | None) -> bool:
         return all(chunk.metadata.get(key) == val for key, val in (filter or {}).items())
 
+    # ----- indexação incremental (opt-in; nem todo store suporta) -----
+    def existing_hashes(self, document_id: str) -> set[str]:
+        """Hashes já indexados deste documento. Use para `RAG.sync_*`."""
+        raise NotImplementedError(
+            f"{type(self).__name__} ainda não suporta indexação incremental"
+        )
+
+    def delete_missing(self, document_id: str, keep_hashes: set[str]) -> int:
+        """Remove os chunks do documento cujo hash NÃO está em `keep_hashes`."""
+        raise NotImplementedError(
+            f"{type(self).__name__} ainda não suporta indexação incremental"
+        )
+
 
 class InMemoryVectorStore(VectorStore):
     """Store em memória (sem dependências). Busca lexical com **BM25**
@@ -135,6 +156,18 @@ class InMemoryVectorStore(VectorStore):
 
     def add(self, chunks: list[Chunk]) -> None:
         self._chunks.extend(chunks)
+
+    def existing_hashes(self, document_id: str) -> set[str]:
+        return {c.hash for c in self._chunks if c.document_id == document_id and c.hash}
+
+    def delete_missing(self, document_id: str, keep_hashes: set[str]) -> int:
+        antes = len(self._chunks)
+        self._chunks = [
+            c
+            for c in self._chunks
+            if c.document_id != document_id or (c.hash in keep_hashes)
+        ]
+        return antes - len(self._chunks)
 
     def _vector_search(self, embedding, k, filter=None):
         com_vetor = [
