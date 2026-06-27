@@ -658,12 +658,38 @@ llm = LLM("gemini", "gemini-2.5-flash")
   `stop`→`stop_sequences`; `temperature`/`top_p`/`top_k`/`seed` passam direto.
   É o único provider com `top_k`.
 - **Perfil de modelo** (`profiles.py`): `gemini-3.x` descarta sampling
-  (`temperature`/`top_p`/`top_k`) e usa `thinking_level` no lugar de
-  `thinking_budget`. Function calling multi-turn no 3.x exige preservar as
-  *thought signatures* (integridade do histórico). Veja
+  (`temperature`/`top_p`/`top_k`). Function calling multi-turn no 3.x exige
+  preservar as *thought signatures* (integridade do histórico). Veja
   [Parâmetros e perfis](parameters.md).
 - **Resposta** (`Completion`): `usage` vem de `usage_metadata`
   (`prompt_token_count`/`candidates_token_count`).
+
+## Thinking (raciocínio) — você passa só `thinking_budget`
+
+O Gemini tem duas convenções incompatíveis: o **2.5** só aceita `thinking_budget`
+(em tokens) e o **3.x** só aceita `thinking_level` (`LOW`/`HIGH`) — misturar dá
+HTTP 400. A jangada resolve por você: passe **`thinking_budget`** (ou
+`thinking_level`) e a lib adapta ao modelo, empacotando no `thinking_config`
+nativo por baixo dos panos.
+
+```python
+# Funciona igual nas duas versões — você não muda nada:
+LLM("gemini", "gemini-2.5-flash").complete("...", params={"thinking_budget": 1024})
+LLM("gemini", "gemini-3-pro").complete("...",  params={"thinking_budget": 1024})
+# no 2.5 vira thinking_config(thinking_budget=1024);
+# no 3.x o perfil converte para thinking_config(thinking_level="HIGH").
+```
+
+- `thinking_budget`: `0` desliga (quando o modelo permite), `-1` é automático.
+- No 3.x o budget é aproximado para um nível válido (`LOW` se ≤0, senão `HIGH`);
+  no 2.5 um `thinking_level` é convertido para budget. Um `thinking_config` pronto
+  é respeitado como veio.
+- **Níveis aceitos**: `thinking_level` reconhece `MINIMAL`/`LOW`/`MEDIUM`/`HIGH`.
+  Como **entrada no 2.5** os quatro são convertidos para um `thinking_budget`
+  (`0`/`1024`/`8192`/`24576`). Já **direto no 3.x**, o Gemini só aceita `LOW` e
+  `HIGH` de forma universal (`MINIMAL` é só Flash/Lite e `MEDIUM` só no 3.0 Flash;
+  passá-los como nível em outros 3.x dá HTTP 400) — por isso a conversão
+  budget→level da lib usa apenas `LOW`/`HIGH`.
 
 ## Por que é o "canivete suíço" aqui
 
@@ -757,12 +783,31 @@ Modelos do mesmo provider às vezes têm contratos diferentes. A jangada normali
 isso em `profiles.py`, **por modelo**, sem você precisar saber:
 
 - `gpt-5` rejeita `temperature` (HTTP 400) e exige `max_completion_tokens`.
-- `gemini-3.x` descarta `temperature`/`top_p`/`top_k` e troca `thinking_budget`
-  por `thinking_level`.
+- `gemini-3.x` descarta `temperature`/`top_p`/`top_k`.
+- **Thinking do Gemini**: você passa só `thinking_budget` (ou `thinking_level`) e
+  a lib adapta — no 2.5 vira `thinking_budget`, no 3.x vira `thinking_level` —,
+  empacotando no `thinking_config` nativo. Ver [Gemini](llm-gemini.md).
+
+`thinking_budget`/`thinking_level` **não são** kwargs do construtor: um kwarg solto
+cairia em `client_kwargs` (vai para o `genai.Client`, lugar errado). Passe por
+`extra=` no construtor **ou** por `params=` na chamada:
+
+```python
+# no construtor (vale para todas as chamadas deste LLM)
+llm = LLM("gemini", "gemini-3.5", extra={"thinking_level": "LOW"})
+
+# por chamada (sobrescreve só nesta)
+llm.complete("...", params={"thinking_budget": 1024})
+```
+
+Não misture as duas convenções no mesmo valor (ex.: `thinking_level=500` é erro —
+`thinking_level` é enum `LOW`/`HIGH`; `500` seria um `thinking_budget`). É
+justamente o que a lib evita: escolha uma e ela traduz para o que o modelo aceita.
 
 Ordem aplicada no adapter: `_translate()` (canônico → nativo) →
-`apply_profile()` (quirks de modelo). Ao suportar um modelo novo com contrato
-diferente, adicione uma regra em `profiles.py` em vez de espalhar `if`s.
+`apply_profile()` (quirks de modelo) → empacota `thinking_config`. Ao suportar um
+modelo novo com contrato diferente, adicione uma regra em `profiles.py` em vez de
+espalhar `if`s.
 
 Veja [Providers](providers.md) e [Estendendo](extending.md).
 
@@ -793,6 +838,11 @@ print(comp.parsed.nome, comp.parsed.idade)   # João 30
 - `comp.parsed` → a instância Pydantic.
 - `comp.text` → o JSON bruto retornado.
 - `comp.usage` / `comp.cost` → tokens e custo estimado.
+
+> ⚠️ `max_tokens` tem default de **1024**. Em listas grandes a resposta pode ser
+> cortada; nesse caso a jangada levanta `errors.TruncatedError` ("aumente
+> max_tokens") **antes** de validar — em vez de um erro confuso de JSON cortado do
+> Pydantic. A correção é subir `max_tokens` (ver [Parâmetros](parameters.md)).
 
 ## Async
 
@@ -1087,7 +1137,13 @@ llm.complete("O que aparece aqui?", images=["foto.jpg"])
 # por bytes ou base64
 img = Image.from_bytes(upload_bytes, "image/png")   # ou Image.from_base64
 recibo = llm.parse("Extraia o total.", Recibo, images=[img]).parsed
+
+# rotular cada imagem: tuplas (rótulo, imagem) -> TextPart(rótulo) antes de cada uma
+llm.parse("Compare.", Comparacao, images=[("frente", img), ("verso", img2)])
 ```
+
+Para controle total da ordem (vários blocos texto/imagem, multi-turno), monte
+`history=[Message("user", [TextPart(...), ImagePart(...), ...])]` com `prompt=None`.
 
 ## Tradução por provider
 
@@ -1668,12 +1724,25 @@ registrar/ajustar:
 ```python
 from jangada_ai import register_price, price_for
 
-register_price("meu-modelo", input=0.5, output=1.5)   # USD por 1M tokens
+register_price("meu-modelo", 0.5, 1.5)   # USD por 1M tokens (input, output)
 print(price_for("gpt-4o-mini"))
 ```
 
 > ⚠️ Os valores são **aproximados** e servem para estimativa/observabilidade —
 > não trate como fonte de billing.
+
+## Custo multimodal
+
+- **Imagem (vision)**: não há preço separado — os providers já contam os tokens da
+  imagem dentro de `input_tokens`. O custo da imagem já sai pela tabela normal.
+- **Áudio (transcrição)**: cobrado **por minuto**, não por token. O custo só sai
+  quando o `usage` traz a duração (`audio_seconds`): passe
+  `response_format="verbose_json"` na transcrição **ou** informe a duração em
+  `Audio.from_bytes(dados, mime, duration=...)`. Registre/ajuste com
+  `register_audio_price("whisper-1", 0.006)` (USD por minuto).
+- **Detecção**: `detect_objects`/`adetect_objects` devolvem só `list[Detection]`
+  (sem custo). Para o custo, use `detect_objects_full`/`adetect_objects_full`, que
+  devolvem um `DetectionResult` com `.detections` **e** `.completion`/`.cost`/`.usage`.
 
 ## Onde isso aparece
 
