@@ -82,6 +82,18 @@ A documentação completa fica no repositório público **[jangada-docs](https:/
 - 🤖 **Para LLMs — completo:** [`llms-full.txt`](https://raw.githubusercontent.com/nerigleston/jangada-docs/main/llms-full.txt)
 - 📦 **Pacote no PyPI:** https://pypi.org/project/jangada-ai/
 
+### 🧩 Doc no seu editor (MCP) — para desenvolvedores
+
+Pluga **toda a doc do jangada** no Claude Code / Claude Desktop / Cursor via MCP,
+pra o assistente codar com a API atual (sem chutar). Sem clonar nada, com `uvx`:
+
+```bash
+claude mcp add jangada-docs -- uvx --from git+https://github.com/nerigleston/jangada-docs-mcp jangada-docs-mcp
+```
+
+Repo: **[jangada-docs-mcp](https://github.com/nerigleston/jangada-docs-mcp)** (escopo
+global ou por projeto — ver o README de lá).
+
 > A fonte dos docs está aqui em `docs/`; o repo público é espelhado por
 > `scripts/sync-docs.sh`.
 
