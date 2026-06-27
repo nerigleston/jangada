@@ -46,6 +46,26 @@ def test_build_observation_normaliza_capabilities_e_deriva_tools():
     assert obs["status"] == "OK"
 
 
+def test_build_observation_status_incomplete_quando_truncado():
+    # finish_reason "length" (resposta truncada) → status INCOMPLETE + finishReason.
+    comp = Completion(
+        text="resposta cortada", model="gpt-4o-mini", provider="openai",
+        finish_reason="length",
+    )
+    obs = _build_observation(comp, latency_ms=10, capabilities=None, name=None)
+    assert obs["status"] == "INCOMPLETE"
+    assert obs["finishReason"] == "length"
+
+
+def test_build_observation_finish_reason_normal_fica_ok():
+    comp = Completion(
+        text="ok", model="gpt-4o-mini", provider="openai", finish_reason="stop",
+    )
+    obs = _build_observation(comp, latency_ms=10, capabilities=None, name=None)
+    assert obs["status"] == "OK"
+    assert obs["finishReason"] == "stop"
+
+
 def test_detect_capabilities_dos_argumentos():
     assert detect_capabilities(images=[1]) == ["vision"]
     assert detect_capabilities(files=[1]) == ["documents"]

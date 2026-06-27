@@ -183,6 +183,11 @@ def _build_observation(
     if tool_calls and "tools" not in caps:
         caps.append("tools")
 
+    # status: resposta truncada (finish_reason "length") vira INCOMPLETE; o resto
+    # é OK. (Erros não geram observation — auto_report ignora completion None.)
+    finish = completion.finish_reason
+    status = "INCOMPLETE" if finish == "length" else "OK"
+
     obs: dict[str, Any] = {
         "provider": completion.provider,
         "model": completion.model,
@@ -193,7 +198,8 @@ def _build_observation(
         "completionTokens": usage.get("output_tokens"),
         "costUsd": completion.cost,
         "latencyMs": latency_ms,
-        "status": "OK",
+        "status": status,
+        "finishReason": finish,
         "startedAt": inicio.isoformat(),
         "tools": tools,
         "capabilities": caps or None,

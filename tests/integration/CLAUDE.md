@@ -52,6 +52,7 @@ por falta de credencial. Então é seguro rodar com só as chaves que você tem.
 | `LIVE_AUDIO_FILE=/caminho/audio.mp3` | `test_live_capabilities.py::test_transcribe` |
 | `LIVE_IMAGE_FILE=/caminho/img.png` | `test_live_capabilities.py::test_vision` |
 | `LIVE_MCP_URL=https://seu-mcp/sse` (+ `LIVE_MCP_TOKEN`) | `test_live_mcp.py::test_mcp_remoto_serverside` |
+| `JANGADA_OBSERVABILITY_API_KEY=lobs_...` (chave do projeto) | `test_live_observability.py` (ingest real no backend). Endpoint via `JANGADA_OBSERVABILITY_ENDPOINT`, default `https://api.jangada.dev.br` |
 
 ## O que cada arquivo cobre
 
@@ -65,6 +66,11 @@ por falta de credencial. Então é seguro rodar com só as chaves que você tem.
   multi-turno, `astream` e servidor A2A (`A2AHandler`/`build_a2a_app`).
 - **`test_live_cache.py`** — `SemanticCache` com embeddings reais: paráfrase
   acerta, pergunta distinta não, escopo respeitado (threshold calibrado por modelo).
+- **`test_live_observability.py`** — observabilidade ponta a ponta: chamada real
+  de LLM → `_build_observation` → `POST /v1/ingest` no backend implantado.
+  Cobre `status` OK e **INCOMPLETE** (resposta truncada, `finishReason "length"`)
+  e a rejeição de chave de projeto inválida (401/403). Precisa de
+  `JANGADA_OBSERVABILITY_API_KEY`.
 - **`test_live_mcp.py`** — MCP de verdade:
   - **client-side** com o servidor oficial `@modelcontextprotocol/server-everything`
     via **stdio** (precisa de **Node/`npx`** no PATH; o `npx -y` baixa na hora):
