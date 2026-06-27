@@ -34,6 +34,7 @@ from .message import (
 from .agents import Agent, AgentResult, Squad, SquadResult, RAGMemory, plan
 from .guardrails import Guardrail, GuardResult, ScopeGuard
 from .mcp import MCPClient, MCPServer, run_agent
+from .mcp_server import build_mcp_app, build_mcp_server, serve_mcp
 from .observability import feedback, observability_session
 from .prompts import PromptVersion
 from .stepback import astep_back, step_back
@@ -99,6 +100,9 @@ __all__ = [
     "MCPServer",
     "MCPClient",
     "run_agent",
+    "build_mcp_server",
+    "serve_mcp",
+    "build_mcp_app",
     "Provider",
     "register",
     "available_providers",
@@ -115,4 +119,4 @@ __all__ = [
     "apply_profile",
     "register_profile",
 ]
-__version__ = "0.34.0"
+__version__ = "0.35.0"

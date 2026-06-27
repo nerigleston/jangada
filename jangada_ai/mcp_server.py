@@ -1,0 +1,178 @@
+"""Servidor MCP nativo (opt-in): exponha suas funções/`Agent` como um **servidor
+MCP** para clientes (Claude Desktop, Cursor, outro agente) consumirem.
+
+Construído sobre o `Server` low-level do SDK oficial (`mcp`, extra
+`jangada-ai[mcp]`) — o **protocolo**, não o framework FastMCP. É o lado servidor
+equivalente ao `MCPClient` (que é o lado cliente, em `mcp.py`). Reaproveita o
+`tools.py` do jangada: o schema das ferramentas sai da assinatura/anotações.
+
+    from jangada_ai import serve_mcp
+
+    def soma(a: int, b: int) -> int:
+        "Soma dois números."
+        return a + b
+
+    serve_mcp("minha-calc", tools=[soma])     # transporte stdio (Claude Desktop/Cursor)
+
+Expor um agente inteiro como uma ferramenta `ask`:
+
+    from jangada_ai import Agent, LLM, serve_mcp
+    agente = Agent(LLM("openai", "gpt-4o-mini"), role="suporte", tools=[soma])
+    serve_mcp("suporte", agent=agente)
+"""
+from __future__ import annotations
+
+import inspect
+import json
+from typing import Any, Callable
+
+from .tools import Tool, to_tool
+
+
+def _stringify(out: Any) -> str:
+    if isinstance(out, str):
+        return out
+    text = getattr(out, "text", None)  # Completion-like
+    if isinstance(text, str):
+        return text
+    try:
+        return json.dumps(out, ensure_ascii=False, default=str)
+    except (TypeError, ValueError):
+        return str(out)
+
+
+def _agent_tool(agent: Any) -> Callable[..., Any]:
+    async def ask(question: str) -> str:
+        """Faz uma pergunta ao agente; ele decide as ferramentas e responde."""
+        res = agent.arun(question) if hasattr(agent, "arun") else agent.run(question)
+        res = await res if inspect.isawaitable(res) else res
+        return _stringify(res)
+
+    return ask
+
+
+def _collect(tools: list[Any] | None, agent: Any) -> tuple[list[Tool], dict[str, Callable]]:
+    """Normaliza tools (callables/Pydantic/dict/Tool) em (specs, name->callable)."""
+    specs: list[Tool] = []
+    funcs: dict[str, Callable] = {}
+    for t in tools or []:
+        spec = to_tool(t)
+        if spec.func is None:
+            raise ValueError(
+                f"a ferramenta '{spec.name}' não é executável (passe uma função, "
+                "não só um schema, para servir via MCP)"
+            )
+        specs.append(spec)
+        funcs[spec.name] = spec.func
+    if agent is not None:
+        spec = to_tool(_agent_tool(agent))
+        specs.append(spec)
+        funcs[spec.name] = spec.func
+    if not specs:
+        raise ValueError("informe ao menos uma tool ou um agent para servir")
+    return specs, funcs
+
+
+def build_mcp_server(name: str = "jangada", *, tools: list[Any] | None = None, agent: Any = None):
+    """Monta (sem rodar) um `Server` MCP que expõe as `tools`/`agent`. Útil para
+    plugar num runner próprio. Use `serve_mcp(...)` para rodar direto (stdio)."""
+    from mcp.server.lowlevel import Server  # lazy (extra [mcp])
+    import mcp.types as mt
+
+    specs, funcs = _collect(tools, agent)
+    server = Server(name)
+
+    @server.list_tools()
+    async def _list_tools() -> list[Any]:
+        return [
+            mt.Tool(name=s.name, description=s.description, inputSchema=s.parameters)
+            for s in specs
+        ]
+
+    @server.call_tool()
+    async def _call_tool(tool_name: str, arguments: dict | None) -> list[Any]:
+        fn = funcs.get(tool_name)
+        if fn is None:
+            raise ValueError(f"ferramenta desconhecida: {tool_name}")
+        out = fn(**(arguments or {}))
+        if inspect.isawaitable(out):
+            out = await out
+        return [mt.TextContent(type="text", text=_stringify(out))]
+
+    return server
+
+
+def build_mcp_app(
+    name: str = "jangada",
+    *,
+    tools: list[Any] | None = None,
+    agent: Any = None,
+    path: str = "/mcp",
+    json_response: bool = True,
+    stateless: bool = False,
+):
+    """App ASGI (Starlette) que serve o MCP por **streamable-HTTP** no `path`.
+
+    Para montar num servidor próprio (FastAPI/Starlette) ou rodar com uvicorn.
+    Requer `starlette` (e um servidor ASGI como `uvicorn`)."""
+    import contextlib
+
+    from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
+    from starlette.applications import Starlette
+    from starlette.routing import Mount
+
+    server = build_mcp_server(name, tools=tools, agent=agent)
+    manager = StreamableHTTPSessionManager(
+        app=server, json_response=json_response, stateless=stateless
+    )
+
+    async def _handle(scope, receive, send):
+        await manager.handle_request(scope, receive, send)
+
+    @contextlib.asynccontextmanager
+    async def lifespan(_app):
+        async with manager.run():
+            yield
+
+    return Starlette(routes=[Mount(path, app=_handle)], lifespan=lifespan)
+
+
+def serve_mcp(
+    name: str = "jangada",
+    *,
+    tools: list[Any] | None = None,
+    agent: Any = None,
+    transport: str = "stdio",
+    host: str = "127.0.0.1",
+    port: int = 8000,
+    path: str = "/mcp",
+) -> None:
+    """Sobe o servidor MCP (bloqueante).
+
+    - `transport="stdio"` (padrão): usado por Claude Desktop/Cursor.
+    - `transport="streamable-http"`: sobe via uvicorn em `host:port` no `path`
+      (precisa de `starlette` + `uvicorn`).
+
+    Reúne tools (funções) e/ou um `agent` (vira a tool `ask`)."""
+    if transport == "stdio":
+        import anyio
+
+        from mcp.server.stdio import stdio_server
+
+        server = build_mcp_server(name, tools=tools, agent=agent)
+
+        async def _run() -> None:
+            async with stdio_server() as (read, write):
+                await server.run(read, write, server.create_initialization_options())
+
+        anyio.run(_run)
+        return
+
+    if transport in ("http", "streamable-http"):
+        import uvicorn
+
+        app = build_mcp_app(name, tools=tools, agent=agent, path=path)
+        uvicorn.run(app, host=host, port=port)
+        return
+
+    raise ValueError(f"transport não suportado: {transport!r} (use 'stdio' ou 'streamable-http')")
