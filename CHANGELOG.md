@@ -8,6 +8,24 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.0.2] — 2026-06-28
+
+Manutenção da tabela de preços (`pricing.py`). Apenas dados aproximados de custo —
+nenhuma mudança de API ou comportamento.
+
+### Added
+- Preços dos modelos do Groq `gpt-oss-20b` (`0.075/0.30`) e `gpt-oss-120b`
+  (`0.15/0.60`) USD por 1M tokens. São os substitutos que o Groq recomenda para os
+  modelos `llama-3.1-8b-instant`/`llama-3.3-70b-versatile` (depreciados no free/dev
+  tier em 17/06/2026) e a lib já os referenciava no fallback de structured output,
+  mas caíam em `cost=None`. Custos aproximados — não billing.
+
+### Notes
+- Os modelos `llama-3.1-8b-instant` e `llama-3.3-70b-versatile` foram **depreciados**
+  pelo Groq (free/dev tier) mas **continuam funcionando** (sem data de shutdown
+  confirmada). Seus preços foram mantidos; apenas adicionamos um aviso no `pricing.py`.
+- Confirmado sem mudança: header beta do MCP da Anthropic segue `mcp-client-2025-11-20`.
+
 ## [1.0.1] — 2026-06-28
 
 Manutenção da tabela de preços (`pricing.py`). Apenas dados aproximados de custo —
