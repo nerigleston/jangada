@@ -42,7 +42,10 @@ from .tools import Tool, to_tool
 from .pricing import (
     audio_price_for,
     compute_cost,
+    export_prices,
+    load_prices,
     price_for,
+    refresh_prices,
     register_audio_price,
     register_price,
 )
@@ -112,6 +115,9 @@ __all__ = [
     "price_for",
     "audio_price_for",
     "compute_cost",
+    "refresh_prices",
+    "export_prices",
+    "load_prices",
     "errors",
     "pricing",
     "profiles",
@@ -119,4 +125,4 @@ __all__ = [
     "apply_profile",
     "register_profile",
 ]
-__version__ = "1.0.2"
+__version__ = "1.1.0"

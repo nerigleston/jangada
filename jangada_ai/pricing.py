@@ -4,10 +4,36 @@ ATENÇÃO: preços de API mudam com frequência. Os valores aqui são um retrato
 aproximado (USD por 1M de tokens) e servem de ponto de partida. Verifique a
 página de preços do provider e sobrescreva com `register_price()` quando
 precisar de exatidão para billing.
+
+A tabela embutida abaixo é o **fallback offline** (sempre disponível, sem rede no
+import). Os preços mais recentes (publicados sem precisar atualizar a lib) chegam
+de duas formas:
+
+- **Automático** (padrão): a primeira vez que um custo é calculado (logo abaixo de
+  cada chamada de provider, em `compute_cost`), a lib dispara **em background** um
+  refresh do catálogo remoto, cacheado por **1 dia**. O usuário não escreve nada; o
+  `import` não toca a rede; a chamada não trava (as primeiras usam o embutido até o
+  refresh terminar). Desligue com a env `JANGADA_NO_PRICE_REFRESH=1`.
+- **Manual** (`refresh_prices()`): para controle explícito/síncrono (ex.: garantir
+  preços frescos no boot, ou forçar com `force=True`).
 """
 from __future__ import annotations
 
+import json
+import os
 import re
+import threading
+import time
+from pathlib import Path
+
+# URL padrão do catálogo de preços publicado (atualizado pela manutenção diária,
+# sem exigir release da lib). Pode ser trocada por env JANGADA_PRICES_URL.
+DEFAULT_PRICES_URL = "https://jangada.dev.br/prices.json"
+
+# Auto-refresh: dispara no máximo UMA vez por processo (e a rede em si, no máximo
+# 1x/dia por causa do cache em disco). Em background, nunca trava a chamada.
+_auto_refresh_started = False
+_auto_refresh_lock = threading.Lock()
 
 # (regex do modelo, (input_per_mtok, output_per_mtok)). Primeira regra que casa vence.
 _PRICES: list[tuple[re.Pattern[str], tuple[float, float]]] = []
@@ -26,6 +52,147 @@ def register_price(pattern: str, input_per_mtok: float, output_per_mtok: float) 
 def register_audio_price(pattern: str, usd_per_minute: float) -> None:
     """Registra/sobrescreve preço de transcrição POR MINUTO (no início, tem prioridade)."""
     _AUDIO_PRICES.insert(0, (re.compile(pattern), usd_per_minute))
+
+
+def export_prices() -> dict:
+    """Serializa a tabela atual num dict JSON-able (formato do `prices.json`).
+
+    A ordem segue a de REGISTRO (genérico antes, específico depois) — replayar
+    essa lista com `load_prices`/`register_price` reconstrói a precedência (a
+    primeira regra que casa vence). É o que a manutenção diária usa para gerar o
+    `prices.json` publicado a partir da tabela embutida.
+    """
+    return {
+        "version": 1,
+        "token": [
+            {"pattern": rx.pattern, "input": p[0], "output": p[1]}
+            for rx, p in reversed(_PRICES)
+        ],
+        "audio": [
+            {"pattern": rx.pattern, "per_minute": pm}
+            for rx, pm in reversed(_AUDIO_PRICES)
+        ],
+    }
+
+
+def load_prices(data: dict) -> int:
+    """Sobrepõe a tabela com um dict no formato de `export_prices`.
+
+    Cada entrada vira um `register_price`/`register_audio_price` (que PREPENDE),
+    então o que vem aqui tem prioridade sobre o embutido. Retorna quantas regras
+    aplicou. Ignora entradas malformadas (não levanta).
+    """
+    n = 0
+    for item in data.get("token", []) or []:
+        try:
+            register_price(item["pattern"], float(item["input"]), float(item["output"]))
+            n += 1
+        except (KeyError, TypeError, ValueError, re.error):
+            continue
+    for item in data.get("audio", []) or []:
+        try:
+            register_audio_price(item["pattern"], float(item["per_minute"]))
+            n += 1
+        except (KeyError, TypeError, ValueError, re.error):
+            continue
+    return n
+
+
+def _cache_path() -> Path:
+    base = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
+    return Path(base) / "jangada" / "prices.json"
+
+
+def refresh_prices(
+    url: str | None = None,
+    *,
+    ttl: float = 86400.0,
+    timeout: float = 5.0,
+    force: bool = False,
+) -> bool:
+    """Busca o `prices.json` publicado e sobrepõe a tabela embutida.
+
+    Mantém a lib atualizada com os preços do dia SEM precisar dar `pip install -U`:
+    a tabela embutida é só o fallback offline; esta função puxa o catálogo remoto
+    (atualizado pela manutenção diária) e o aplica por cima via `register_price`.
+
+    Por padrão a lib já chama isto **automaticamente em background** na primeira vez
+    que calcula um custo (ver `_maybe_auto_refresh`); use esta função direto só para
+    controle explícito/síncrono (boot do app, `force=True`, URL custom). Nunca roda
+    no import.
+
+    - `url`: de onde baixar. Default: env `JANGADA_PRICES_URL` ou `DEFAULT_PRICES_URL`.
+    - `ttl`: usa o cache local (`~/.cache/jangada/prices.json`) sem rede enquanto
+      estiver mais novo que `ttl` segundos (padrão 24h).
+    - `timeout`: timeout da requisição (s).
+    - `force`: ignora o cache e rebusca da rede.
+
+    Resiliente: se a rede falhar, cai para o cache (mesmo vencido) e, se não houver,
+    para a tabela embutida — **nunca levanta**. Retorna `True` se aplicou preços
+    (de rede ou cache), `False` se ficou só no embutido.
+    """
+    url = url or os.environ.get("JANGADA_PRICES_URL") or DEFAULT_PRICES_URL
+    cache = _cache_path()
+    data: dict | None = None
+
+    if not force and cache.exists():
+        try:
+            if (time.time() - cache.stat().st_mtime) < ttl:
+                data = json.loads(cache.read_text(encoding="utf-8"))
+        except Exception:
+            data = None
+
+    if data is None:
+        try:
+            import urllib.request  # preguiçoso (stdlib, sem dep nova)
+
+            with urllib.request.urlopen(url, timeout=timeout) as resp:  # noqa: S310
+                raw = resp.read().decode("utf-8")
+            data = json.loads(raw)
+            try:
+                cache.parent.mkdir(parents=True, exist_ok=True)
+                cache.write_text(raw, encoding="utf-8")
+            except Exception:
+                pass  # cache é best-effort
+        except Exception:
+            if cache.exists():  # rede falhou: tenta cache vencido
+                try:
+                    data = json.loads(cache.read_text(encoding="utf-8"))
+                except Exception:
+                    data = None
+
+    if not data:
+        return False
+    load_prices(data)
+    return True
+
+
+def _maybe_auto_refresh() -> None:
+    """Dispara `refresh_prices()` em background, no máximo 1x por processo.
+
+    Chamado de dentro de `compute_cost` (logo abaixo de cada chamada de provider).
+    Não bloqueia: a busca roda numa thread daemon e o cache em disco (TTL 1 dia)
+    garante que a rede seja tocada no máximo 1x/dia mesmo entre processos. As
+    primeiras chamadas usam a tabela embutida até a thread terminar. Desligue com a
+    env `JANGADA_NO_PRICE_REFRESH=1`.
+    """
+    global _auto_refresh_started
+    if _auto_refresh_started:
+        return
+    if os.environ.get("JANGADA_NO_PRICE_REFRESH", "").lower() in ("1", "true", "yes"):
+        return
+    with _auto_refresh_lock:
+        if _auto_refresh_started:
+            return
+        _auto_refresh_started = True
+
+    def _run() -> None:
+        try:
+            refresh_prices()  # respeita o cache de 1 dia; nunca levanta
+        except Exception:
+            pass
+
+    threading.Thread(target=_run, name="jangada-price-refresh", daemon=True).start()
 
 
 def price_for(model: str) -> tuple[float, float] | None:
@@ -57,6 +224,7 @@ def compute_cost(model: str, usage: dict | None) -> float | None:
     Retorna `None` quando não há como estimar (modelo fora das tabelas, ou usage
     sem tokens nem duração) — honesto, não inventa preço.
     """
+    _maybe_auto_refresh()  # 1x por processo, em background (cache 1 dia); não trava
     if not usage:
         return None
     secs = usage.get("audio_seconds")

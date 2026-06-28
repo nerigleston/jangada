@@ -1,12 +1,18 @@
 """Preços: resolução correta nas sobreposições (específico vence o genérico)."""
 from __future__ import annotations
 
+import json
+
 import pytest
 
+from jangada_ai import pricing
 from jangada_ai.pricing import (
     audio_price_for,
     compute_cost,
+    export_prices,
+    load_prices,
     price_for,
+    refresh_prices,
     register_audio_price,
     register_price,
 )
@@ -97,3 +103,98 @@ def test_register_audio_price_sobrescreve():
     register_audio_price(r"meu-stt", 0.01)
     assert audio_price_for("meu-stt-x") == 0.01
     assert round(compute_cost("meu-stt-x", {"audio_seconds": 120}), 4) == round(0.02, 4)
+
+
+# ---------- catálogo remoto (refresh/export/load) — opt-in, sem rede ----------
+
+def test_export_roundtrip_preserva_precedencia():
+    # exportar a tabela embutida e re-carregar reproduz as mesmas resoluções
+    # (inclusive específico-vence-genérico, ex.: gpt-4o-mini vs gpt-4o).
+    snap = export_prices()
+    assert snap["version"] == 1
+    assert load_prices(snap) == len(snap["token"]) + len(snap["audio"])
+    assert price_for("gpt-4o-mini") == (0.15, 0.60)
+    assert price_for("gpt-4o") == (2.50, 10.00)
+
+
+def test_load_prices_sobrepoe_embutido():
+    # o catálogo remoto vence a tabela embutida para o mesmo modelo.
+    load_prices({"token": [{"pattern": r"gpt-4o-mini", "input": 0.99, "output": 1.99}]})
+    assert price_for("gpt-4o-mini") == (0.99, 1.99)
+
+
+def test_load_prices_ignora_malformado():
+    n = load_prices({"token": [
+        {"pattern": r"bom-modelo", "input": 1.0, "output": 2.0},
+        {"pattern": r"sem-output", "input": 1.0},          # falta 'output'
+        {"input": 1.0, "output": 2.0},                      # falta 'pattern'
+    ]})
+    assert n == 1
+    assert price_for("bom-modelo-x") == (1.0, 2.0)
+
+
+def test_refresh_prices_le_arquivo_local_via_cache(tmp_path, monkeypatch):
+    # sem rede: aponta o cache para um arquivo nosso e força o caminho de cache fresco.
+    cache = tmp_path / "prices.json"
+    cache.write_text(json.dumps({
+        "token": [{"pattern": r"modelo-remoto", "input": 3.0, "output": 4.0}],
+        "audio": [{"pattern": r"stt-remoto", "per_minute": 0.5}],
+    }), encoding="utf-8")
+    monkeypatch.setattr(pricing, "_cache_path", lambda: cache)
+    assert refresh_prices() is True                         # usa cache fresco, sem tocar a rede
+    assert price_for("modelo-remoto-x") == (3.0, 4.0)
+    assert audio_price_for("stt-remoto-x") == 0.5
+
+
+def test_refresh_prices_rede_falha_sem_cache_retorna_false(tmp_path, monkeypatch):
+    monkeypatch.setattr(pricing, "_cache_path", lambda: tmp_path / "inexistente.json")
+
+    def _boom(*a, **k):
+        raise OSError("sem rede")
+
+    import urllib.request
+    monkeypatch.setattr(urllib.request, "urlopen", _boom)
+    # nunca levanta; sem cache e sem rede, fica só no embutido.
+    assert refresh_prices(url="http://exemplo.invalido/prices.json", force=True) is False
+
+
+# ---------- auto-refresh embutido (compute_cost dispara em background, 1x) -------
+
+def _esperar(cond, timeout=2.0):
+    import time as _t
+    fim = _t.monotonic() + timeout
+    while _t.monotonic() < fim:
+        if cond():
+            return True
+        _t.sleep(0.01)
+    return cond()
+
+
+def test_compute_cost_dispara_auto_refresh_uma_vez(monkeypatch):
+    # re-habilita o auto-refresh (o conftest desliga por padrão) e troca o
+    # refresh_prices real por um recorder — sem rede.
+    monkeypatch.delenv("JANGADA_NO_PRICE_REFRESH", raising=False)
+    monkeypatch.setattr(pricing, "_auto_refresh_started", False, raising=False)
+    chamadas = []
+    monkeypatch.setattr(pricing, "refresh_prices", lambda *a, **k: chamadas.append(1))
+
+    compute_cost("gpt-4o-mini", {"input_tokens": 10})
+    assert _esperar(lambda: len(chamadas) == 1)         # rodou em background, 1x
+
+    compute_cost("gpt-4o-mini", {"input_tokens": 10})   # 2ª vez: guard impede
+    compute_cost("gpt-4o", {"input_tokens": 10})
+    import time as _t
+    _t.sleep(0.05)
+    assert len(chamadas) == 1
+
+
+def test_auto_refresh_desligado_por_env(monkeypatch):
+    monkeypatch.setenv("JANGADA_NO_PRICE_REFRESH", "1")
+    monkeypatch.setattr(pricing, "_auto_refresh_started", False, raising=False)
+    chamadas = []
+    monkeypatch.setattr(pricing, "refresh_prices", lambda *a, **k: chamadas.append(1))
+
+    compute_cost("gpt-4o-mini", {"input_tokens": 10})
+    import time as _t
+    _t.sleep(0.05)
+    assert chamadas == []                               # env desliga o auto-refresh

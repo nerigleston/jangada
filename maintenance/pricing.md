@@ -4,6 +4,55 @@
 **Natureza:** preços aproximados — **muda com frequência**. Dois regimes:
 **tokens** (`_PRICES`, USD/1M) e **áudio por minuto** (`_AUDIO_PRICES`, USD/min).
 
+## 🏛️ ARQUITETURA — catálogo remoto + tabela embutida (LEIA ANTES DE EDITAR)
+
+Desde a introdução do **refresh remoto**, preço deixou de ser só dado de código.
+São DUAS camadas:
+
+1. **Tabela embutida** (`register_price(...)` no fim do `pricing.py`) = **fallback
+   offline**. Vai no wheel, garante que `import jangada_ai` funcione sem rede e que
+   sempre haja um preço-base. Continua sendo a fonte de verdade do `export_prices()`.
+2. **Catálogo remoto** `prices.json` (servido em **`jangada.dev.br/prices.json`**,
+   arquivo físico em **`lp/public/prices.json`**). A lib o aplica **automaticamente**:
+   `compute_cost` chama `_maybe_auto_refresh()` (logo abaixo de cada chamada de
+   provider), que dispara `refresh_prices()` **em background**, 1x por processo, com
+   cache em `~/.cache/jangada/prices.json` (TTL **1 dia**) — então a rede é tocada no
+   máximo 1x/dia. Nunca no import; não bloqueia (thread daemon); desligável com env
+   `JANGADA_NO_PRICE_REFRESH=1`. Há também o caminho **manual/síncrono**
+   `jangada_ai.refresh_prices()` (boot, `force=True`, URL custom). O remoto
+   **sobrepõe** o embutido via `register_price`. URL embutida em
+   `DEFAULT_PRICES_URL`; env `JANGADA_PRICES_URL` é override **opcional** (não precisa
+   de `.env`). Falha de rede → cache → embutido; nunca levanta.
+
+Funções: `export_prices()` (tabela→dict), `load_prices(dict)` (dict→tabela, usado
+internamente pelo refresh e testável sem rede), `refresh_prices(url=,ttl=,timeout=,
+force=)` e `_maybe_auto_refresh()` (gatilho automático). Formato do JSON:
+`{"version":1,"updated_at":"YYYY-MM-DD","token":[{pattern,input,output}...],"audio":
+[{pattern,per_minute}...]}`. A **ORDEM** das listas segue a de registro (genérico
+antes, específico depois) — `export_prices` já produz nessa ordem; não reordene à mão.
+
+### ⭐ Fluxo da manutenção diária MUDOU para preço puro
+
+Quando a passada SÓ mexe em **preço/modelo** (nada de shape de SDK, feature ou
+comportamento):
+
+- **NÃO bumpe a versão da lib** nem abra PR no `jangada` só por isso. Atualizar o
+  wheel para um número de tabela é release demais — era o problema que esse desenho
+  resolve.
+- Em vez disso: edite a **tabela embutida** no `pricing.py` (mantém o fallback são)
+  **e** regenere o **`lp/public/prices.json`** com a tabela nova, bumpando o
+  `updated_at`. Gere a partir da própria lib para não divergir:
+  ```bash
+  cd jangada && .venv/bin/python -c "import json,jangada_ai as j; d=j.export_prices(); d['updated_at']='AAAA-MM-DD'; print(json.dumps(d,ensure_ascii=False,indent=2))" > ../lp/public/prices.json
+  ```
+- Abra **PR só no `jangada-lp`** (deploy do Amplify publica o `prices.json` novo no
+  mesmo dia → quem chama `refresh_prices()` pega na hora, sem `pip install -U`).
+- A lib só ganha release/tag quando muda **código** (novo provider/capacidade,
+  shape de SDK, lógica de `compute_cost`) — aí sim PR no `jangada` + propagação.
+
+> O `prices.json` é **gerado** de `export_prices()` — trate como artefato, não
+> edite à mão (senão diverge da tabela embutida que alimenta o gerador).
+
 ## Pesquisar periodicamente (toda vez que mexer aqui)
 
 - [ ] Preço **input/output por 1M tokens** de cada modelo na tabela:
@@ -132,3 +181,7 @@ Pendências (NÃO alteradas — precisam de confirmação na fonte oficial / dec
 _Última verificação: 2026-06-28 (busca web, 2ª passada). Preços de áudio (transcrição
 por minuto) confirmados: OpenAI $0.006/$0.003/min, Groq $0.111/$0.04/h. Reverifique
 modelos, preços, endpoints, headers e versões de SDK na próxima manutenção — ver CLAUDE.md._
+
+_Arquitetura de refresh remoto (`refresh_prices`/`prices.json` em `lp/public`)
+introduzida em jun/2026: preço puro agora atualiza o `prices.json` da LP, não a
+versão da lib. Ver seção "ARQUITETURA" no topo._

@@ -50,6 +50,16 @@ def _register_fake():
     yield
 
 
+@pytest.fixture(autouse=True)
+def _no_price_network(monkeypatch):
+    """Neutraliza o auto-refresh de preços (compute_cost) para a suíte não tocar a
+    rede. Testes que querem exercitar o refresh re-habilitam explicitamente."""
+    from jangada_ai import pricing
+    monkeypatch.setenv("JANGADA_NO_PRICE_REFRESH", "1")
+    monkeypatch.setattr(pricing, "_auto_refresh_started", True, raising=False)
+    yield
+
+
 @pytest.fixture
 def xlsx_bytes():
     import openpyxl

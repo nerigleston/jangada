@@ -31,6 +31,11 @@ verificar na web/context7 → alterar código → rodar `tests/test_<feature>.py
 - **Claude Opus 4.8 = $5/$25** (não o legado $15/$75). Sonnet 4.6 = $3/$15,
   Haiku 4.5 = $1/$5. Embeddings = só input (output 0). [metacto/anthropic pricing 2026]
 - Modelo sem entrada → `compute_cost` devolve `None` (honesto). Não invente preço.
+- 🏛️ **Refresh remoto**: a tabela embutida é só fallback; há um `prices.json`
+  servido em `jangada.dev.br/prices.json` (`lp/public/prices.json`) que
+  `refresh_prices()` (opt-in) sobrepõe. **Preço puro NÃO bumpa a lib** — regenere o
+  `prices.json` de `export_prices()` e abra PR só na `jangada-lp`. Detalhes e o
+  comando de geração em `maintenance/pricing.md` (seção ARQUITETURA).
 
 ### Gemini (`providers/gemini.py`)
 - **function_response usa `role="tool"`** — convenção ATUAL do google-genai

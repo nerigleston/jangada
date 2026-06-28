@@ -8,6 +8,32 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.1.0] — 2026-06-28
+
+Preços dinâmicos: a tabela de custo deixa de ficar presa ao wheel. A tabela
+embutida continua como **fallback offline**, mas agora se atualiza sozinha — sem
+`pip install -U` e sem código no app.
+
+### Added
+- **Auto-refresh automático** (padrão): na primeira vez que um custo é calculado
+  (logo abaixo de cada chamada de provider, em `compute_cost`), a lib dispara **em
+  background** um refresh do catálogo de preços publicado, cacheado por **1 dia**.
+  O `import` nunca toca a rede e a chamada não trava (thread daemon, 1x por
+  processo). Desligue com a env `JANGADA_NO_PRICE_REFRESH=1`.
+- `refresh_prices(url=None, *, ttl=86400, timeout=5, force=False)` — controle
+  **manual/síncrono**: baixa o `prices.json` (default
+  `https://jangada.dev.br/prices.json`, override por env `JANGADA_PRICES_URL`),
+  cacheia em `~/.cache/jangada/prices.json` (TTL 24h) e sobrepõe a tabela embutida.
+  Resiliente (rede → cache → embutido), nunca levanta.
+- `export_prices()` / `load_prices(dict)` — serializa/aplica a tabela no formato do
+  `prices.json` (usado para gerar o catálogo publicado e testar sem rede).
+- Exemplo `examples/pricing_refresh_example.py`.
+
+### Notes
+- Custos seguem **estimativa aproximada, não billing**.
+- A tabela embutida continua sendo a fonte do `export_prices()`; o `prices.json`
+  servido na landing é um artefato gerado (não editar à mão).
+
 ## [1.0.2] — 2026-06-28
 
 Manutenção da tabela de preços (`pricing.py`). Apenas dados aproximados de custo —
