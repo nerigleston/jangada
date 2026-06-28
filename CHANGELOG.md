@@ -8,6 +8,20 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.0.1] — 2026-06-28
+
+Manutenção da tabela de preços (`pricing.py`). Apenas dados aproximados de custo —
+nenhuma mudança de API ou comportamento. Verificado nas páginas oficiais dos providers.
+
+### Fixed
+- **`gemini-3.1-flash-lite`**: preço corrigido de `0.10/0.40` (que era, por engano, o
+  do `gemini-2.5-flash-lite`) para **`0.25/1.50`** USD por 1M tokens (input/output).
+
+### Added
+- Preços de modelos novos antes sem entrada (caíam em `cost=None`):
+  `claude-fable-5` (10/50), `gemini-3.1-pro` (2/12), `gpt-5.4` (2.50/15),
+  `gpt-5.4-mini` (0.75/4.50) e `gpt-5.5` (5/30). Custos aproximados — não billing.
+
 ## [1.0.0] — 2026-06-27
 
 Primeira release estável. A partir daqui a API pública (ver `__all__` e
