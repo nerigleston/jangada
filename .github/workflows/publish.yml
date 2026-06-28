@@ -1,14 +1,47 @@
 name: Publish to PyPI
 
-# Publica quando você empurra uma tag de versão (ex.: v0.6.1) ou pela aba Actions.
+# Publica no PyPI em dois gatilhos:
+#  - push de uma tag `v*` (release manual, fluxo clássico);
+#  - push na `master` cuja `version` do pyproject ainda NÃO tem tag — ou seja,
+#    quando você faz MERGE de um PR que sobe a versão (ex.: o PR diário do agente
+#    de manutenção). O merge vira a autorização do release; a tag é criada sozinha.
 on:
   push:
     tags:
       - "v*"
+    branches:
+      - master
   workflow_dispatch:
 
 jobs:
+  # Decide se este run deve publicar e qual a versão.
+  gate:
+    runs-on: ubuntu-latest
+    outputs:
+      publish: ${{ steps.decide.outputs.publish }}
+      version: ${{ steps.decide.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: decide
+        run: |
+          set -e
+          VERSION=$(grep -m1 '^version' pyproject.toml | sed -E 's/.*"([^"]+)".*/\1/')
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "Tag push -> publica"; echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            if git rev-parse "v$VERSION" >/dev/null 2>&1; then
+              echo "v$VERSION já tem tag -> não publica"; echo "publish=false" >> "$GITHUB_OUTPUT"
+            else
+              echo "Versão nova na master -> publica v$VERSION"; echo "publish=true" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+
   test:
+    needs: gate
+    if: needs.gate.outputs.publish == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -64,3 +97,19 @@ jobs:
           path: dist/
       - name: Publica no PyPI (Trusted Publishing)
         uses: pypa/gh-action-pypi-publish@release/v1
+
+  # Após publicar a partir da master, cria/empurra a tag vX.Y.Z para registro.
+  tag:
+    needs: [gate, publish]
+    if: needs.gate.outputs.publish == 'true' && startsWith(github.ref, 'refs/heads/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cria e empurra a tag da versão
+        run: |
+          set -e
+          V="v${{ needs.gate.outputs.version }}"
+          git tag "$V"
+          git push origin "$V"
