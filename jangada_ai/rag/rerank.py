@@ -72,7 +72,7 @@ class Reranker:
         return cls(scorer)
 
     @classmethod
-    def voyage(cls, model: str = "rerank-2", *, api_key: str | None = None) -> "Reranker":
+    def voyage(cls, model: str = "rerank-2.5", *, api_key: str | None = None) -> "Reranker":
         """Voyage Rerank. Requer `voyageai` (extra `[rerank]`) e VOYAGE_API_KEY."""
 
         def scorer(query: str, docs: list[str]) -> list[float]:

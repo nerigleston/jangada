@@ -10,8 +10,14 @@
   https://console.groq.com/docs/structured-outputs
 - [ ] **Gemini**: `config.response_schema=Modelo` + `response_mime_type` → `resp.parsed`.
   https://ai.google.dev/gemini-api/docs/structured-output
-- [ ] **Anthropic**: não tem `response_format`; usamos **tool-forcing**
-  (`tool_choice` fixo) → validar `tool_use.input`. Conferir se lançaram modo nativo.
+- [ ] **Anthropic**: usamos **tool-forcing** (`tool_choice` fixo) → validar
+  `tool_use.input`. ⚠️ **NOVO (verificado 2026-06-28 via Context7
+  `/anthropics/anthropic-sdk-python`)**: a Anthropic lançou structured output
+  **nativo** — `client.beta.messages.parse(output_format=...)` → `ParsedMessage`
+  com `.parsed_output` validado. Ainda em `beta`. **Oportunidade** (não aplicada):
+  migrar `anthropic.py` para `messages.parse(output_format=)` mantendo o
+  tool-forcing como fallback para modelos sem suporte. Avaliar estabilidade do beta
+  antes de trocar o caminho-padrão.
 
 ## Pontos sensíveis
 

@@ -25,6 +25,13 @@
   duração, `cost=None`. Preços ficam em `_AUDIO_PRICES` no `pricing.py` (ver
   `maintenance/pricing.md`). Gemini (multimodal) já sai por tokens.
 
+## Oportunidades (verificado 2026-06-28 via Context7 `/openai/openai-python`)
+
+- `audio.transcriptions.create` ganhou params novos: `stream=True` (transcrição em
+  streaming), `chunking_strategy`, `include=["logprobs"]` e diarização
+  (`known_speaker_names`/`known_speaker_references`). Não aplicados — passam via
+  `**opts` se o usuário quiser; avaliar expor `stream` de transcrição como feature.
+
 ## Como validar
 
 `tests/test_audio.py`.
