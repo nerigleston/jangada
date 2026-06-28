@@ -8,6 +8,21 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.1.1] — 2026-06-28
+
+Preço passa a morar **só no JSON** — fonte única. Sem mudança de API/comportamento.
+
+### Changed
+- `pricing.py` **deixa de hardcodar** a tabela de preços. O fallback offline agora é
+  o `jangada_ai/prices.json` **empacotado no wheel**, carregado no import via
+  `_load_embedded_prices()`. Para atualizar preço/modelo, edita-se o JSON
+  (`lp/public/prices.json`, servido em `jangada.dev.br`), nunca o `.py`. O snapshot
+  embutido é uma cópia ressincronizada a cada release de código.
+
+### Notes
+- Comportamento idêntico: mesmos preços, mesma resolução (genérico→específico). O
+  auto-refresh/`refresh_prices` seguem iguais; o remoto sobrepõe o embutido.
+
 ## [1.1.0] — 2026-06-28
 
 Preços dinâmicos: a tabela de custo deixa de ficar presa ao wheel. A tabela

@@ -243,71 +243,30 @@ def compute_cost(model: str, usage: dict | None) -> float | None:
     return (inp * price[0] + out * price[1]) / 1_000_000
 
 
-# ---------- preços embutidos (aproximados, USD / 1M tokens) ----------
-# Ordem: GENÉRICO primeiro, ESPECÍFICO depois. Como register_price PREPENDE, o
-# específico fica no início da lista e é checado antes (ex.: gpt-4o-mini precisa
-# vencer gpt-4o). Verificado jun/2026 — confira a página de preços do provider.
+# ---------- catálogo embutido (fallback offline) — carregado do prices.json ----
+# FONTE ÚNICA: os preços ficam num JSON, não mais hardcoded aqui. `prices.json`
+# (empacotado junto da lib) é o **fallback offline** e é carregado no import via
+# `load_prices`. Em runtime, o catálogo publicado em jangada.dev.br/prices.json
+# (atualizado sem release) sobrepõe este embutido (ver refresh_prices/auto-refresh).
+#
+# Para ATUALIZAR preço/modelo: edite o JSON, NÃO este arquivo. O snapshot embutido
+# (`jangada_ai/prices.json`) é sincronizado do JSON servido na LP a cada release da
+# lib — ver maintenance/pricing.md (seção ARQUITETURA).
+#
+# Ordem das listas no JSON: GENÉRICO antes, ESPECÍFICO depois (load_prices PREPENDE,
+# então o específico fica na frente e vence — ex.: gpt-4o-mini vence gpt-4o).
 
-# Groq (aprox.)
-# ⚠️ llama-3.1-8b-instant e llama-3.3-70b-versatile foram DEPRECIADOS no free/dev
-# tier em 17/06/2026 (ainda funcionam; sem data de shutdown). Substitutos
-# recomendados pelo Groq: openai/gpt-oss-20b e openai/gpt-oss-120b.
-register_price(r"llama-3\.1-8b", 0.05, 0.08)
-register_price(r"llama-3\.3-70b", 0.59, 0.79)
-register_price(r"gpt-oss-20b", 0.075, 0.30)               # Groq (substituto do llama-3.1-8b)
-register_price(r"gpt-oss-120b", 0.15, 0.60)              # Groq (substituto do llama-3.3-70b)
+def _load_embedded_prices() -> None:
+    """Carrega o `prices.json` empacotado como fallback offline (sem rede)."""
+    try:
+        from importlib.resources import files
 
-# Anthropic (Claude 4.x / 5.x)
-register_price(r"claude-haiku", 1.00, 5.00)                # Haiku 4.5
-register_price(r"claude-sonnet", 3.00, 15.00)             # Sonnet 4.6
-register_price(r"claude-opus", 5.00, 25.00)              # Opus 4.8 (antes 15/75 = legado)
-register_price(r"claude-fable-5", 10.00, 50.00)         # Fable 5 (GA jun/2026, modelo top)
+        raw = files("jangada_ai").joinpath("prices.json").read_text(encoding="utf-8")
+        load_prices(json.loads(raw))
+    except Exception:
+        # sem o arquivo (cenário muito raro): a lib segue funcionando, só sem
+        # tabela base — custo cai para None até um refresh_prices/register_price.
+        pass
 
-# Gemini (genérico antes do -lite, que é mais específico)
-register_price(r"gemini-2\.5-flash", 0.30, 2.50)
-register_price(r"gemini-2\.5-flash-lite", 0.10, 0.40)
-register_price(r"gemini-2\.5-pro", 1.25, 10.00)
-register_price(r"gemini-3\.1-pro", 2.00, 12.00)           # 3.1 Pro (≤200k; >200k = 4/18, não modelado)
-register_price(r"gemini-3\.1-flash-lite", 0.25, 1.50)     # corrigido (era 0.10/0.40, preço do 2.5-flash-lite)
-register_price(r"gemini-3\.5-flash", 1.50, 9.00)
 
-# OpenAI (genérico antes dos mini/nano e do gpt-5.2)
-register_price(r"gpt-4o", 2.50, 10.00)
-register_price(r"gpt-4o-mini", 0.15, 0.60)
-register_price(r"gpt-4\.1", 2.00, 8.00)
-register_price(r"gpt-4\.1-mini", 0.40, 1.60)
-register_price(r"gpt-4\.1-nano", 0.10, 0.40)
-register_price(r"gpt-5", 1.25, 10.00)
-register_price(r"gpt-5\.2", 1.75, 14.00)
-register_price(r"gpt-5\.4", 2.50, 15.00)                  # GPT-5.4 (≤~270k; faixa longa não modelada)
-register_price(r"gpt-5\.4-mini", 0.75, 4.50)              # específico vence gpt-5.4
-register_price(r"gpt-5\.5", 5.00, 30.00)                  # GPT-5.5 flagship (abr/2026)
-
-# Embeddings — só input (output = 0)
-register_price(r"text-embedding-3-small", 0.02, 0.0)       # OpenAI
-register_price(r"text-embedding-3-large", 0.13, 0.0)       # OpenAI
-register_price(r"text-embedding-ada-002", 0.10, 0.0)       # OpenAI (legado)
-register_price(r"gemini-embedding", 0.15, 0.0)             # gemini-embedding-001
-
-# OpenRouter — o modelo é qualificado por provedor (ex.: "openai/gpt-4o"), mas
-# como price_for usa re.search (substring), as regras acima JÁ casam pelo sufixo
-# (openai/gpt-4o, anthropic/claude-sonnet-4.6, google/gemini-2.5-flash, ...). As
-# linhas abaixo cobrem modelos populares exclusivos do OpenRouter (preços aprox.
-# da página de modelos). Modelos não listados aqui ficam sem custo (cost=None) —
-# sobrescreva com register_price() se precisar.
-register_price(r"mistral-medium-3", 1.50, 7.50)            # mistralai/mistral-medium-3.5
-register_price(r"glm-5", 0.95, 3.00)                       # z-ai/glm-5.2
-register_price(r"minimax-m3", 0.30, 1.20)                  # minimax/minimax-m3
-
-# ---------- transcrição de áudio (aproximado, USD / MINUTO) ----------
-# Cobrado por minuto de ÁUDIO, não por token. Só conta quando o usage traz
-# 'audio_seconds' (a transcrição precisa devolver a duração — ver os adapters e
-# o doc de áudio). GENÉRICO primeiro, ESPECÍFICO depois (register_audio_price
-# PREPENDE, então o específico vence). Verificado jun/2026.
-register_audio_price(r"whisper-1", 0.006)                  # OpenAI $0.006/min
-register_audio_price(r"gpt-4o-transcribe", 0.006)         # OpenAI $0.006/min
-register_audio_price(r"gpt-4o-mini-transcribe", 0.003)    # OpenAI $0.003/min
-register_audio_price(r"whisper-large-v3", 0.111 / 60)     # Groq $0.111/h
-register_audio_price(r"whisper-large-v3-turbo", 0.04 / 60)  # Groq $0.04/h (vence o genérico acima)
-# Gemini transcreve via modelo multimodal (generateContent): o áudio entra como
-# input tokens e o custo já sai pela tabela de tokens — não há preço por minuto.
+_load_embedded_prices()

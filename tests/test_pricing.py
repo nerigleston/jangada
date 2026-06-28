@@ -105,6 +105,20 @@ def test_register_audio_price_sobrescreve():
     assert round(compute_cost("meu-stt-x", {"audio_seconds": 120}), 4) == round(0.02, 4)
 
 
+# ---------- catálogo embutido vem do prices.json empacotado ----------
+
+def test_prices_json_empacotado_carrega():
+    # o fallback offline é o JSON empacotado, não mais hardcoded no .py.
+    from importlib.resources import files
+    raw = files("jangada_ai").joinpath("prices.json").read_text(encoding="utf-8")
+    d = json.loads(raw)
+    assert d["token"] and d["audio"]
+    # alguns modelos representativos resolvem a partir do embutido:
+    assert price_for("gpt-4o-mini") == (0.15, 0.60)
+    assert price_for("claude-fable-5") == (10.0, 50.0)
+    assert audio_price_for("whisper-1") == 0.006
+
+
 # ---------- catálogo remoto (refresh/export/load) — opt-in, sem rede ----------
 
 def test_export_roundtrip_preserva_precedencia():

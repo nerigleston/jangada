@@ -125,4 +125,4 @@ __all__ = [
     "apply_profile",
     "register_profile",
 ]
-__version__ = "1.1.0"
+__version__ = "1.1.1"

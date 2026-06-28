@@ -1,0 +1,183 @@
+{
+  "version": 1,
+  "token": [
+    {
+      "pattern": "llama-3\\.1-8b",
+      "input": 0.05,
+      "output": 0.08
+    },
+    {
+      "pattern": "llama-3\\.3-70b",
+      "input": 0.59,
+      "output": 0.79
+    },
+    {
+      "pattern": "gpt-oss-20b",
+      "input": 0.075,
+      "output": 0.3
+    },
+    {
+      "pattern": "gpt-oss-120b",
+      "input": 0.15,
+      "output": 0.6
+    },
+    {
+      "pattern": "claude-haiku",
+      "input": 1.0,
+      "output": 5.0
+    },
+    {
+      "pattern": "claude-sonnet",
+      "input": 3.0,
+      "output": 15.0
+    },
+    {
+      "pattern": "claude-opus",
+      "input": 5.0,
+      "output": 25.0
+    },
+    {
+      "pattern": "claude-fable-5",
+      "input": 10.0,
+      "output": 50.0
+    },
+    {
+      "pattern": "gemini-2\\.5-flash",
+      "input": 0.3,
+      "output": 2.5
+    },
+    {
+      "pattern": "gemini-2\\.5-flash-lite",
+      "input": 0.1,
+      "output": 0.4
+    },
+    {
+      "pattern": "gemini-2\\.5-pro",
+      "input": 1.25,
+      "output": 10.0
+    },
+    {
+      "pattern": "gemini-3\\.1-pro",
+      "input": 2.0,
+      "output": 12.0
+    },
+    {
+      "pattern": "gemini-3\\.1-flash-lite",
+      "input": 0.25,
+      "output": 1.5
+    },
+    {
+      "pattern": "gemini-3\\.5-flash",
+      "input": 1.5,
+      "output": 9.0
+    },
+    {
+      "pattern": "gpt-4o",
+      "input": 2.5,
+      "output": 10.0
+    },
+    {
+      "pattern": "gpt-4o-mini",
+      "input": 0.15,
+      "output": 0.6
+    },
+    {
+      "pattern": "gpt-4\\.1",
+      "input": 2.0,
+      "output": 8.0
+    },
+    {
+      "pattern": "gpt-4\\.1-mini",
+      "input": 0.4,
+      "output": 1.6
+    },
+    {
+      "pattern": "gpt-4\\.1-nano",
+      "input": 0.1,
+      "output": 0.4
+    },
+    {
+      "pattern": "gpt-5",
+      "input": 1.25,
+      "output": 10.0
+    },
+    {
+      "pattern": "gpt-5\\.2",
+      "input": 1.75,
+      "output": 14.0
+    },
+    {
+      "pattern": "gpt-5\\.4",
+      "input": 2.5,
+      "output": 15.0
+    },
+    {
+      "pattern": "gpt-5\\.4-mini",
+      "input": 0.75,
+      "output": 4.5
+    },
+    {
+      "pattern": "gpt-5\\.5",
+      "input": 5.0,
+      "output": 30.0
+    },
+    {
+      "pattern": "text-embedding-3-small",
+      "input": 0.02,
+      "output": 0.0
+    },
+    {
+      "pattern": "text-embedding-3-large",
+      "input": 0.13,
+      "output": 0.0
+    },
+    {
+      "pattern": "text-embedding-ada-002",
+      "input": 0.1,
+      "output": 0.0
+    },
+    {
+      "pattern": "gemini-embedding",
+      "input": 0.15,
+      "output": 0.0
+    },
+    {
+      "pattern": "mistral-medium-3",
+      "input": 1.5,
+      "output": 7.5
+    },
+    {
+      "pattern": "glm-5",
+      "input": 0.95,
+      "output": 3.0
+    },
+    {
+      "pattern": "minimax-m3",
+      "input": 0.3,
+      "output": 1.2
+    }
+  ],
+  "audio": [
+    {
+      "pattern": "whisper-1",
+      "per_minute": 0.006
+    },
+    {
+      "pattern": "gpt-4o-transcribe",
+      "per_minute": 0.006
+    },
+    {
+      "pattern": "gpt-4o-mini-transcribe",
+      "per_minute": 0.003
+    },
+    {
+      "pattern": "whisper-large-v3",
+      "per_minute": 0.00185
+    },
+    {
+      "pattern": "whisper-large-v3-turbo",
+      "per_minute": 0.0006666666666666666
+    }
+  ],
+  "updated_at": "2026-06-28"
+}
