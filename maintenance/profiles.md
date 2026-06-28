@@ -27,9 +27,11 @@ O cliente passa **só `thinking_budget`** (ou só `thinking_level`); a jangada a
   `thinking_level`/`include_thoughts` no objeto nativo `types.ThinkingConfig`
   dentro do `GenerateContentConfig` (o config NÃO aceita esses campos soltos). Um
   `thinking_config` pronto (dict/objeto) é respeitado.
-- ⚠️ Valores de `thinking_level`: `MINIMAL` só vale em Flash/Lite; `MEDIUM` só no
-  3.0 Flash; `LOW`/`HIGH` valem em todos os 3.x (por isso o mapa budget→level usa
-  só LOW/HIGH). Reconfirme os valores aceitos por submodelo a cada versão.
+- ⚠️ Valores de `thinking_level`: `MINIMAL` só vale em Flash/Lite; `MEDIUM` vale (e é
+  o **default**) no Gemini 3.5 Flash — antes a doc dizia "só no 3.0 Flash", desatualizado
+  (verif. 2026-06-28, ai.google.dev/gemini-api/docs/whats-new-gemini-3.5); `LOW`/`HIGH`
+  valem em todos os 3.x (por isso o mapa budget→level usa só LOW/HIGH, ambos sempre
+  válidos). Reconfirme os valores aceitos por submodelo a cada versão.
 
 ## Como adicionar
 

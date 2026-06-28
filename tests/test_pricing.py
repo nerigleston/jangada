@@ -24,7 +24,9 @@ from jangada_ai.pricing import (
     ("gpt-5.2", (1.75, 14.00)),             # específico vence gpt-5
     ("gpt-5.4", (2.50, 15.00)),             # específico vence gpt-5
     ("gpt-5.4-mini", (0.75, 4.50)),         # mini vence gpt-5.4
+    ("gpt-5.4-nano", (0.20, 1.25)),         # nano vence gpt-5.4 (não pega 2.50/15)
     ("gpt-5.5", (5.00, 30.00)),             # flagship vence gpt-5
+    ("gpt-5.5-pro", (30.00, 180.00)),       # Pro vence gpt-5.5 (não pega 5/30)
     ("claude-opus-4-8", (5.00, 25.00)),     # Opus 4.8 (não o legado 15/75)
     ("claude-haiku-4-5", (1.00, 5.00)),
     ("claude-fable-5", (10.00, 50.00)),     # Fable 5 (não cai em claude-opus/sonnet/haiku)

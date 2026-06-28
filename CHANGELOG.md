@@ -8,6 +8,28 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.0.3] — 2026-06-28
+
+Manutenção da tabela de preços (`pricing.py`). Apenas dados aproximados de custo —
+nenhuma mudança de API ou comportamento.
+
+### Fixed
+- Mispricing de variantes OpenAI por match de substring (`re.search`): `gpt-5.4-nano`
+  casava a regra genérica `gpt-5.4` (devolvia `2.50/15.00`, ~7x alto) e `gpt-5.5-pro`
+  casava `gpt-5.5` (devolvia `5.00/30.00`, ~6x baixo). Adicionadas regras específicas
+  **antes** das genéricas (mesmo padrão de `gpt-5.4-mini`): `gpt-5.4-nano`
+  **`0.20/1.25`** e `gpt-5.5-pro` **`30.00/180.00`** USD por 1M tokens. Custos
+  aproximados — não billing. Coberto em `tests/test_pricing.py`.
+
+### Notes
+- `gpt-5.2-pro` **não adicionado**: existe, mas as fontes divergem no preço
+  (`10.50/84.00` vs `21.00/168.00`) — fica como pendência até confirmar na página
+  oficial. Hoje cai na regra genérica `gpt-5.2` (`1.75/14.00`, subfaturado).
+- Verificação diária dos ~20 guias de `maintenance/` concluída: structured output,
+  tools, vision, detect, áudio, embeddings/RAG, documentos, MCP e demais
+  **sem mudança** (shapes de SDK confirmados via Context7). Header beta do MCP da
+  Anthropic segue `mcp-client-2025-11-20`.
+
 ## [1.0.2] — 2026-06-28
 
 Manutenção da tabela de preços (`pricing.py`). Apenas dados aproximados de custo —

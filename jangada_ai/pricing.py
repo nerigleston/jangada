@@ -113,7 +113,9 @@ register_price(r"gpt-5", 1.25, 10.00)
 register_price(r"gpt-5\.2", 1.75, 14.00)
 register_price(r"gpt-5\.4", 2.50, 15.00)                  # GPT-5.4 (≤~270k; faixa longa não modelada)
 register_price(r"gpt-5\.4-mini", 0.75, 4.50)              # específico vence gpt-5.4
+register_price(r"gpt-5\.4-nano", 0.20, 1.25)             # nano vence gpt-5.4 (senão pegava 2.50/15)
 register_price(r"gpt-5\.5", 5.00, 30.00)                  # GPT-5.5 flagship (abr/2026)
+register_price(r"gpt-5\.5-pro", 30.00, 180.00)           # GPT-5.5 Pro vence gpt-5.5 (senão pegava 5/30)
 
 # Embeddings — só input (output = 0)
 register_price(r"text-embedding-3-small", 0.02, 0.0)       # OpenAI

@@ -113,7 +113,24 @@ Mudanças aplicadas (PATCH v1.0.2 — 2ª passada do dia 2026-06-28):
 - **CONFIRMADO sem mudança**: header beta MCP da Anthropic segue
   `anthropic-beta: mcp-client-2025-11-20` (não mudou). [docs.anthropic.com/en/docs/agents-and-tools/mcp-connector]
 
+Mudanças aplicadas (PATCH v1.0.3 — 3ª passada do dia 2026-06-28):
+- **CORRIGIDO mispricing por substring** (`re.search`): variantes `-pro`/`-nano`
+  casavam a regra genérica e devolviam preço errado. Adicionadas regras específicas
+  ANTES das genéricas (prepend → vencem):
+  - **NOVO** `gpt-5.4-nano` `0.20/1.25` (casava `gpt-5.4` → 2.50/15, ~7x alto). Está no
+    `ChatModel` Literal do SDK OpenAI. [pricepertoken, openrouter, buildfastwithai]
+  - **NOVO** `gpt-5.5-pro` `30.00/180.00` (casava `gpt-5.5` → 5/30, ~6x baixo).
+    [openrouter.ai/openai/gpt-5.5, pricepertoken/openai-gpt-5.5-pro, langcopilot, apidog]
+- **NÃO adicionado** `gpt-5.2-pro`: existe (lançado 10/12/2025), mas as fontes
+  divergem no preço — `10.50/84.00` (websearch direto) vs `21.00/168.00` (aggregators).
+  Sob conflito, NÃO inventei: fica como pendência. Hoje cai em `gpt-5.2` (1.75/14, subfatura).
+
 Pendências (NÃO alteradas — precisam de confirmação na fonte oficial / decisão humana):
+- **`gpt-5.2-pro`**: confirmar preço oficial (conflito 10.50/84 vs 21/168) antes de adicionar.
+- **Nota de catálogo (sem efeito em código, registrar quando for mexer):** OpenAI tem
+  `gpt-4o-transcribe-diarize` e `gpt-realtime-whisper` (áudio); Gemini tem
+  `gemini-embedding-2-preview` (multimodal, $0.20/M) — o `gemini-embedding-001` segue
+  default/correto. Nenhum altera shape; só catálogo.
 - **Groq deprecou (17/06/2026)** `llama-3.1-8b-instant` e `llama-3.3-70b-versatile`
   no free/dev-tier (enterprise com committed-spend não afetado). Ainda funcionam;
   **EOL/shutdown NÃO confirmado**. NÃO removi os preços (modelos ainda existem); só
@@ -129,6 +146,7 @@ Pendências (NÃO alteradas — precisam de confirmação na fonte oficial / dec
 - `gemini-3.1-pro` id exato (vs `-preview`) a confirmar.
 
 ---
-_Última verificação: 2026-06-28 (busca web, 2ª passada). Preços de áudio (transcrição
-por minuto) confirmados: OpenAI $0.006/$0.003/min, Groq $0.111/$0.04/h. Reverifique
-modelos, preços, endpoints, headers e versões de SDK na próxima manutenção — ver CLAUDE.md._
+_Última verificação: 2026-06-28 (busca web, 3ª passada). Corrigido mispricing por
+substring de `gpt-5.4-nano` e `gpt-5.5-pro`. Preços de áudio (transcrição por minuto)
+confirmados: OpenAI $0.006/$0.003/min, Groq $0.111/$0.04/h. Reverifique modelos,
+preços, endpoints, headers e versões de SDK na próxima manutenção — ver CLAUDE.md._

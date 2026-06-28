@@ -23,6 +23,10 @@
   regra em `profiles.py` (ver `profiles.md`).
 - Anthropic exige `max_tokens`; Gemini usa `max_output_tokens`/`stop_sequences`;
   OpenAI/Groq não têm `top_k`; Anthropic não tem `seed`. Reconfirmar a cada major.
+- ⚠️ **Lag do `ChatModel` Literal do SDK OpenAI** (verif. 2026-06-28): a API aceita
+  `gpt-5.5`/`gpt-5.5-pro` (GA), mas o tipo `Literal` do `openai-python` ainda não os
+  lista — validar modelo pelo Literal do SDK rejeitaria strings GA válidas. A jangada
+  passa o nome do modelo como string crua, então não é afetada; só não confie no Literal.
 
 ## Como validar
 
