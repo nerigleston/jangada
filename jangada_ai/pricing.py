@@ -84,16 +84,18 @@ def compute_cost(model: str, usage: dict | None) -> float | None:
 register_price(r"llama-3\.1-8b", 0.05, 0.08)
 register_price(r"llama-3\.3-70b", 0.59, 0.79)
 
-# Anthropic (Claude 4.x)
+# Anthropic (Claude 4.x / 5.x)
 register_price(r"claude-haiku", 1.00, 5.00)                # Haiku 4.5
 register_price(r"claude-sonnet", 3.00, 15.00)             # Sonnet 4.6
 register_price(r"claude-opus", 5.00, 25.00)              # Opus 4.8 (antes 15/75 = legado)
+register_price(r"claude-fable-5", 10.00, 50.00)         # Fable 5 (GA jun/2026, modelo top)
 
 # Gemini (genérico antes do -lite, que é mais específico)
 register_price(r"gemini-2\.5-flash", 0.30, 2.50)
 register_price(r"gemini-2\.5-flash-lite", 0.10, 0.40)
 register_price(r"gemini-2\.5-pro", 1.25, 10.00)
-register_price(r"gemini-3\.1-flash-lite", 0.10, 0.40)
+register_price(r"gemini-3\.1-pro", 2.00, 12.00)           # 3.1 Pro (≤200k; >200k = 4/18, não modelado)
+register_price(r"gemini-3\.1-flash-lite", 0.25, 1.50)     # corrigido (era 0.10/0.40, preço do 2.5-flash-lite)
 register_price(r"gemini-3\.5-flash", 1.50, 9.00)
 
 # OpenAI (genérico antes dos mini/nano e do gpt-5.2)
@@ -104,6 +106,9 @@ register_price(r"gpt-4\.1-mini", 0.40, 1.60)
 register_price(r"gpt-4\.1-nano", 0.10, 0.40)
 register_price(r"gpt-5", 1.25, 10.00)
 register_price(r"gpt-5\.2", 1.75, 14.00)
+register_price(r"gpt-5\.4", 2.50, 15.00)                  # GPT-5.4 (≤~270k; faixa longa não modelada)
+register_price(r"gpt-5\.4-mini", 0.75, 4.50)              # específico vence gpt-5.4
+register_price(r"gpt-5\.5", 5.00, 30.00)                  # GPT-5.5 flagship (abr/2026)
 
 # Embeddings — só input (output = 0)
 register_price(r"text-embedding-3-small", 0.02, 0.0)       # OpenAI

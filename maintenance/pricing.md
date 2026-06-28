@@ -88,8 +88,33 @@
 
 Sempre deixar claro no doc/README que **é estimativa, não billing**.
 
+## Verificação 2026-06-28 (manutenção diária)
+
+Preços EXISTENTES reconfirmados na fonte oficial (sem mudança): Anthropic
+Opus/Sonnet/Haiku ($5/$25, $3/$15, $1/$5); OpenAI gpt-4o/4.1/5/5.2 + embeddings +
+transcrição; Gemini 2.5-flash/-lite/-pro e 3.5-flash + gemini-embedding-001; Groq
+llama-3.1-8b/3.3-70b + whisper v3/turbo. Fontes: platform.claude.com/docs/pricing,
+developers.openai.com/api/docs/pricing, ai.google.dev/gemini-api/docs/pricing,
+groq.com/pricing (estas três só via snippets de busca — HTML oficial deu 403 no proxy).
+
+Mudanças aplicadas (PATCH v1.0.1):
+- **CORRIGIDO** `gemini-3.1-flash-lite`: era `0.10/0.40` (preço do 2.5-flash-lite,
+  copiado por engano) → **`0.25/1.50`**. [devtk.ai/models/gemini-3-1-flash-lite, tokenmix]
+- **NOVO** `claude-fable-5` `10.00/50.00` (GA 09/06/2026, modelo top). [platform.claude.com/docs/pricing]
+- **NOVO** `gemini-3.1-pro` `2.00/12.00` (≤200k). [metacto, tokenmix, aipricing.guru]
+- **NOVO** `gpt-5.4` `2.50/15.00`, `gpt-5.4-mini` `0.75/4.50`, `gpt-5.5` `5.00/30.00`. [pricepertoken, devtk.ai, morphllm]
+
+Pendências (NÃO alteradas — precisam de confirmação na fonte oficial / decisão humana):
+- **Groq deprecou (17/06/2026)** `llama-3.1-8b-instant`, `llama-3.3-70b-versatile`,
+  `meta-llama/llama-4-scout` no free/dev-tier — são modelos DEFAULT da lib. EOL/shutdown
+  NÃO confirmado (página de deprecations bloqueada). Não removi nada. [console.groq.com/docs/deprecations — reconfirmar]
+- **Tiers de contexto longo** (>200k Gemini 2.5-pro = 2.50/15; >270k GPT-5.x ~2x) NÃO
+  modelados — a tabela é single-tier (subfatura prompts grandes). Decidir se vale modelar.
+- `gpt-5.1` preço incerto / possível deprecação — não adicionado.
+- `claude-mythos-5` (10/50, limited availability/Project Glasswing) — não adicionado (não é GA público).
+- `gpt-oss-120b` output em conflito ($0.60 vs $0.75); `gemini-3.1-pro` id exato (vs `-preview`) a confirmar.
+
 ---
-_Última verificação: jun/2026 (busca web/context7). Preços de áudio (transcrição
-por minuto) confirmados via web jun/2026: OpenAI $0.006/$0.003/min, Groq
-$0.111/$0.04/h. Reverifique modelos, preços, endpoints, headers e versões de SDK
-na próxima manutenção — ver CLAUDE.md._
+_Última verificação: 2026-06-28 (busca web). Preços de áudio (transcrição
+por minuto) confirmados: OpenAI $0.006/$0.003/min, Groq $0.111/$0.04/h. Reverifique
+modelos, preços, endpoints, headers e versões de SDK na próxima manutenção — ver CLAUDE.md._
