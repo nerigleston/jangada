@@ -4,6 +4,8 @@
 
 # jangada 🛶
 
+> **Camada fina PT-BR sobre os SDKs de LLM: troque de provider sem mudar o código, com observability nativa em 1 linha no `.env`.**
+
 [![PyPI](https://img.shields.io/pypi/v/jangada-ai)](https://pypi.org/project/jangada-ai/)
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/nerigleston/jangada-docs/blob/main/examples/notebooks/jangada_quickstart.ipynb)
 
@@ -504,3 +506,20 @@ Herde de `jangada.Provider`, implemente os 6 métodos (complete/acomplete/
 parse/aparse/stream/astream) + os dois `_build_*_client`, e registre com
 `jangada.register("nome", lambda: SuaClasse)`. Veja `CLAUDE.md` para as
 invariantes (imports preguiçosos, tradução de erro, ordem translate→profile).
+
+Providers prontos: `anthropic`, `openai`, `groq`, `gemini`, `openrouter`,
+`azure` (Azure OpenAI), `bedrock` (AWS Bedrock, Converse API) e `vertex`
+(Gemini no Google Cloud).
+
+## Versionamento e estabilidade
+
+A jangada segue [SemVer](https://semver.org/lang/pt-BR/). Na fase `0.x`, mudanças
+incompatíveis podem ocorrer em releases `minor` (`0.X.0`) — sempre documentadas
+no [`CHANGELOG.md`](CHANGELOG.md) e, quando dá, com um ciclo de
+`DeprecationWarning` **pelo menos 1 minor antes** de qualquer quebra. A partir do
+`1.0`, SemVer pleno: sem breaking change em `minor`/`patch`.
+
+A API pública é o que está em `jangada_ai.__all__`; submódulos internos e nomes
+com `_` podem mudar a qualquer momento. O que é **estável** × **experimental**
+está em [docs/estabilidade.md](docs/estabilidade.md); as regras de versionamento e
+deprecação em [docs/semver.md](docs/semver.md).

@@ -352,3 +352,35 @@ class GeminiProvider(Provider):
         except Exception as e:
             raise classify(e, self.name) from e
         return [list(e.values) for e in resp.embeddings]
+
+
+class VertexProvider(GeminiProvider):
+    """Vertex AI (Google Cloud) via ``google-genai`` em modo Vertex
+    (``vertexai=True``). Mesma tradução/recursos do `GeminiProvider` — só muda a
+    construção do cliente: em vez de API key, usa **ADC** (Application Default
+    Credentials) + ``project``/``location``.
+
+    Config por env: ``GOOGLE_CLOUD_PROJECT`` e ``GOOGLE_CLOUD_LOCATION`` (ou
+    ``project=``/``location=`` no construtor). Autentique com
+    ``gcloud auth application-default login`` ou uma service account
+    (``GOOGLE_APPLICATION_CREDENTIALS``). Ex.: ``LLM("vertex", "gemini-2.5-flash")``.
+    """
+    name = "vertex"
+    env_key = None  # Vertex usa ADC, não API key
+
+    def _resolve_api_key(self) -> str | None:
+        return None
+
+    def _build_client(self) -> Any:
+        try:
+            from google import genai
+        except ImportError as exc:  # pragma: no cover
+            raise ImportError("Instale o SDK: pip install google-genai") from exc
+        kwargs = dict(self.client_kwargs)
+        project = kwargs.pop("project", None) or os.environ.get("GOOGLE_CLOUD_PROJECT")
+        location = (
+            kwargs.pop("location", None)
+            or os.environ.get("GOOGLE_CLOUD_LOCATION")
+            or "us-central1"
+        )
+        return genai.Client(vertexai=True, project=project, location=location, **kwargs)

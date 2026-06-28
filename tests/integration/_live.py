@@ -81,6 +81,62 @@ def live_stt(provider: str):
     return LLM(provider, model)
 
 
+# --- providers novos (config distinta: deployment/model id/projeto) ---
+# Guardados por env próprias; cada um pula se faltar credencial/SDK/config.
+NEW_PROVIDERS = ["azure", "bedrock", "vertex"]
+
+
+def live_new_llm(provider: str):
+    """LLM real dos providers novos (azure/bedrock/vertex). Pula (skip) quando
+    falta SDK ou a config mínima de cada um — nunca falha por credencial ausente.
+
+    - azure: `AZURE_OPENAI_API_KEY` + `AZURE_OPENAI_ENDPOINT`; model = `AZURE_MODEL`
+      (nome do deployment).
+    - bedrock: credenciais AWS na cadeia padrão do boto3 + `BEDROCK_MODEL`
+      (id do modelo/inference profile).
+    - vertex: ADC + `GOOGLE_CLOUD_PROJECT`; model = `VERTEX_MODEL`.
+    """
+    import importlib
+
+    from jangada_ai import LLM
+
+    if provider == "azure":
+        if not (os.environ.get("AZURE_OPENAI_API_KEY") and os.environ.get("AZURE_OPENAI_ENDPOINT")):
+            pytest.skip("defina AZURE_OPENAI_API_KEY e AZURE_OPENAI_ENDPOINT")
+        try:
+            importlib.import_module("openai")
+        except ImportError:
+            pytest.skip("SDK ausente: pip install 'jangada-ai[openai]'")
+        model = os.environ.get("AZURE_MODEL")
+        if not model:
+            pytest.skip("defina AZURE_MODEL (nome do deployment)")
+        return LLM("azure", model)
+
+    if provider == "bedrock":
+        model = os.environ.get("BEDROCK_MODEL")
+        if not model:
+            pytest.skip("defina BEDROCK_MODEL (id do modelo Bedrock)")
+        try:
+            importlib.import_module("boto3")
+        except ImportError:
+            pytest.skip("SDK ausente: pip install 'jangada-ai[bedrock]'")
+        if not (os.environ.get("AWS_ACCESS_KEY_ID") or os.environ.get("AWS_PROFILE")):
+            pytest.skip("configure credenciais AWS (AWS_ACCESS_KEY_ID ou AWS_PROFILE)")
+        return LLM("bedrock", model)
+
+    if provider == "vertex":
+        if not os.environ.get("GOOGLE_CLOUD_PROJECT"):
+            pytest.skip("defina GOOGLE_CLOUD_PROJECT (e autentique via ADC)")
+        try:
+            importlib.import_module("google.genai")
+        except ImportError:
+            pytest.skip("SDK ausente: pip install 'jangada-ai[gemini]'")
+        model = os.environ.get("VERTEX_MODEL", "gemini-2.5-flash")
+        return LLM("vertex", model)
+
+    pytest.skip(f"provider novo desconhecido: {provider}")
+
+
 def live_embedder(provider: str):
     """LLM real para embeddings (só openai/gemini). Modelo via env `<PROV>_EMBED_MODEL`."""
     if provider not in _EMBED_MODEL:

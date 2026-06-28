@@ -60,8 +60,9 @@ jangada_ai/
   providers/
     base.py             # ABC Provider: complete/acomplete/parse/aparse/stream/astream
     anthropic.py        # adapter Claude (structured = tool-forcing)
-    openai_compat.py    # adapters OpenAI e Groq (compartilham chat.completions)
-    gemini.py           # adapter Gemini (async via client.aio)
+    openai_compat.py    # adapters OpenAI, Groq, OpenRouter e Azure OpenAI (chat.completions)
+    gemini.py           # adapter Gemini + Vertex AI (vertexai=True; async via client.aio)
+    bedrock.py          # adapter AWS Bedrock (boto3 Converse API; async via asyncio.to_thread)
     registry.py         # get_provider/register com loaders preguiçosos
 ```
 

@@ -55,8 +55,29 @@ def _openrouter() -> type[Provider]:
     return OpenRouterProvider
 
 
+def _azure() -> type[Provider]:
+    from .openai_compat import AzureOpenAIProvider
+
+    return AzureOpenAIProvider
+
+
+def _bedrock() -> type[Provider]:
+    from .bedrock import BedrockProvider
+
+    return BedrockProvider
+
+
+def _vertex() -> type[Provider]:
+    from .gemini import VertexProvider
+
+    return VertexProvider
+
+
 register("anthropic", _anthropic)
 register("openai", _openai)
 register("groq", _groq)
 register("gemini", _gemini)
 register("openrouter", _openrouter)
+register("azure", _azure)        # Azure OpenAI (deployment como model)
+register("bedrock", _bedrock)    # AWS Bedrock (Converse API)
+register("vertex", _vertex)      # Vertex AI (Gemini no Google Cloud)

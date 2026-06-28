@@ -1,0 +1,46 @@
+name: Maintenance check
+
+# Mensalmente (e sob demanda) roda o check-maintenance.py e abre/atualiza uma
+# issue com o resumo do que precisa ser revisado (modelos/preços/endpoints/headers).
+# Sem segredos: usa só o GITHUB_TOKEN padrão do Actions.
+on:
+  schedule:
+    - cron: "0 9 1 * *"   # dia 1 de cada mês, 09:00 UTC
+  workflow_dispatch:
+
+permissions:
+  issues: write
+  contents: read
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TITLE: "🔧 Manutenção mensal — revisar modelos/preços/endpoints"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Gera o relatório
+        run: python scripts/check-maintenance.py > maintenance-report.md
+
+      - name: Abre ou atualiza a issue
+        run: |
+          set -euo pipefail
+          BODY="$(cat maintenance-report.md)"
+          # procura uma issue aberta com o mesmo título
+          NUM="$(gh issue list --state open --search "$TITLE in:title" \
+                  --json number,title \
+                  --jq ".[] | select(.title==\"$TITLE\") | .number" | head -n1)"
+          if [ -n "$NUM" ]; then
+            echo "Atualizando issue #$NUM"
+            gh issue edit "$NUM" --body "$BODY"
+            gh issue comment "$NUM" --body "Relatório atualizado em $(date -u +%Y-%m-%d)."
+          else
+            echo "Criando nova issue"
+            gh issue create --title "$TITLE" --body "$BODY" --label maintenance \
+              || gh issue create --title "$TITLE" --body "$BODY"
+          fi

@@ -1,0 +1,85 @@
+name: Smoke providers (integração)
+
+# Roda os testes de integração (`-m integration`) por provider, semanalmente e
+# sob demanda. As chaves vêm de secrets do repo. Cada provider roda em paralelo
+# (matrix) e com continue-on-error: um cair não derruba os outros. Sem chave/SDK,
+# os testes do provider PULAM (skip) — nunca falham por credencial ausente.
+on:
+  schedule:
+    - cron: "0 6 * * 1"   # toda segunda, 06:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        provider:
+          - { name: anthropic, extra: anthropic, key: ANTHROPIC_API_KEY }
+          - { name: openai,    extra: openai,    key: OPENAI_API_KEY }
+          - { name: groq,      extra: groq,      key: GROQ_API_KEY }
+          - { name: gemini,    extra: gemini,    key: GEMINI_API_KEY }
+          - { name: azure,     extra: openai,    key: AZURE_OPENAI_API_KEY }
+          - { name: bedrock,   extra: bedrock,   key: AWS_ACCESS_KEY_ID }
+          - { name: vertex,    extra: gemini,    key: GOOGLE_CLOUD_PROJECT }
+    name: smoke (${{ matrix.provider.name }})
+    continue-on-error: true   # um provider não derruba os outros
+    env:
+      # chaves/credenciais por provider (configure em Settings > Secrets/Variables)
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      # Azure OpenAI
+      AZURE_OPENAI_API_KEY: ${{ secrets.AZURE_OPENAI_API_KEY }}
+      AZURE_OPENAI_ENDPOINT: ${{ secrets.AZURE_OPENAI_ENDPOINT }}
+      AZURE_MODEL: ${{ vars.AZURE_MODEL }}
+      # AWS Bedrock
+      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      BEDROCK_MODEL: ${{ vars.BEDROCK_MODEL }}
+      # Vertex AI (ADC via service account JSON em secret)
+      GOOGLE_CLOUD_PROJECT: ${{ vars.GOOGLE_CLOUD_PROJECT }}
+      GOOGLE_CLOUD_LOCATION: ${{ vars.GOOGLE_CLOUD_LOCATION }}
+      GOOGLE_APPLICATION_CREDENTIALS: ${{ github.workspace }}/gcp-sa.json
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instala a lib + extra do provider
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev,${{ matrix.provider.extra }}]"
+
+      - name: Escreve credencial do Vertex (se houver)
+        if: matrix.provider.name == 'vertex'
+        env:
+          GCP_SA_KEY: ${{ secrets.GCP_SA_KEY }}
+        run: |
+          if [ -n "$GCP_SA_KEY" ]; then
+            printf '%s' "$GCP_SA_KEY" > "$GOOGLE_APPLICATION_CREDENTIALS"
+          fi
+
+      - name: Smoke do provider (-m integration)
+        run: |
+          python -m pytest -m integration -q \
+            tests/integration/test_live_text.py \
+            tests/integration/test_live_new_providers.py \
+            -k "${{ matrix.provider.name }}" 2>&1 | tee smoke.txt
+
+      - name: Resumo no job summary
+        if: always()
+        run: |
+          {
+            echo "## Smoke — ${{ matrix.provider.name }}"
+            echo '```'
+            tail -n 20 smoke.txt 2>/dev/null || echo "sem saída"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

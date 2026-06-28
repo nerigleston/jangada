@@ -523,3 +523,65 @@ class OpenRouterProvider(_OpenAICompatible):
         except Exception as e:
             raise classify(e, self.name) from e
         return [d.embedding for d in resp.data]
+
+
+class AzureOpenAIProvider(_OpenAICompatible):
+    """Azure OpenAI Service: a mesma API ``chat.completions``/``responses`` da
+    OpenAI, mas servida pela Azure. Reusa todo o adapter `_OpenAICompatible` — só
+    troca o cliente nativo (``AzureOpenAI``/``AsyncAzureOpenAI`` do SDK ``openai``).
+
+    O ``model`` da jangada é o **nome do deployment** na Azure (não o nome do
+    modelo base). Config por env: ``AZURE_OPENAI_ENDPOINT``,
+    ``AZURE_OPENAI_API_KEY`` e ``OPENAI_API_VERSION`` (ou ``api_version=`` no
+    construtor). Ex.: ``LLM("azure", "meu-deploy-gpt4o")``.
+    """
+    name = "azure"
+    env_key = "AZURE_OPENAI_API_KEY"
+    sdk_module = "openai"
+    sync_class = "AzureOpenAI"
+    async_class = "AsyncAzureOpenAI"
+    install_hint = "pip install openai"
+    supports_parse_helper = True
+
+    # Versão estável recente da API; sobrescreva via api_version=/OPENAI_API_VERSION.
+    DEFAULT_API_VERSION = "2024-10-21"
+
+    def _azure_kwargs(self) -> dict[str, Any]:
+        import os
+
+        kwargs = dict(self.client_kwargs)
+        endpoint = kwargs.pop("azure_endpoint", None) or os.environ.get("AZURE_OPENAI_ENDPOINT")
+        api_version = (
+            kwargs.pop("api_version", None)
+            or os.environ.get("OPENAI_API_VERSION")
+            or self.DEFAULT_API_VERSION
+        )
+        out: dict[str, Any] = {
+            "api_key": self._resolve_api_key(),
+            "api_version": api_version,
+            **kwargs,
+        }
+        if endpoint:
+            out["azure_endpoint"] = endpoint
+        return out
+
+    def _build_client(self) -> Any:
+        return self._import(self.sync_class)(**self._azure_kwargs())
+
+    def _build_async_client(self) -> Any:
+        return self._import(self.async_class)(**self._azure_kwargs())
+
+    # Azure também expõe embeddings (deployment de text-embedding-*).
+    def embed(self, texts: list[str], *, task: str | None = None, **opts) -> list[list[float]]:
+        try:
+            resp = self.client.embeddings.create(input=texts, model=self.model, **opts)
+        except Exception as e:
+            raise classify(e, self.name) from e
+        return [d.embedding for d in resp.data]
+
+    async def aembed(self, texts: list[str], *, task: str | None = None, **opts) -> list[list[float]]:
+        try:
+            resp = await self.aclient.embeddings.create(input=texts, model=self.model, **opts)
+        except Exception as e:
+            raise classify(e, self.name) from e
+        return [d.embedding for d in resp.data]

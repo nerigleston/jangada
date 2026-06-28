@@ -120,6 +120,11 @@ def classify(exc: BaseException, provider: str | None = None) -> LLMError:
     status = getattr(exc, "status_code", None)
     if status is None:
         status = getattr(exc, "code", None)  # google-genai usa .code
+    if status is None:
+        # botocore/boto3 (Bedrock): o status fica em response['ResponseMetadata']
+        resp = getattr(exc, "response", None)
+        if isinstance(resp, dict):
+            status = resp.get("ResponseMetadata", {}).get("HTTPStatusCode")
     try:
         status = int(status) if status is not None else None
     except (TypeError, ValueError):
