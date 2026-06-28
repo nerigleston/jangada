@@ -42,20 +42,33 @@
 `tests/test_embed.py` e `tests/test_rag.py` (chunk, RRF, filtro, min_score, k, store em memória).
 
 ---
-_Última verificação: jun/2026 (busca web/context7). Reverifique modelos, preços, endpoints, headers e versões de SDK na próxima manutenção — ver CLAUDE.md._
+_Última verificação: 2026-06-28 (Context7 `/googleapis/python-genai`, `/openai/openai-python`;
+web). embed_content/gemini-embedding-001, text-embedding-3-*, pgvector `<=>`/HNSW,
+rank-bm25, $vectorSearch sem mudança. Reranking atualizado — ver seção abaixo._
 
 ## Reranking (atualizar quando mudar modelos/SDK)
 
 `jangada_ai/rag/rerank.py` — `Reranker.cohere/voyage/fn` + `RAG(reranker=, fetch_k=)`.
 
 Pesquisar nas docs oficiais ao manter:
-- **Cohere Rerank**: modelo atual (hoje `rerank-v3.5`) e shape da resposta
+- **Cohere Rerank**: default da lib = `rerank-v3.5` (estável). Shape da resposta
   (`resp.results[].index` / `.relevance_score`); `ClientV2` vs `Client` por versão
-  do SDK. https://docs.cohere.com/docs/rerank
-- **Voyage Rerank**: modelo atual (hoje `rerank-2`) e `client.rerank(query, docs,
-  model)` → `.results[].index/.relevance_score`. https://docs.voyageai.com/docs/reranker
+  do SDK. ⚠️ A Cohere lançou **`rerank-v4.0`** (11/12/2025) — multilíngue, janela
+  32K — mas só em **duas variantes** (`rerank-v4.0-pro` e `rerank-v4.0-fast`); NÃO
+  há um id "puro" `rerank-v4.0`. Por isso o default segue `rerank-v3.5`: trocar
+  exige escolher variante (custo×qualidade) — decisão humana. A forma atual no SDK
+  é `client.v2.rerank(...)`; `co.rerank(...)` ainda funciona. Novo param
+  `max_tokens_per_doc` (default 4096). https://docs.cohere.com/docs/rerank
+- **Voyage Rerank**: default da lib = **`rerank-2.5`** (atualizado em 2026-06-28; era
+  `rerank-2`). `rerank-2.5`/`rerank-2.5-lite` (lançados 11/08/2025) são sucessores
+  diretos — mesma API e mesmo preço/token, janela 32K e maior acurácia, com
+  instruction-following opcional. `client.rerank(query, docs, model)` →
+  `.results[].index/.relevance_score` (param de corte é **`top_k`**, não `top_n`).
+  https://docs.voyageai.com/docs/reranker
 - Extra `jangada-ai[rerank]` (cohere, voyageai) — bumpar versões mínimas se a API
   mudar. Imports são preguiçosos (dentro do scorer).
+- _Defaults travados em `tests/test_rerank.py` (`test_voyage_default_model_atual`,
+  `test_cohere_default_model_atual`) — atualize-os junto ao trocar o default._
 - Invariante: o reranker reordena `SearchResult` e seta `.score` = score do reranker;
   o RAG busca `fetch_k` (default k*4) antes de reordenar para `k`.
 

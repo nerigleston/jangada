@@ -1,6 +1,9 @@
 """Reranking de RAG: reordena candidatos por relevância (sem deps externas)."""
 from __future__ import annotations
 
+import sys
+import types
+
 from jangada_ai.rag import RAG, Reranker, InMemoryVectorStore
 from jangada_ai.rag.store import Chunk, SearchResult
 
@@ -43,6 +46,51 @@ def test_rag_search_usa_reranker():
     out = rag.search("gato", k=1, mode="vector")
     assert len(out) == 1
     assert "rato" in out[0].chunk.content   # reranker trouxe o trecho com 'rato' ao topo
+
+
+class _FakeRerankResp:
+    def __init__(self, n):
+        Res = types.SimpleNamespace
+        self.results = [Res(index=i, relevance_score=1.0 / (i + 1)) for i in range(n)]
+
+
+def _fake_module(name, capture, *, client_attr, rerank_is_method):
+    """Cria um módulo SDK falso que captura o `model` passado ao rerank."""
+    mod = types.ModuleType(name)
+
+    class _Client:
+        def __init__(self, *a, **k):
+            pass
+
+        def rerank(self, *a, **k):
+            capture["model"] = k.get("model")
+            docs = k.get("documents") or (a[1] if len(a) > 1 else [])
+            return _FakeRerankResp(len(docs))
+
+    setattr(mod, client_attr, _Client)
+    return mod
+
+
+def test_voyage_default_model_atual(monkeypatch):
+    """O default do Voyage acompanha o modelo atual recomendado (rerank-2.5)."""
+    capture: dict = {}
+    monkeypatch.setitem(
+        sys.modules, "voyageai", _fake_module("voyageai", capture, client_attr="Client", rerank_is_method=True)
+    )
+    monkeypatch.setenv("VOYAGE_API_KEY", "x")
+    Reranker.voyage().rerank("q", _results(("a", 0.1), ("b", 0.2)))
+    assert capture["model"] == "rerank-2.5"
+
+
+def test_cohere_default_model_atual(monkeypatch):
+    """O default do Cohere é o `rerank-v3.5` (estável; v4.0 fica opcional)."""
+    capture: dict = {}
+    monkeypatch.setitem(
+        sys.modules, "cohere", _fake_module("cohere", capture, client_attr="ClientV2", rerank_is_method=True)
+    )
+    monkeypatch.setenv("COHERE_API_KEY", "x")
+    Reranker.cohere().rerank("q", _results(("a", 0.1), ("b", 0.2)))
+    assert capture["model"] == "rerank-v3.5"
 
 
 def test_rag_rerank_false_desliga():
