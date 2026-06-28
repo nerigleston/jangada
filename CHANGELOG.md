@@ -8,6 +8,19 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.0.2] — 2026-06-28
+
+Manutenção da tabela de preços (`pricing.py`). Apenas dados aproximados de custo —
+nenhuma mudança de API ou comportamento.
+
+### Added
+- Preços dos modelos abertos servidos pela Groq, antes sem entrada (caíam em
+  `cost=None`): **`gpt-oss-20b`** (0.075/0.30) e **`gpt-oss-120b`** (0.15/0.60) USD
+  por 1M tokens. São os alvos de migração recomendados pela Groq para os modelos
+  `llama-3.1-8b-instant` e `llama-3.3-70b-versatile`, **deprecados em 17/06/2026**
+  (free/dev-tier). Os llama deprecados seguem precificados (não há data de shutdown
+  confirmada). Custos aproximados — não billing.
+
 ## [1.0.1] — 2026-06-28
 
 Manutenção da tabela de preços (`pricing.py`). Apenas dados aproximados de custo —

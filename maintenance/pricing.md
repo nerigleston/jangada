@@ -105,16 +105,36 @@ Mudanças aplicadas (PATCH v1.0.1):
 - **NOVO** `gpt-5.4` `2.50/15.00`, `gpt-5.4-mini` `0.75/4.50`, `gpt-5.5` `5.00/30.00`. [pricepertoken, devtk.ai, morphllm]
 
 Pendências (NÃO alteradas — precisam de confirmação na fonte oficial / decisão humana):
-- **Groq deprecou (17/06/2026)** `llama-3.1-8b-instant`, `llama-3.3-70b-versatile`,
-  `meta-llama/llama-4-scout` no free/dev-tier — são modelos DEFAULT da lib. EOL/shutdown
-  NÃO confirmado (página de deprecations bloqueada). Não removi nada. [console.groq.com/docs/deprecations — reconfirmar]
+- **Groq deprecou (17/06/2026)** `llama-3.1-8b-instant` e `llama-3.3-70b-versatile`
+  no free/dev-tier (enterprise com committed-spend não afetado). EOL/shutdown NÃO
+  confirmado (página de deprecations dá 403 no proxy). **NÃO removi** os preços dos
+  llama (seguem válidos até o shutdown). `meta-llama/llama-4-scout` **NÃO** está na
+  lista de deprecados — segue no lineup de produção (correção do relato anterior).
+  Reconfirmar shutdown em [console.groq.com/docs/deprecations]. Decisão humana: trocar
+  os exemplos/docs que ainda usam os llama deprecados para `gpt-oss-*` (não fiz —
+  ainda funcionam e não há data de shutdown).
+- `qwen/qwen3.6-27b` (3º alvo de migração recomendado): só achei preço **blended
+  $0.84/1M** — sem split input/output confirmado. NÃO adicionado (precisa da fonte). [pricepertoken]
 - **Tiers de contexto longo** (>200k Gemini 2.5-pro = 2.50/15; >270k GPT-5.x ~2x) NÃO
   modelados — a tabela é single-tier (subfatura prompts grandes). Decidir se vale modelar.
 - `gpt-5.1` preço incerto / possível deprecação — não adicionado.
 - `claude-mythos-5` (10/50, limited availability/Project Glasswing) — não adicionado (não é GA público).
-- `gpt-oss-120b` output em conflito ($0.60 vs $0.75); `gemini-3.1-pro` id exato (vs `-preview`) a confirmar.
+- `gemini-3.1-pro` id exato (vs `-preview`) a confirmar.
+
+## Verificação 2026-06-28 (2ª passada — manutenção diária)
+
+Foco nas pendências do v1.0.1. Achados:
+- **RESOLVIDO** o conflito de output do `gpt-oss-120b` → **$0.15/$0.60** (confirmado em
+  múltiplas fontes; o $0.75 anterior estava errado). Adicionado também `gpt-oss-20b`
+  **$0.075/$0.30**. Ambos são os alvos de migração recomendados pela Groq para os
+  llama deprecados (17/06/2026) e antes caíam em `cost=None`. (PATCH v1.0.2)
+  [console.groq.com/docs/model/openai/gpt-oss-120b, pricepertoken, cloudzero/groq-pricing, groq.com/pricing]
+- **CORRIGIDO RELATO**: `meta-llama/llama-4-scout` NÃO foi deprecado — segue no lineup
+  de produção da Groq (o v1.0.1 o listou como deprecado por engano).
+- Demais preços existentes reconfirmados sem mudança na 1ª passada (v1.0.1, acima).
 
 ---
-_Última verificação: 2026-06-28 (busca web). Preços de áudio (transcrição
-por minuto) confirmados: OpenAI $0.006/$0.003/min, Groq $0.111/$0.04/h. Reverifique
-modelos, preços, endpoints, headers e versões de SDK na próxima manutenção — ver CLAUDE.md._
+_Última verificação: 2026-06-28 (2ª passada, busca web — pendências do v1.0.1).
+Preços de áudio (transcrição por minuto) confirmados: OpenAI $0.006/$0.003/min,
+Groq $0.111/$0.04/h. Reverifique modelos, preços, endpoints, headers e versões de
+SDK na próxima manutenção — ver CLAUDE.md._

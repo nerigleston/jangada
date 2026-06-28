@@ -81,8 +81,12 @@ def compute_cost(model: str, usage: dict | None) -> float | None:
 # vencer gpt-4o). Verificado jun/2026 — confira a página de preços do provider.
 
 # Groq (aprox.)
-register_price(r"llama-3\.1-8b", 0.05, 0.08)
-register_price(r"llama-3\.3-70b", 0.59, 0.79)
+register_price(r"llama-3\.1-8b", 0.05, 0.08)             # deprecado 17/06/2026 — migrar p/ gpt-oss-20b
+register_price(r"llama-3\.3-70b", 0.59, 0.79)            # deprecado 17/06/2026 — migrar p/ gpt-oss-120b
+# Modelos abertos da OpenAI servidos pela Groq (IDs vêm como "openai/gpt-oss-*").
+# São os ALVOS de migração recomendados pela Groq p/ os llama deprecados.
+register_price(r"gpt-oss-20b", 0.075, 0.30)              # Groq $0.075/$0.30
+register_price(r"gpt-oss-120b", 0.15, 0.60)             # Groq $0.15/$0.60 (flagship aberto)
 
 # Anthropic (Claude 4.x / 5.x)
 register_price(r"claude-haiku", 1.00, 5.00)                # Haiku 4.5

@@ -23,6 +23,10 @@ from jangada_ai.pricing import (
     ("gpt-5.4", (2.50, 15.00)),             # específico vence gpt-5
     ("gpt-5.4-mini", (0.75, 4.50)),         # mini vence gpt-5.4
     ("gpt-5.5", (5.00, 30.00)),             # flagship vence gpt-5
+    ("openai/gpt-oss-20b", (0.075, 0.30)),  # Groq (ID qualificado por provedor)
+    ("openai/gpt-oss-120b", (0.15, 0.60)),  # 120b não colide com o 20b
+    ("llama-3.1-8b-instant", (0.05, 0.08)), # ainda precificado (deprecado, não removido)
+    ("llama-3.3-70b-versatile", (0.59, 0.79)),
     ("claude-opus-4-8", (5.00, 25.00)),     # Opus 4.8 (não o legado 15/75)
     ("claude-haiku-4-5", (1.00, 5.00)),
     ("claude-fable-5", (10.00, 50.00)),     # Fable 5 (não cai em claude-opus/sonnet/haiku)
