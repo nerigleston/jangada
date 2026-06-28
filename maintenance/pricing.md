@@ -104,17 +104,31 @@ Mudanças aplicadas (PATCH v1.0.1):
 - **NOVO** `gemini-3.1-pro` `2.00/12.00` (≤200k). [metacto, tokenmix, aipricing.guru]
 - **NOVO** `gpt-5.4` `2.50/15.00`, `gpt-5.4-mini` `0.75/4.50`, `gpt-5.5` `5.00/30.00`. [pricepertoken, devtk.ai, morphllm]
 
+Mudanças aplicadas (PATCH v1.0.2 — 2ª passada do dia 2026-06-28):
+- **NOVO** `gpt-oss-20b` `0.075/0.30` e `gpt-oss-120b` `0.15/0.60` (Groq). São os
+  substitutos que o Groq **recomenda** para os llama depreciados (ver abaixo) e a
+  lib já os referencia no fallback de structured output, mas caíam em `cost=None`.
+  Resolve o conflito do output do 120b: a fonte oficial Groq é **$0.60** (o $0.75
+  era de outro provedor). [groq.com/blog/gpt-oss-improvements-prompt-caching-and-lower-pricing, groq.com/pricing]
+- **CONFIRMADO sem mudança**: header beta MCP da Anthropic segue
+  `anthropic-beta: mcp-client-2025-11-20` (não mudou). [docs.anthropic.com/en/docs/agents-and-tools/mcp-connector]
+
 Pendências (NÃO alteradas — precisam de confirmação na fonte oficial / decisão humana):
-- **Groq deprecou (17/06/2026)** `llama-3.1-8b-instant`, `llama-3.3-70b-versatile`,
-  `meta-llama/llama-4-scout` no free/dev-tier — são modelos DEFAULT da lib. EOL/shutdown
-  NÃO confirmado (página de deprecations bloqueada). Não removi nada. [console.groq.com/docs/deprecations — reconfirmar]
+- **Groq deprecou (17/06/2026)** `llama-3.1-8b-instant` e `llama-3.3-70b-versatile`
+  no free/dev-tier (enterprise com committed-spend não afetado). Ainda funcionam;
+  **EOL/shutdown NÃO confirmado**. NÃO removi os preços (modelos ainda existem); só
+  adicionei comentário de aviso no `pricing.py` e os substitutos gpt-oss. Migração
+  recomendada pelo Groq: `gpt-oss-20b` (← 8b) e `gpt-oss-120b`/`qwen/qwen3.6-27b`
+  (← 70b). [console.groq.com/docs/deprecations — reconfirmar shutdown]
+- `qwen/qwen3.6-27b` (substituto recomendado do 70b): **preço NÃO confirmado** na
+  fonte oficial Groq — não adicionado. Confirmar em groq.com/pricing.
 - **Tiers de contexto longo** (>200k Gemini 2.5-pro = 2.50/15; >270k GPT-5.x ~2x) NÃO
   modelados — a tabela é single-tier (subfatura prompts grandes). Decidir se vale modelar.
 - `gpt-5.1` preço incerto / possível deprecação — não adicionado.
 - `claude-mythos-5` (10/50, limited availability/Project Glasswing) — não adicionado (não é GA público).
-- `gpt-oss-120b` output em conflito ($0.60 vs $0.75); `gemini-3.1-pro` id exato (vs `-preview`) a confirmar.
+- `gemini-3.1-pro` id exato (vs `-preview`) a confirmar.
 
 ---
-_Última verificação: 2026-06-28 (busca web). Preços de áudio (transcrição
+_Última verificação: 2026-06-28 (busca web, 2ª passada). Preços de áudio (transcrição
 por minuto) confirmados: OpenAI $0.006/$0.003/min, Groq $0.111/$0.04/h. Reverifique
 modelos, preços, endpoints, headers e versões de SDK na próxima manutenção — ver CLAUDE.md._

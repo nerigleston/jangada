@@ -14,6 +14,8 @@ from jangada_ai.pricing import (
 
 @pytest.mark.parametrize("model,esperado", [
     ("gpt-4o-mini", (0.15, 0.60)),          # NÃO pode pegar o preço do gpt-4o
+    ("openai/gpt-oss-20b", (0.075, 0.30)),  # Groq (id qualificado por provedor)
+    ("openai/gpt-oss-120b", (0.15, 0.60)),  # 120b não casa com a regra do 20b
     ("gpt-4o", (2.50, 10.00)),
     ("gpt-4.1", (2.00, 8.00)),
     ("gpt-4.1-mini", (0.40, 1.60)),
