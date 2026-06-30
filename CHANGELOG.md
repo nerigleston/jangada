@@ -24,6 +24,20 @@ Document AI**.
   URL, caminho, bytes, `ImagePart` ou dict `document` da API.
 - **Transcrição (Voxtral)**: `transcribe()`/`atranscribe()` no provider Mistral.
 - Preços Mistral no `prices.json` (large/medium/small/ministral/codestral/embed).
+## [1.1.2] — 2026-06-28
+
+Manutenção: modelo de rerank do Voyage atualizado para o atual. Sem mudança de API.
+
+### Changed
+- `Reranker.voyage()` agora usa `rerank-2.5` por padrão (era `rerank-2`). O
+  `rerank-2.5` é o sucessor direto recomendado pela Voyage (mesma API e mesmo
+  preço por token, com janela de 32K e maior acurácia). Quem fixava `model=` não é
+  afetado. Docs (`docs/rag.md`) e `jangada-doc` (PT/EN) atualizados.
+
+### Notes
+- `Reranker.cohere()` mantém `rerank-v3.5` (estável). A Cohere lançou o `rerank-v4.0`
+  (variantes `-pro`/`-fast`); a escolha de variante fica como decisão futura — ver
+  `maintenance/embeddings-rag.md`.
 
 ## [1.1.1] — 2026-06-28
 

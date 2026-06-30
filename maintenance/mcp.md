@@ -64,4 +64,9 @@ O `MCPClient` cobre todos os primitivos, não só tools:
 contra um servidor MCP **real** antes de confiar (é beta).
 
 ---
-_Última verificação: jun/2026 (busca web/context7). Reverifique modelos, preços, endpoints, headers e versões de SDK na próxima manutenção — ver CLAUDE.md._
+_Última verificação: 2026-06-28. Header beta MCP da Anthropic **reconfirmado** em
+`anthropic-beta: mcp-client-2025-11-20` (ativo; o `2025-04-04` está deprecado) —
+fonte: platform.claude.com/docs/agents-and-tools/mcp-connector. SDK `mcp`: na v2 o
+`uri` de `read_resource` aceita `str` puro (a lib ainda coage via `AnyUrl`, segue
+ok). Reverifique modelos, endpoints, headers e versões de SDK na próxima
+manutenção — ver CLAUDE.md._
