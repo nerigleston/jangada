@@ -147,6 +147,36 @@
       "output": 7.5
     },
     {
+      "pattern": "mistral-large",
+      "input": 0.5,
+      "output": 1.5
+    },
+    {
+      "pattern": "mistral-small",
+      "input": 0.15,
+      "output": 0.6
+    },
+    {
+      "pattern": "ministral-8b",
+      "input": 0.15,
+      "output": 0.15
+    },
+    {
+      "pattern": "ministral-3b",
+      "input": 0.1,
+      "output": 0.1
+    },
+    {
+      "pattern": "codestral",
+      "input": 0.3,
+      "output": 0.9
+    },
+    {
+      "pattern": "mistral-embed",
+      "input": 0.1,
+      "output": 0.0
+    },
+    {
       "pattern": "glm-5",
       "input": 0.95,
       "output": 3.0

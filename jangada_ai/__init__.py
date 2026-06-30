@@ -26,6 +26,9 @@ from .message import (
     Image,
     ImagePart,
     Message,
+    OCRImage,
+    OCRPage,
+    OCRResult,
     TextPart,
     ToolCall,
     ToolCallPart,
@@ -77,6 +80,9 @@ __all__ = [
     "Template",
     "Message",
     "Completion",
+    "OCRResult",
+    "OCRPage",
+    "OCRImage",
     "Image",
     "ImagePart",
     "TextPart",
@@ -125,4 +131,4 @@ __all__ = [
     "apply_profile",
     "register_profile",
 ]
-__version__ = "1.1.1"
+__version__ = "1.2.0"

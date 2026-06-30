@@ -167,3 +167,39 @@ class Completion:
 
     def __str__(self) -> str:  # pragma: no cover
         return self.text
+
+
+@dataclass
+class OCRImage:
+    """Imagem extraída de uma página pelo OCR (com bounding box, se houver)."""
+    id: str
+    top_left_x: int | None = None
+    top_left_y: int | None = None
+    bottom_right_x: int | None = None
+    bottom_right_y: int | None = None
+    base64: str | None = None  # preenchido só com include_images=True
+
+
+@dataclass
+class OCRPage:
+    """Uma página do resultado de OCR: markdown + imagens + dimensões."""
+    index: int
+    markdown: str
+    images: list[OCRImage] = field(default_factory=list)
+    dimensions: dict | None = None  # {"dpi", "height", "width"}
+
+
+@dataclass
+class OCRResult:
+    """Resultado normalizado de OCR (Document AI). `text` é o markdown de TODAS as
+    páginas concatenado; `pages` traz cada página com imagens/dimensões; `raw` é a
+    resposta nativa do SDK; `usage` traz a contagem de páginas processadas."""
+    text: str
+    pages: list[OCRPage]
+    model: str
+    provider: str
+    raw: Any = None
+    usage: dict | None = None  # {"pages": N}
+
+    def __str__(self) -> str:  # pragma: no cover
+        return self.text

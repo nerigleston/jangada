@@ -108,5 +108,16 @@ class Provider(ABC):
             f"O provider '{self.name}' não gera embeddings.", provider=self.name,
         )
 
+    # --- OCR / Document AI (capacidade opcional; só Mistral suporta hoje) ---
+    def ocr(self, source: Any, **opts: Any) -> Any:
+        raise UnsupportedError(
+            f"O provider '{self.name}' não faz OCR.", provider=self.name,
+        )
+
+    async def aocr(self, source: Any, **opts: Any) -> Any:
+        raise UnsupportedError(
+            f"O provider '{self.name}' não faz OCR.", provider=self.name,
+        )
+
     def __repr__(self) -> str:  # pragma: no cover
         return f"<{self.__class__.__name__} model={self.model!r}>"

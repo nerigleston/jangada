@@ -471,6 +471,25 @@ class LLM:
         vetores = await self.provider.aembed([texts] if single else list(texts), task=task, **opts)
         return vetores[0] if single else vetores
 
+    # ----- OCR / Document AI -----
+    def ocr(self, source, *, pages=None, include_images: bool = False, **opts):
+        """Extrai texto (markdown), imagens e bounding boxes de um documento.
+
+        `source` pode ser uma URL, caminho de arquivo, bytes, um `ImagePart` ou um
+        dict no formato `document` da API. `pages` limita as páginas (lista de
+        índices, base 0); `include_images=True` retorna o base64 das imagens.
+        Retorna um `OCRResult` (`.text` = markdown de todas as páginas; `.pages`).
+
+        Suportado só na Mistral (`mistral-ocr-latest`). Outros providers levantam
+        `UnsupportedError`.
+        """
+        return self.provider.ocr(source, pages=pages, include_images=include_images, **opts)
+
+    async def aocr(self, source, *, pages=None, include_images: bool = False, **opts):
+        """Versão async de :meth:`ocr`."""
+        return await self.provider.aocr(
+            source, pages=pages, include_images=include_images, **opts)
+
     # ----- texto -----
     def complete(self, prompt, *, system=None, history=None, images=None, files=None,
                  tools=None, tool_choice=None, mcp_servers=None, params=None, **variables) -> Completion:

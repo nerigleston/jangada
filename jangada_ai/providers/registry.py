@@ -73,6 +73,12 @@ def _vertex() -> type[Provider]:
     return VertexProvider
 
 
+def _mistral() -> type[Provider]:
+    from .mistral import MistralProvider
+
+    return MistralProvider
+
+
 register("anthropic", _anthropic)
 register("openai", _openai)
 register("groq", _groq)
@@ -81,3 +87,4 @@ register("openrouter", _openrouter)
 register("azure", _azure)        # Azure OpenAI (deployment como model)
 register("bedrock", _bedrock)    # AWS Bedrock (Converse API)
 register("vertex", _vertex)      # Vertex AI (Gemini no Google Cloud)
+register("mistral", _mistral)    # Mistral (SDK oficial mistralai)

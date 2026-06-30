@@ -38,19 +38,22 @@ por falta de credencial. Então é seguro rodar com só as chaves que você tem.
 | `ANTHROPIC_API_KEY` | Anthropic |
 | `GROQ_API_KEY` | Groq |
 | `GEMINI_API_KEY` (ou `GOOGLE_API_KEY`) | Gemini |
+| `MISTRAL_API_KEY` | Mistral |
 
 ### Modelos (opcionais — têm default)
 | Env | Default | Usado em |
 |---|---|---|
-| `OPENAI_MODEL` / `ANTHROPIC_MODEL` / `GROQ_MODEL` / `GEMINI_MODEL` | gpt-4o-mini / claude-haiku-4-5-20251001 / llama-3.3-70b-versatile / gemini-2.5-flash | texto, tools, vision |
-| `OPENAI_EMBED_MODEL` / `GEMINI_EMBED_MODEL` | text-embedding-3-small / text-embedding-004 | embeddings |
-| `OPENAI_STT_MODEL` / `GROQ_STT_MODEL` / `GEMINI_STT_MODEL` | gpt-4o-transcribe / whisper-large-v3-turbo / gemini-2.5-flash | transcrição |
+| `OPENAI_MODEL` / `ANTHROPIC_MODEL` / `GROQ_MODEL` / `GEMINI_MODEL` / `MISTRAL_MODEL` | gpt-4o-mini / claude-haiku-4-5-20251001 / llama-3.3-70b-versatile / gemini-2.5-flash / mistral-small-latest | texto, tools, vision |
+| `OPENAI_EMBED_MODEL` / `GEMINI_EMBED_MODEL` / `MISTRAL_EMBED_MODEL` | text-embedding-3-small / text-embedding-004 / mistral-embed | embeddings |
+| `OPENAI_STT_MODEL` / `GROQ_STT_MODEL` / `GEMINI_STT_MODEL` / `MISTRAL_STT_MODEL` | gpt-4o-transcribe / whisper-large-v3-turbo / gemini-2.5-flash / voxtral-mini-latest | transcrição |
+| `MISTRAL_OCR_MODEL` | mistral-ocr-latest | OCR / Document AI |
 
 ### Arquivos / recursos (habilitam testes específicos)
 | Env | Habilita |
 |---|---|
 | `LIVE_AUDIO_FILE=/caminho/audio.mp3` | `test_live_capabilities.py::test_transcribe` |
 | `LIVE_IMAGE_FILE=/caminho/img.png` | `test_live_capabilities.py::test_vision` |
+| `LIVE_OCR_FILE=/caminho/doc.pdf` (ou `LIVE_OCR_URL=...`) | `test_live_mistral.py` (OCR; default usa um PDF público de 1 página) |
 | `LIVE_MCP_URL=https://seu-mcp/sse` (+ `LIVE_MCP_TOKEN`) | `test_live_mcp.py::test_mcp_remoto_serverside` |
 | `JANGADA_OBSERVABILITY_API_KEY=lobs_...` (chave do projeto) | `test_live_observability.py` (ingest real no backend). Endpoint via `JANGADA_OBSERVABILITY_ENDPOINT`, default `https://api.jangada.dev.br` |
 | `COHERE_API_KEY` / `VOYAGE_API_KEY` | reranking real em `test_live_rag_advanced.py` (sem a chave, esses 2 casos pulam) |
@@ -61,8 +64,11 @@ por falta de credencial. Então é seguro rodar com só as chaves que você tem.
   `acomplete`, template `{{ }}` e custo/usage. Nos 4 providers.
 - **`test_live_tools.py`** — function calling round-trip (modelo pede a tool →
   executamos → reenviamos → resposta final com o resultado).
-- **`test_live_capabilities.py`** — embeddings (OpenAI/Gemini), transcrição e
-  vision (estes dois só com `LIVE_AUDIO_FILE` / `LIVE_IMAGE_FILE`).
+- **`test_live_capabilities.py`** — embeddings (OpenAI/Gemini/Mistral), transcrição
+  e vision (estes dois só com `LIVE_AUDIO_FILE` / `LIVE_IMAGE_FILE`).
+- **`test_live_mistral.py`** — OCR / Document AI real (Mistral): `ocr()`/`aocr()`
+  num PDF (markdown por página, índices, `include_images`). Default usa um PDF
+  público de 1 página; sobrescreva com `LIVE_OCR_FILE`/`LIVE_OCR_URL`.
 - **`test_live_agents.py`** — `Agent` real: tool async no `arun`, `history`
   multi-turno, `astream` e servidor A2A (`A2AHandler`/`build_a2a_app`).
 - **`test_live_cache.py`** — `SemanticCache` com embeddings reais: paráfrase
@@ -109,3 +115,9 @@ por falta de credencial. Então é seguro rodar com só as chaves que você tem.
 - **Embedding do Gemini**: `gemini-embedding-001` (o `text-embedding-004` dá 404).
 - **Validado end-to-end** (jun/2026): transcrição `.m4a`, visão+`parse` de nota
   fiscal e MCP remoto real (egestor) — incluindo `run_agent` chamando as tools.
+- **Mistral validado end-to-end** (jun/2026, `mistralai 2.5.0`): texto, tools,
+  `parse`, stream, embeddings (`mistral-embed`), transcrição (Voxtral), vision,
+  **OCR** (`mistral-ocr-latest`) e agents/A2A — 18 testes verdes. Nuance: na
+  `mistralai>=2` o `from mistralai import Mistral` **não** existe; é
+  `from mistralai.client import Mistral` (o provider tenta os dois, então funciona
+  nas duas versões).

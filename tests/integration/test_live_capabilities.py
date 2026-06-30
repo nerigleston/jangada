@@ -14,7 +14,7 @@ from ._live import live_embedder, live_llm, live_stt
 pytestmark = pytest.mark.integration
 
 
-@pytest.mark.parametrize("provider", ["openai", "gemini"])
+@pytest.mark.parametrize("provider", ["openai", "gemini", "mistral"])
 def test_embed_um_e_lista(provider):
     emb = live_embedder(provider)
     vec = emb.embed("jangada é uma camada fina sobre LLMs")
@@ -24,7 +24,7 @@ def test_embed_um_e_lista(provider):
     assert len(vecs) == 3 and all(isinstance(v, list) for v in vecs)
 
 
-@pytest.mark.parametrize("provider", ["openai", "groq", "gemini"])
+@pytest.mark.parametrize("provider", ["openai", "groq", "gemini", "mistral"])
 def test_transcribe(provider):
     caminho = os.environ.get("LIVE_AUDIO_FILE")
     if not caminho:
@@ -34,7 +34,7 @@ def test_transcribe(provider):
     assert out.text.strip()
 
 
-@pytest.mark.parametrize("provider", ["openai", "gemini", "anthropic", "groq"])
+@pytest.mark.parametrize("provider", ["openai", "gemini", "anthropic", "groq", "mistral"])
 def test_vision(provider):
     caminho = os.environ.get("LIVE_IMAGE_FILE")
     if not caminho:

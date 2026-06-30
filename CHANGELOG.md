@@ -8,6 +8,23 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.2.0] — 2026-06-29
+
+Novo provider **Mistral** (SDK oficial `mistralai`) e nova capacidade **OCR /
+Document AI**.
+
+### Added
+- **Provider `mistral`** (`jangada-ai[mistral]`): texto, vision, streaming,
+  structured output (helper nativo `chat.parse`), function calling e embeddings
+  (`mistral-embed`). MCP server-side não é suportado (use client-side ou
+  Anthropic/OpenAI/Groq). Env `MISTRAL_API_KEY`.
+- **OCR / Document AI** — nova capacidade opcional `LLM.ocr()`/`aocr()`
+  (`mistral-ocr-latest`): PDF/imagem → markdown por página, bounding boxes e
+  imagens extraídas. Novos tipos `OCRResult`/`OCRPage`/`OCRImage`. `source` aceita
+  URL, caminho, bytes, `ImagePart` ou dict `document` da API.
+- **Transcrição (Voxtral)**: `transcribe()`/`atranscribe()` no provider Mistral.
+- Preços Mistral no `prices.json` (large/medium/small/ministral/codestral/embed).
+
 ## [1.1.1] — 2026-06-28
 
 Preço passa a morar **só no JSON** — fonte única. Sem mudança de API/comportamento.

@@ -10,11 +10,11 @@
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/nerigleston/jangada-docs/blob/main/examples/notebooks/jangada_quickstart.ipynb)
 
 Uma camada fina e adaptável sobre os SDKs de LLM. Uma jangada leve que te leva
-entre **Anthropic, OpenAI, Groq e Gemini** sem trocar o leme: você muda
+entre **Anthropic, OpenAI, Groq, Gemini e Mistral** sem trocar o leme: você muda
 `provider / model / api_key` e o resto do código continua igual.
 
 ```bash
-pip install "jangada-ai[anthropic]"     # ou [openai] / [groq] / [gemini] / [all]
+pip install "jangada-ai[anthropic]"     # ou [openai] / [groq] / [gemini] / [mistral] / [all]
 ```
 
 ```python
@@ -60,9 +60,10 @@ quando você troca de modelo. A jangada resolve estes:
 - **Detecção de objetos sem amarrar a um provider.** `detect_objects()` devolve
   bounding boxes em pixels e funciona em qualquer modelo com visão (vision +
   structured output), não só no Gemini.
-- **Transcrição de áudio onde dá.** `transcribe()` cobre OpenAI, Groq e Gemini
-  (Anthropic não aceita áudio na API) — com a mesma interface e o mesmo
-  fallback das outras chamadas.
+- **Transcrição de áudio onde dá.** `transcribe()` cobre OpenAI, Groq, Gemini e
+  Mistral/Voxtral (Anthropic não aceita áudio na API) — com a mesma interface e o
+  mesmo fallback das outras chamadas. A Mistral ainda faz **OCR/Document AI**
+  (`ocr()`): PDF/imagem → markdown por página + bounding boxes.
 - **Documentos nem sempre precisam de vision.** docx/pdf/csv/xlsx têm o texto
   embutido: a jangada extrai localmente (mais barato, roda em modelo sem visão)
   e só usa vision quando você pede ou quando o PDF é escaneado.
