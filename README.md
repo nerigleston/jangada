@@ -1,17 +1,21 @@
-<p align="center">
-  <img src="https://raw.githubusercontent.com/nerigleston/jangada-docs/main/assets/logo-full.png" alt="Jangada AI" width="420">
-</p>
+[![Jangada AI](https://raw.githubusercontent.com/nerigleston/jangada-docs/main/assets/logo-full.png)](https://raw.githubusercontent.com/nerigleston/jangada-docs/main/assets/logo-full.png)
 
 # jangada 🛶
 
 > **Camada fina PT-BR sobre os SDKs de LLM: troque de provider sem mudar o código, com observability nativa em 1 linha no `.env`.**
 
-[![PyPI](https://img.shields.io/pypi/v/jangada-ai)](https://pypi.org/project/jangada-ai/)
+<div align="center">
+
+[![PyPI](https://img.shields.io/pypi/v/jangada-ai?color=0d9488&label=PyPI)](https://pypi.org/project/jangada-ai/)
+[![Python](https://img.shields.io/pypi/pyversions/jangada-ai?color=0d9488)](https://pypi.org/project/jangada-ai/)
+[![License](https://img.shields.io/github/license/nerigleston/jangada?color=0d9488)](LICENSE)
+[![Downloads](https://img.shields.io/pypi/dm/jangada-ai?color=0d9488)](https://pypi.org/project/jangada-ai/)
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/nerigleston/jangada-docs/blob/main/examples/notebooks/jangada_quickstart.ipynb)
 
+</div>
+
 Uma camada fina e adaptável sobre os SDKs de LLM. Uma jangada leve que te leva
-entre **Anthropic, OpenAI, Groq, Gemini e Mistral** sem trocar o leme: você muda
-`provider / model / api_key` e o resto do código continua igual.
+entre **Anthropic, OpenAI, Groq, Gemini e Mistral** sem trocar o leme: você muda `provider / model / api_key` e o resto do código continua igual.
 
 ```bash
 pip install "jangada-ai[anthropic]"     # ou [openai] / [groq] / [gemini] / [mistral] / [all]
@@ -36,43 +40,86 @@ LLM("anthropic", "claude-opus-4-8").with_fallback(LLM("openai", "gpt-4o-mini"))
 A mesma API (`complete`/`parse`/`stream`, sync e async) vale para os 4 — com
 templates `{{ }}`, structured output, vision, tools/MCP, retry e fallback.
 
+## Onde a jangada se encaixa
+
+Existem ótimas libs de abstração de LLM por aí — esta tabela é uma comparação de alto nível, não uma auditoria completa de cada projeto. Use como ponto de partida, não como veredito final.
+
+| | jangada | LiteLLM | LangChain |
+|---|:---:|:---:|:---:|
+| Normaliza parâmetros por **modelo específico** (ex: `gpt-5` vs `gpt-4o`), não só por provider | ✅ | ⚠️ parcial | ⚠️ parcial |
+| Retry + fallback com semântica de erro clara | ✅ | ✅ | ⚠️ requer `RunnableWithFallbacks` |
+| Custo estimado em toda resposta | ✅ | ✅ | ⚠️ requer callback próprio |
+| RAG híbrido (BM25 + vetorial + RRF) nativo | ✅ | ❌ | ✅ (via integrações) |
+| Observability em 1 linha no `.env`, sem instrumentar código | ✅ | ⚠️ requer proxy/gateway | ⚠️ requer LangSmith |
+| Documentação em PT-BR | ✅ | ❌ | ❌ |
+| MCP nativo (server-side + cliente/agente próprio) | ✅ | ⚠️ parcial | ⚠️ via LangGraph |
+| Foco | lib leve, embutida no seu código | gateway/proxy de produção | orquestração de agentes |
+
+Se você precisa de um **gateway self-hosted com múltiplos times, budgets e virtual keys**, o LiteLLM Proxy provavelmente serve melhor. Se você quer **orquestração complexa de agentes com grafos de estado**, o LangChain/LangGraph tem mais peças prontas. A jangada mira no meio-termo: uma lib fina que você importa direto no seu backend, sem subir um serviço extra, com as nuances de cada modelo já resolvidas.
+
+## Sumário
+
+- [Por que existe (as nuances que ela resolve)](#por-que-existe-as-nuances-que-ela-resolve)
+- [Cookbook](#cookbook-receitas-prontas)
+- [Documentação](#documentação)
+- [Instalação](#instalação)
+- [Chaves de API e `.env`](#chaves-de-api-e-env)
+- [Parâmetros de geração](#parâmetros-de-geração)
+- [Structured output](#structured-output)
+- [Vision](#vision)
+- [Tools (function calling)](#tools-function-calling)
+- [MCP](#mcp-model-context-protocol)
+- [Detecção de objetos](#detecção-de-objetos)
+- [RAG](#rag-embeddings--busca-vetorialhíbrida)
+- [Transcrição de áudio](#transcrição-de-áudio)
+- [Documentos (docx, pdf, csv, xlsx)](#documentos-docx-pdf-csv-xlsx)
+- [Streaming](#streaming)
+- [Retry + fallback](#retry--fallback)
+- [Custo e tokens na resposta](#custo-e-tokens-na-resposta)
+- [Fluxos (sequencial)](#fluxos-sequencial)
+- [Orquestração (Graph)](#orquestração-graph-roteamento--paralelo)
+- [Debug passo a passo](#debug-passo-a-passo-por-agente)
+- [Boas práticas e nuances](#boas-práticas-e-nuances)
+- [Erros](#erros)
+- [Estendendo (novo provider)](#estendendo-novo-provider)
+- [Versionamento e estabilidade](#versionamento-e-estabilidade)
+- [Contribuindo](#contribuindo)
+
 ## Por que existe (as nuances que ela resolve)
 
 Wrappers "genéricos" costumam quebrar em produção por detalhes que só aparecem
 quando você troca de modelo. A jangada resolve estes:
 
 - **Modelos do mesmo provider têm contratos diferentes.** `gpt-5` rejeita
-  `temperature` (400) e exige `max_completion_tokens`; `gemini-3.x` descarta
-  `temperature`/`top_p`/`top_k` e troca `thinking_budget` por `thinking_level`.
-  A jangada normaliza o payload **por modelo** — você só troca o nome.
+`temperature` (400) e exige `max_completion_tokens`; `gemini-3.x` descarta
+`temperature`/`top_p`/`top_k` e troca `thinking_budget` por `thinking_level`.
+A jangada normaliza o payload **por modelo** — você só troca o nome.
 - **Nomes de parâmetro divergem entre SDKs.** `stop` vira `stop_sequences` na
-  Anthropic/Gemini; `max_tokens` vira `max_output_tokens` no Gemini. Você usa
-  sempre o nome canônico.
+Anthropic/Gemini; `max_tokens` vira `max_output_tokens` no Gemini. Você usa
+sempre o nome canônico.
 - **Erros são heterogêneos.** Cada SDK levanta exceções diferentes; aqui tudo
-  vira um conjunto único, com `status_code`, que alimenta retry e fallback.
+vira um conjunto único, com `status_code`, que alimenta retry e fallback.
 - **Falhas transitórias.** Rate limit e 5xx ganham **retry com backoff** no
-  mesmo provider antes de cair pro **fallback** (outro modelo/provider).
-- **Custo é invisível por padrão.** Cada resposta volta com `usage` e `cost`
-  estimado, e `Flow`/`Graph` agregam o total.
+mesmo provider antes de cair pro **fallback** (outro modelo/provider).
+- **Custo é invisível por padrão.** Cada resposta volta com `usage` e `cost` estimado, e `Flow`/`Graph` agregam o total.
 - **Structured output é diferente em cada um.** OpenAI `.parse`, Groq
-  `json_schema`, Gemini `response_schema`, Anthropic tool-forcing — uma só
-  chamada `parse()` cuida disso.
+`json_schema`, Gemini `response_schema`, Anthropic tool-forcing — uma só
+chamada `parse()` cuida disso.
 - **Detecção de objetos sem amarrar a um provider.** `detect_objects()` devolve
-  bounding boxes em pixels e funciona em qualquer modelo com visão (vision +
-  structured output), não só no Gemini.
+bounding boxes em pixels e funciona em qualquer modelo com visão (vision +
+structured output), não só no Gemini.
 - **Transcrição de áudio onde dá.** `transcribe()` cobre OpenAI, Groq, Gemini e
-  Mistral/Voxtral (Anthropic não aceita áudio na API) — com a mesma interface e o
-  mesmo fallback das outras chamadas. A Mistral ainda faz **OCR/Document AI**
-  (`ocr()`): PDF/imagem → markdown por página + bounding boxes.
+Mistral/Voxtral (Anthropic não aceita áudio na API) — com a mesma interface e o
+mesmo fallback das outras chamadas. A Mistral ainda faz **OCR/Document AI** (`ocr()`): PDF/imagem → markdown por página + bounding boxes.
 - **Documentos nem sempre precisam de vision.** docx/pdf/csv/xlsx têm o texto
-  embutido: a jangada extrai localmente (mais barato, roda em modelo sem visão)
-  e só usa vision quando você pede ou quando o PDF é escaneado.
+embutido: a jangada extrai localmente (mais barato, roda em modelo sem visão)
+e só usa vision quando você pede ou quando o PDF é escaneado.
 
 Imports são preguiçosos: `import jangada_ai` funciona sem nenhum SDK instalado.
 
 ## Cookbook (receitas prontas)
 
-Casos reais rodáveis em [`examples/cookbook/`](examples/cookbook/): extração de
+Casos reais rodáveis em [`examples/cookbook/`](https://github.com/nerigleston/jangada/blob/master/examples/cookbook): extração de
 nota fiscal (vision+structured), agente MCP, chatbot RAG, fallback multi-provider,
 transcrição+resumo e observability. Cada um é script + explicação — pra ler **e** rodar.
 
@@ -80,10 +127,12 @@ transcrição+resumo e observability. Cada um é script + explicação — pra l
 
 A documentação completa fica no repositório público **[jangada-docs](https://github.com/nerigleston/jangada-docs)**:
 
-- 📚 **Guias por tema:** https://github.com/nerigleston/jangada-docs/tree/main/docs
+- 📚 **Guias por tema:** <https://github.com/nerigleston/jangada-docs/tree/main/docs>
+- 🌐 **Site:** <https://jangada.dev.br>
+- 📖 **Docs online:** <https://docs.jangada.dev.br>
 - 🤖 **Para LLMs — índice:** [`llms.txt`](https://raw.githubusercontent.com/nerigleston/jangada-docs/main/llms.txt)
 - 🤖 **Para LLMs — completo:** [`llms-full.txt`](https://raw.githubusercontent.com/nerigleston/jangada-docs/main/llms-full.txt)
-- 📦 **Pacote no PyPI:** https://pypi.org/project/jangada-ai/
+- 📦 **Pacote no PyPI:** <https://pypi.org/project/jangada-ai/>
 
 ### 🧩 Doc no seu editor (MCP) — para desenvolvedores
 
@@ -94,11 +143,21 @@ pra o assistente codar com a API atual (sem chutar). Sem clonar nada, com `uvx`:
 claude mcp add jangada-docs -- uvx --from git+https://github.com/nerigleston/jangada-docs-mcp jangada-docs-mcp
 ```
 
+Ou via endpoint hospedado (HTTP):
+
+```json
+{
+  "mcpServers": {
+    "jangada-mcp": {
+      "url": "https://mcp.jangada.dev.br/mcp/"
+    }
+  }
+}
+```
+
 Repo: **[jangada-docs-mcp](https://github.com/nerigleston/jangada-docs-mcp)** (escopo
 global ou por projeto — ver o README de lá).
-
-> A fonte dos docs está aqui em `docs/`; o repo público é espelhado por
-> `scripts/sync-docs.sh`.
+> A fonte dos docs está aqui em `docs/`; o repo público é espelhado por `scripts/sync-docs.sh`.
 
 ## Instalação
 
@@ -110,6 +169,8 @@ pip install -e ".[files]"            # ler docx/pdf/csv/xlsx
 pip install -e ".[dev]"              # ambiente de testes (pytest + libs)
 ```
 
+**Atenção:** o extra `[all]` traz todos os providers + `files`, mas **não inclui** `rag` nem `mcp` — esses entram à parte, ex.: `pip install "jangada-ai[all,rag,mcp]"`.
+
 ## Chaves de API e `.env`
 
 Precedência: **`api_key=` explícito > variável de ambiente > arquivo `.env`**.
@@ -120,12 +181,9 @@ LLM("openai", "gpt-4o")                       # lê OPENAI_API_KEY (ambiente ou 
 ```
 
 O `.env` é detectado na importação, subindo a partir do diretório atual, de
-forma **não-destrutiva** (não sobrescreve variáveis já definidas). Usa
-`python-dotenv` se instalado, ou um parser embutido. Desligue com
-`JANGADA_NO_DOTENV=1`, ou carregue manualmente: `jangada.load_env("caminho/.env")`.
+forma **não-destrutiva** (não sobrescreve variáveis já definidas). Usa `python-dotenv` se instalado, ou um parser embutido. Desligue com `JANGADA_NO_DOTENV=1`, ou carregue manualmente: `jangada.load_env("caminho/.env")`.
 
-Variáveis lidas: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GROQ_API_KEY`,
-`GEMINI_API_KEY` (ou `GOOGLE_API_KEY`).
+Variáveis lidas: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GROQ_API_KEY`, `GEMINI_API_KEY` (ou `GOOGLE_API_KEY`).
 
 ## Parâmetros de geração
 
@@ -138,22 +196,20 @@ llm = LLM("openai", "gpt-4o",
           top_k=40, stop=["\n\n"], seed=42)
 ```
 
-| canônico      | OpenAI / Groq   | Anthropic       | Gemini             |
-|---------------|-----------------|-----------------|--------------------|
-| `temperature` | temperature     | temperature     | temperature        |
-| `max_tokens`  | max_tokens¹     | max_tokens      | max_output_tokens  |
-| `top_p`       | top_p           | top_p           | top_p              |
-| `top_k`       | (descartado)    | top_k           | top_k              |
-| `stop`        | stop            | stop_sequences  | stop_sequences     |
-| `seed`        | seed            | (descartado)    | seed               |
+| canônico      | OpenAI / Groq | Anthropic       | Gemini              |
+| ------------- | ------------- | --------------- | ------------------- |
+| `temperature` | temperature   | temperature     | temperature         |
+| `max_tokens`  | max_tokens¹  | max_tokens     | max_output_tokens |
+| `top_p`       | top_p        | top_p          | top_p              |
+| `top_k`       | (descartado)  | top_k          | top_k              |
+| `stop`        | stop          | stop_sequences | stop_sequences     |
+| `seed`        | seed          | (descartado)    | seed                |
 
 ¹ vira `max_completion_tokens` em modelos de raciocínio (gpt-5).
 
-Params específicos vão em `extra={...}` (ex.: `reasoning_effort`,
-`thinking_level`, `verbosity`). Override por chamada:
-`llm.complete("...", params={"temperature": 0.7})`.
+Params específicos vão em `extra={...}` (ex.: `reasoning_effort`, `thinking_level`, `verbosity`). Override por chamada: `llm.complete("...", params={"temperature": 0.7})`.
 
-## Diferenças entre modelos (perfis automáticos)
+### Diferenças entre modelos (perfis automáticos)
 
 Você troca o nome do modelo e segue — a jangada ajusta o payload:
 
@@ -180,8 +236,7 @@ register_profile("openai", r"^modelo-novo", Profile(drop=("temperature",), note=
 
 ## Structured output
 
-A mesma `parse()` em qualquer provider (por baixo: OpenAI `.parse`, Groq
-`json_schema`, Gemini `response_schema`, Anthropic tool-forcing):
+A mesma `parse()` em qualquer provider (por baixo: OpenAI `.parse`, Groq `json_schema`, Gemini `response_schema`, Anthropic tool-forcing):
 
 ```python
 from pydantic import BaseModel
@@ -230,8 +285,7 @@ for call in comp.tool_calls:                                    # você executa
 ```
 
 Baixo nível (você executa e reenvia). `tools=` aceita função/Pydantic/dict.
-Tools prontas em `jangada_ai.prebuilt` (ex.: `tavily_search`). Veja
-[docs/tools.md](https://github.com/nerigleston/jangada-docs/blob/main/docs/tools.md).
+Tools prontas em `jangada_ai.prebuilt` (ex.: `tavily_search`). Veja [docs/tools.md](https://github.com/nerigleston/jangada-docs/blob/main/docs/tools.md).
 
 ## MCP (Model Context Protocol)
 
@@ -246,8 +300,7 @@ llm.complete("Liste as issues.", mcp_servers=[
 # Gemini é client-side (sessão), só no async: await llm.acomplete(..., mcp_servers=[session])
 ```
 
-MCP nativo (server-side) — dois modelos conforme o SDK: **remoto/URL**
-(Anthropic/OpenAI/Groq) e **sessão** (Gemini, async).
+MCP nativo (server-side) — dois modelos conforme o SDK: **remoto/URL** (Anthropic/OpenAI/Groq) e **sessão** (Gemini, async).
 
 Ou use o **cliente + agente próprios** (`jangada-ai[mcp]`), que conecta no
 servidor e roda o loop sozinho em **qualquer provider**:
@@ -277,8 +330,7 @@ detect_objects(llm, "foto.png", target="todos os carros",
 ```
 
 Bounding boxes em pixels absolutos. É vision + structured output, então roda em
-todos os providers (o Gemini é o mais preciso). Veja
-[docs/detect.md](https://github.com/nerigleston/jangada-docs/blob/main/docs/detect.md).
+todos os providers (o Gemini é o mais preciso). Veja [docs/detect.md](https://github.com/nerigleston/jangada-docs/blob/main/docs/detect.md).
 
 ## RAG (embeddings + busca vetorial/híbrida)
 
@@ -309,8 +361,7 @@ LLM("gemini", "gemini-2.5-flash").transcribe("entrevista.mp3").text
 ```
 
 Suportado em **OpenAI, Groq e Gemini**; o **Anthropic não aceita áudio** na API
-(levanta `UnsupportedError`). Honra retry e fallback como qualquer chamada. Veja
-[docs/audio.md](https://github.com/nerigleston/jangada-docs/blob/main/docs/audio.md).
+(levanta `UnsupportedError`). Honra retry e fallback como qualquer chamada. Veja [docs/audio.md](https://github.com/nerigleston/jangada-docs/blob/main/docs/audio.md).
 
 ## Documentos (docx, pdf, csv, xlsx)
 
@@ -355,9 +406,9 @@ async for token in llm.astream("..."):   # FastAPI
 Duas camadas, com semântica clara:
 
 1. **Retry no mesmo provider** (com backoff exponencial + jitter) para erros
-   **transitórios**: rate limit (429), timeout, conexão e 5xx.
+**transitórios**: rate limit (429), timeout, conexão e 5xx.
 2. **Fallback** para o próximo candidato quando o retry esgota — pode ser outro
-   modelo ou outro provider.
+modelo ou outro provider.
 
 ```python
 llm = LLM(
@@ -372,9 +423,7 @@ resp = llm.complete("...")
 print(resp.provider)   # quem de fato respondeu
 ```
 
-O que **não** dispara retry nem fallback por padrão: `AuthError` (401/403) e
-`BadRequestError` (400/422) — trocar de provider ou repetir não resolveria.
-`NotFoundError` (modelo inexistente) **não** faz retry, mas **faz** fallback
+O que **não** dispara retry nem fallback por padrão: `AuthError` (401/403) e `BadRequestError` (400/422) — trocar de provider ou repetir não resolveria. `NotFoundError` (modelo inexistente) **não** faz retry, mas **faz** fallback
 (ótimo para "modelo de reserva"). Tudo configurável via `retry_on=` (failover)
 e `backoff_on=` (quais erros repetem). Vale em sync, async e streaming (o
 failover de stream ocorre antes do 1º token).
@@ -398,8 +447,7 @@ res.cost    # custo total estimado
 ```
 
 > Preços mudam direto. A tabela embutida é um **retrato aproximado** — verifique
-> a página de preços e sobrescreva quando precisar de exatidão:
-> `jangada.register_price(r"gpt-5\.2", 1.75, 14.00)` (USD por 1M tokens).
+> a página de preços e sobrescreva quando precisar de exatidão: `jangada.register_price(r"gpt-5\.2", 1.75, 14.00)` (USD por 1M tokens).
 
 ## Fluxos (sequencial)
 
@@ -471,56 +519,65 @@ Para mandar pro log: `llm.debug.sink = logging.getLogger("jangada").info`.
 
 ## Boas práticas e nuances
 
-- **`system` templatizado é strict.** Se você definir `system="Aja como
-  {{persona}}."` no construtor, passe `persona` em **toda** chamada. Em fluxos,
-  prefira `system` fixo no LLM e ponha a parte variável nos prompts dos passos.
+- **`system` templatizado é strict.** Se você definir `system="Aja como {{persona}}."` no construtor, passe `persona` em **toda** chamada. Em fluxos,
+prefira `system` fixo no LLM e ponha a parte variável nos prompts dos passos.
 - **Modelos de raciocínio (gpt-5, gemini-3.x) ignoram `temperature`.** Não
-  adianta ajustar sampling; use `extra={"reasoning_effort": "..."}` /
-  `extra={"thinking_level": "..."}`. A jangada já descarta o que não cabe.
+adianta ajustar sampling; use `extra={"reasoning_effort": "..."}` /
+`extra={"thinking_level": "..."}`. A jangada já descarta o que não cabe.
 - **Cadeia de fallback barato → forte.** Coloque o modelo rápido/barato como
-  primário e os caros como reserva; o retry segura picos de 429 sem trocar.
+primário e os caros como reserva; o retry segura picos de 429 sem trocar.
 - **`NotFoundError` é seu amigo no fallback de modelo.** Aponte um modelo novo
-  como primário e um estável como fallback: se o nome ainda não existir na sua
-  região, ele cai pro estável sem quebrar.
+como primário e um estável como fallback: se o nome ainda não existir na sua
+região, ele cai pro estável sem quebrar.
 - **`Flow` para pipeline fixo; `Graph` quando há decisão ou paralelismo.** Não
-  use `Graph` se a ordem é sempre a mesma — `Flow` é mais simples de ler.
+use `Graph` se a ordem é sempre a mesma — `Flow` é mais simples de ler.
 - **Em FastAPI use sempre as versões async** (`acomplete`/`aparse`/`astream` e
-  `graph.arun`) para não bloquear o event loop.
+`graph.arun`) para não bloquear o event loop.
 - **Cheque o custo em produção.** Logue `resp.cost` e `result.cost`; sobrescreva
-  a tabela de preços com os valores do seu contrato.
+a tabela de preços com os valores do seu contrato.
 - **Endpoints compatíveis com OpenAI** (Ollama, OpenRouter, vLLM) funcionam pelo
-  provider `openai` passando `base_url`:
-  `LLM("openai", "llama3", base_url="http://localhost:11434/v1", api_key="ollama")`.
+provider `openai` passando `base_url`:
+`LLM("openai", "llama3", base_url="http://localhost:11434/v1", api_key="ollama")`.
 - **Vision é só bytes.** URLs remotas não são baixadas automaticamente; carregue
-  com `Image.from_path/bytes/base64` para uniformidade entre os 4 providers.
+com `Image.from_path/bytes/base64` para uniformidade entre os 4 providers.
 
 ## Erros
 
-Em `jangada.errors`, todos com `.provider`, `.status_code` e `.original`:
-`RateLimitError`, `APITimeoutError`, `APIConnectionError`, `ServerError`,
-`OverloadedError`, `AuthError`, `BadRequestError`, `NotFoundError`,
-`ProviderError`. Conjuntos prontos: `TRANSIENT` (retry) e `DEFAULT_FAILOVER`.
+Em `jangada.errors`, todos com `.provider`, `.status_code` e `.original`: `RateLimitError`, `APITimeoutError`, `APIConnectionError`, `ServerError`, `OverloadedError`, `AuthError`, `BadRequestError`, `NotFoundError`, `ProviderError`. Conjuntos prontos: `TRANSIENT` (retry) e `DEFAULT_FAILOVER`.
 
 ## Estendendo (novo provider)
 
 Herde de `jangada.Provider`, implemente os 6 métodos (complete/acomplete/
-parse/aparse/stream/astream) + os dois `_build_*_client`, e registre com
-`jangada.register("nome", lambda: SuaClasse)`. Veja `CLAUDE.md` para as
+parse/aparse/stream/astream) + os dois `_build_*_client`, e registre com `jangada.register("nome", lambda: SuaClasse)`. Veja `CLAUDE.md` para as
 invariantes (imports preguiçosos, tradução de erro, ordem translate→profile).
 
-Providers prontos: `anthropic`, `openai`, `groq`, `gemini`, `openrouter`,
-`azure` (Azure OpenAI), `bedrock` (AWS Bedrock, Converse API) e `vertex`
-(Gemini no Google Cloud).
+Providers prontos: `anthropic`, `openai`, `groq`, `gemini`, `openrouter`, `azure` (Azure OpenAI), `bedrock` (AWS Bedrock, Converse API) e `vertex` (Gemini no Google Cloud).
 
 ## Versionamento e estabilidade
 
 A jangada segue [SemVer](https://semver.org/lang/pt-BR/). Na fase `0.x`, mudanças
-incompatíveis podem ocorrer em releases `minor` (`0.X.0`) — sempre documentadas
-no [`CHANGELOG.md`](CHANGELOG.md) e, quando dá, com um ciclo de
-`DeprecationWarning` **pelo menos 1 minor antes** de qualquer quebra. A partir do
-`1.0`, SemVer pleno: sem breaking change em `minor`/`patch`.
+incompatíveis podiam ocorrer em releases `minor` (`0.X.0`) — sempre documentadas
+no [`CHANGELOG.md`](https://github.com/nerigleston/jangada/blob/master/CHANGELOG.md). A partir do `1.0` (versão atual), SemVer pleno: sem breaking change em `minor`/`patch`.
 
 A API pública é o que está em `jangada_ai.__all__`; submódulos internos e nomes
-com `_` podem mudar a qualquer momento. O que é **estável** × **experimental**
-está em [docs/estabilidade.md](docs/estabilidade.md); as regras de versionamento e
-deprecação em [docs/semver.md](docs/semver.md).
+com `_` podem mudar a qualquer momento. O que é **estável** × **experimental** está em [docs/estabilidade.md](https://github.com/nerigleston/jangada/blob/master/docs/estabilidade.md); as regras de versionamento e
+deprecação em [docs/semver.md](https://github.com/nerigleston/jangada/blob/master/docs/semver.md).
+
+## Contribuindo
+
+Contribuições são bem-vindas — issues, PRs de bugfix, novos providers ou melhorias na doc.
+
+1. Abra uma [issue](https://github.com/nerigleston/jangada/issues) descrevendo o problema ou a proposta antes de um PR grande.
+2. `pip install -e ".[dev]"` para o ambiente de testes.
+3. Rode a suíte local antes de abrir o PR.
+4. PRs de doc podem ir direto pro repositório [jangada-docs](https://github.com/nerigleston/jangada-docs).
+
+Dúvidas rápidas? Abra uma issue — é o canal mais rápido de resposta.
+
+---
+
+<div align="center">
+
+Feito com 🛶 em PT-BR · [jangada.dev.br](https://jangada.dev.br) · [MIT License](LICENSE)
+
+</div>
