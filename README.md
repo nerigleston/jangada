@@ -53,9 +53,12 @@ Existem ótimas libs de abstração de LLM por aí — esta tabela é uma compar
 | Observability em 1 linha no `.env`, sem instrumentar código | ✅ | ⚠️ requer proxy/gateway | ⚠️ requer LangSmith |
 | Documentação em PT-BR | ✅ | ❌ | ❌ |
 | MCP nativo (server-side + cliente/agente próprio) | ✅ | ⚠️ parcial | ⚠️ via LangGraph |
+| Multi-agente (handoff sequencial + delegação hierárquica) | ✅ (`Squad`, leve) | ❌ | ✅ (LangGraph, mais robusto) |
+| Guardrails de escopo (blocklist + LLM-judge) em 1 linha | ✅ | ⚠️ via proxy | ⚠️ requer integração externa |
+| Cache de resposta (exato + semântico) nativo | ✅ | ⚠️ via proxy | ⚠️ via integrações |
 | Foco | lib leve, embutida no seu código | gateway/proxy de produção | orquestração de agentes |
 
-Se você precisa de um **gateway self-hosted com múltiplos times, budgets e virtual keys**, o LiteLLM Proxy provavelmente serve melhor. Se você quer **orquestração complexa de agentes com grafos de estado**, o LangChain/LangGraph tem mais peças prontas. A jangada mira no meio-termo: uma lib fina que você importa direto no seu backend, sem subir um serviço extra, com as nuances de cada modelo já resolvidas.
+Se você precisa de um **gateway self-hosted com múltiplos times, budgets e virtual keys**, o LiteLLM Proxy provavelmente serve melhor. Se você quer **grafos de estado complexos e um ecossistema grande de integrações prontas**, o LangChain/LangGraph tem mais peças. A jangada mira no meio-termo: uma lib fina que você importa direto no seu backend — sem subir um serviço extra — que já cobre fallback, cache, guardrails e multi-agente básico com as nuances de cada modelo resolvidas.
 
 ## Sumário
 
@@ -78,6 +81,13 @@ Se você precisa de um **gateway self-hosted com múltiplos times, budgets e vir
 - [Custo e tokens na resposta](#custo-e-tokens-na-resposta)
 - [Fluxos (sequencial)](#fluxos-sequencial)
 - [Orquestração (Graph)](#orquestração-graph-roteamento--paralelo)
+- [Agentes & times (Agent/Squad)](#agentes--times-agentsquad)
+- [Guardrails (escopo)](#guardrails-escopo)
+- [Cache de respostas](#cache-de-respostas)
+- [Servindo a jangada como servidor MCP](#servindo-a-jangada-como-servidor-mcp)
+- [Versionamento de prompts](#versionamento-de-prompts)
+- [Avaliação (evals)](#avaliação-evals)
+- [Tools prontas (prebuilt)](#tools-prontas-prebuilt)
 - [Debug passo a passo](#debug-passo-a-passo-por-agente)
 - [Boas práticas e nuances](#boas-práticas-e-nuances)
 - [Erros](#erros)
@@ -496,6 +506,138 @@ r = g.run("pesquisas", tema="...")
 
 Compõe nos dois sentidos (rota → paralelo, ou paralelo → rota). O núcleo é
 async: em FastAPI use `await g.arun(...)`; fora de loop, `g.run(...)`.
+
+## Agentes & times (Agent/Squad)
+
+Camada de composição em cima do que já existe (tools, `MCPClient`, RAG) — sem infraestrutura nova. `Agent` é um LLM com papel/objetivo e um loop de tool calling; `Squad` orquestra vários agentes, em sequência (handoff) ou hierarquia (um gerente delega).
+
+```python
+from jangada_ai import LLM, Agent, Squad
+
+def clima(cidade: str) -> str:
+    """Retorna o clima de uma cidade."""
+    return f"ensolarado em {cidade}"
+
+pesquisador = Agent(LLM("openai", "gpt-4o-mini"), role="Meteorologista",
+                     goal="informar o clima", tools=[clima])
+escritor = Agent(LLM("openai", "gpt-4o-mini"), role="Redator",
+                  goal="resumir em 1 frase")
+
+# sequencial: a saída de um vira contexto do próximo
+squad = Squad([pesquisador, escritor])
+print(squad.run("Como está o clima em Recife?").text)
+
+# hierárquico: um gerente delega via tools geradas automaticamente
+squad = Squad([pesquisador, escritor], manager=Agent(LLM("openai", "gpt-4o-mini"), role="Gerente"))
+```
+
+- **Memória de longo prazo:** `RAGMemory` (sobre um `RAG` do `jangada_ai.rag`) via `Agent(..., memory=RAGMemory(rag))` — `recall` busca, `remember` indexa.
+- **MCP como tools do agente:** `Agent(..., mcp_client=MCPClient(...))`, disponível no `arun` (async).
+- **Planejamento:** `plan(llm, goal)` decompõe um objetivo em lista de tarefas (structured output).
+- **A2A:** `agent.card()` gera os metadados no vocabulário do Agent Card A2A (`name`, `skills`, `capabilities`...) prontos para servir em `GET /.well-known/agent.json` — a lib não fala o protocolo A2A por HTTP, só entrega os metadados.
+
+Veja [docs/agents.md](https://github.com/nerigleston/jangada/blob/master/docs/agents.md).
+
+## Guardrails (escopo)
+
+Mantém a LLM dentro de um domínio e barra falas fora do escopo — intercepta a chamada antes (input) e/ou depois (output) do modelo principal, sem infra nova.
+
+```python
+from jangada_ai import LLM, ScopeGuard
+
+guard = ScopeGuard(
+    "Suporte do e-Gestor: notas fiscais, financeiro, cadastros; NÃO responde outros assuntos",
+    judge=LLM("openai", "gpt-4o-mini"),   # modelo barato pra classificar (recomendado)
+    block=[r"senha", r"cart[aã]o de cr[eé]dito"],  # blocklist: barra na hora, sem LLM
+    check="both",                          # "input" (padrão) | "output" | "both"
+)
+
+llm = LLM("openai", "gpt-4o", guardrails=[guard])
+```
+
+Dois mecanismos, do barato ao robusto: **blocklist** (regex/termos, sem custo) e **classificador de escopo** (LLM-as-judge, via structured output). Quando barra, devolve um `Completion` com a mensagem de recusa (curto-circuita antes de gastar o modelo principal); com `raise_on_block=True`, levanta `GuardrailError`. `fail_closed` controla o comportamento se o judge falhar.
+
+## Cache de respostas
+
+Plugado via `LLM(..., cache=...)`. Consulta antes de chamar o provider, popula depois de uma resposta bem-sucedida.
+
+```python
+from jangada_ai import LLM, ExactCache, SemanticCache
+
+# exato: só acerta requisição idêntica (hash de método+escopo+mensagens)
+llm = LLM("openai", "gpt-4o-mini", cache=ExactCache(max_size=512, ttl=3600))
+
+# semântico: acerta por similaridade de cosseno (reusa embed + vector_store do RAG)
+llm = LLM("openai", "gpt-4o-mini", cache=SemanticCache(
+    embedder=LLM("openai", "text-embedding-3-small"), threshold=0.85,
+))
+```
+
+> **Calibre o `threshold` por modelo de embedding** — a escala de similaridade varia bastante entre modelos (paráfrases ficam ~0.6 no `text-embedding-3-small`, mas ~0.9 no `gemini-embedding-001`). Meça paráfrases vs. perguntas distintas no seu modelo antes de confiar no padrão.
+
+## Servindo a jangada como servidor MCP
+
+Além de *consumir* MCP (`MCPServer`/`MCPClient`), a jangada também **serve**: exponha suas funções ou um `Agent` inteiro como servidor MCP pra Claude Desktop, Cursor ou outro agente consumirem.
+
+```python
+from jangada_ai import serve_mcp
+
+def soma(a: int, b: int) -> int:
+    """Soma dois números."""
+    return a + b
+
+serve_mcp("minha-calc", tools=[soma])   # transporte stdio
+
+# ou exponha um Agent inteiro como uma ferramenta `ask`:
+from jangada_ai import Agent, LLM
+agente = Agent(LLM("openai", "gpt-4o-mini"), role="suporte", tools=[soma])
+serve_mcp("suporte", agent=agente)
+```
+
+Construído sobre o `Server` low-level do SDK oficial `mcp` (extra `jangada-ai[mcp]`) — o protocolo, não um framework como FastMCP. É o lado servidor equivalente ao `MCPClient`.
+
+## Versionamento de prompts
+
+Registry opt-in pra versionar prompts fora do código e referenciá-los pelo nome — convive com prompt hardcoded, que continua funcionando normalmente.
+
+```python
+from jangada_ai import LLM, PromptVersion
+
+p = PromptVersion.pull("assistente-fiscal")           # puxa a versão de produção
+LLM("openai", "gpt-4o-mini").complete(p.render(cliente="ACME"))
+
+# publicar uma nova versão por código (ou pelo painel):
+PromptVersion.push("assistente-fiscal", "Você é... {{ cliente }}", tag="production")
+```
+
+Usa a mesma config da observability (`JANGADA_OBSERVABILITY_API_KEY`/`_TOKEN` + endpoint).
+
+## Avaliação (evals)
+
+A régua de qualidade sobre a observabilidade: roda um `target` sobre um `Dataset`, dá notas com `Evaluator`s (heurística e/ou LLM-juiz), agrega score/custo/latência. Funciona offline.
+
+```python
+from jangada_ai import LLM
+from jangada_ai.eval import Dataset, Evaluator, evaluate
+
+ds = Dataset.from_jsonl("casos.jsonl")
+exato = Evaluator.fn("exato", lambda out, ref: out.text.strip() == ref)
+juiz = Evaluator.judge("util", "A resposta é útil? score 0..1.", judge=LLM("openai", "gpt-4o-mini"))
+
+res = evaluate(ds, target=lambda ex: LLM("openai", "gpt-4o-mini").complete(ex.inputs["q"]),
+                evaluators=[exato, juiz], name="baseline")
+print(res.summary())
+```
+
+## Tools prontas (prebuilt)
+
+Funções já prontas pra passar em `tools=[...]` — o schema sai da assinatura, você executa e reenvia como qualquer tool.
+
+```python
+from jangada_ai.prebuilt import calculator, current_datetime, fetch_url, wikipedia_search, tavily_search, brave_search, openweather
+```
+
+Sem chave: `calculator`, `current_datetime`, `fetch_url`, `wikipedia_search`, `http_request`. Com chave (via env): `tavily_search`/`tavily_tool`, `brave_search`, `openweather`.
 
 ## Debug passo a passo (por agente)
 
