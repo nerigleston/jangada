@@ -183,9 +183,47 @@ Pendências (NÃO alteradas — precisam de confirmação na fonte oficial / dec
 - `claude-mythos-5` (10/50, limited availability/Project Glasswing) — não adicionado (não é GA público).
 - `gemini-3.1-pro` id exato (vs `-preview`) a confirmar.
 
+## Verificação 2026-07-02 (manutenção diária)
+
+Preços existentes reconfirmados na fonte (sem mudança): Anthropic Opus/Sonnet/Haiku/
+Fable/Sonnet-5; OpenAI gpt-4o/4.1/5/5.4/5.4-mini/5.5 + embeddings + transcrição;
+Gemini 2.5/3.x família + gemini-embedding-001; Groq gpt-oss + llama + whisper.
+Fontes: developers.openai.com/api/docs/pricing, platform.claude.com/docs pricing,
+ai.google.dev/gemini-api/docs/pricing, groq.com/pricing, mistral.ai/pricing (HTML
+oficial 403 no proxy → confirmado via snippets cruzados: pricepertoken, aipricing.guru,
+openrouter, metacto, cloudzero).
+
+Mudanças aplicadas (SÓ no `prices.json` da LP; snapshot embutido ressincronizado no
+release de código v1.2.1):
+- **CORRIGIDO** `mistral-medium-3`: era `1.50/7.50` (que é o preço do **Medium 3.5**)
+  → **`0.40/2.00`** (Medium 3, lançado 05/2025). Adicionada entrada específica
+  `mistral-medium-3\.5` `1.50/7.50` (depois da genérica, para vencer no regex).
+  [pricepertoken.com/…/mistral-ai-mistral-medium-3, openrouter.ai/mistralai/mistral-medium-3-5]
+- **NOVO** `gpt-5.4-nano` `0.20/1.25` (lançado 03/2026; caía em `cost=None`).
+  Registrado depois de `gpt-5.4`/`gpt-5.4-mini`. [developers.openai.com/api/docs/models/gpt-5.4-nano, pricepertoken]
+
+Pendências (NÃO alteradas — confirmar na fonte oficial / decisão humana):
+- **`gpt-5.2` aposentado (retirement 05/06/2026)** — ainda na tabela em 1.75/14.
+  Inócuo manter (modelo não é mais chamável); candidato a remoção. [developers.openai.com/api/docs/deprecations]
+- **`gpt-5.6` Sol/Terra/Luna** (5/30, 2.5/15, 1/6): preview restrito (parceiros/US-Gov),
+  NÃO GA — não adicionar até GA. [openai.com/index/previewing-gpt-5-6-sol]
+- **`ministral-3b`**: tabela em 0.10/0.10; snippet sugere corte para 0.04/0.04 —
+  confirmar em mistral.ai/pricing antes de mexer.
+- **`magistral`** (reasoning Mistral, ~2/5): provider aceita mas cai em `cost=None`;
+  confirmar preço oficial e decidir se adiciona.
+- **`mistral-small`**: possível 0.10/0.30 (Small 3.2) vs 0.15/0.6 atual — confirmar.
+- **Groq**: deprecação de llama (17/06/2026) ampliada p/ `qwen/qwen3-32b` e
+  `llama-4-scout-17b`; shutdown/EOL sem data. `qwen/qwen3.6-27b` (substituto do 70b)
+  segue sem preço oficial. [console.groq.com/docs/deprecations]
+- **`claude-sonnet-5` = 2/10 é introdutório até 31/08/2026**, depois 3/15 — reverificar em set/2026.
+- **`claude-fable-5`/`claude-mythos-5`**: acesso suspenso 12/06/2026; Fable segue na tabela (10/50) se voltar; Mythos não é GA.
+- **Tiers de contexto longo** (>200k Gemini 3.1-pro 4/18; >270k GPT-5.5 10/45) seguem não modelados (single-tier subfatura).
+
 ---
-_Última verificação: 2026-06-28 (busca web, 2ª passada). Preços de áudio (transcrição
-por minuto) confirmados: OpenAI $0.006/$0.003/min, Groq $0.111/$0.04/h. Reverifique
+_Última verificação: 2026-07-02 (busca web). Aplicadas: correção `mistral-medium-3`
+(0.40/2.00) + `mistral-medium-3.5` (1.50/7.50) e novo `gpt-5.4-nano` (0.20/1.25) no
+`prices.json` da LP; snapshot embutido ressincronizado no release v1.2.1. Preços de
+áudio confirmados: OpenAI $0.006/$0.003/min, Groq $0.111/$0.04/h. Reverifique
 modelos, preços, endpoints, headers e versões de SDK na próxima manutenção — ver CLAUDE.md._
 
 _Arquitetura de refresh remoto (`refresh_prices`/`prices.json` em `lp/public`)

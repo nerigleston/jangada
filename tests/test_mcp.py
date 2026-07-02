@@ -43,6 +43,22 @@ def test_anthropic_mcp_remoto_monta_request():
     assert comp.text == "ok"
 
 
+def test_anthropic_mcp_allowlist_usa_configs():
+    """Allowlist no shape mcp-client-2025-11-20: default off + configs por tool
+    (o campo `allowed_tools` do shape antigo 2025-04-04 não existe no mcp_toolset)."""
+    prov = AnthropicProvider(model="claude-opus-4-8")
+    prov._client, m = _anthropic_client()
+    srv = MCPServer(url="https://mcp.exemplo/sse", name="docs", allowed_tools=["buscar", "ler"])
+    prov.complete(MSGS, mcp_servers=[srv])
+    toolset = m.calls[-1]["extra_body"]["tools"][0]
+    assert "allowed_tools" not in toolset
+    assert toolset == {
+        "type": "mcp_toolset", "mcp_server_name": "docs",
+        "default_config": {"enabled": False},
+        "configs": {"buscar": {"enabled": True}, "ler": {"enabled": True}},
+    }
+
+
 def test_anthropic_recusa_sessao_clientside():
     prov = AnthropicProvider(model="claude-opus-4-8")
     prov._client, _ = _anthropic_client()

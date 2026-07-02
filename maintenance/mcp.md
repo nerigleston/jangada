@@ -63,10 +63,27 @@ O `MCPClient` cobre todos os primitivos, não só tools:
 `tests/test_mcp.py` (shape da request por provider + Unsupported). Testar
 contra um servidor MCP **real** antes de confiar (é beta).
 
+## Allowlist de tools no mcp_toolset (Anthropic) — shape 2025-11-20
+
+⚠️ No header `mcp-client-2025-11-20`, o objeto `mcp_toolset` (no array `tools`)
+**NÃO tem mais o campo `allowed_tools`** — esse campo era do shape antigo
+(`2025-04-04`), onde ficava em `tool_configuration.allowed_tools` dentro do
+`mcp_servers`. Campos válidos do `mcp_toolset` hoje: `type`, `mcp_server_name`,
+`default_config`, `configs`, `cache_control`. Para **allowlist** use o padrão
+`default_config: {enabled: false}` + `configs: {<tool>: {enabled: true}}` (o guia
+de migração da Anthropic mapeia o antigo `allowed_tools` → esse shape). Corrigido
+em 2026-07-02 (v1.2.1): o adapter emitia `allowed_tools` (inválido) e a allowlist
+era ignorada — expunha todas as tools. Fonte:
+platform.claude.com/docs/en/agents-and-tools/mcp-connector (tabela de campos do
+MCPToolset + migration guide). O caminho OpenAI (Responses API) usa `allowed_tools`
+que **é** campo válido lá — não afetado.
+
 ---
-_Última verificação: 2026-06-28. Header beta MCP da Anthropic **reconfirmado** em
+_Última verificação: 2026-07-02. Header beta MCP da Anthropic **reconfirmado** em
 `anthropic-beta: mcp-client-2025-11-20` (ativo; o `2025-04-04` está deprecado) —
-fonte: platform.claude.com/docs/agents-and-tools/mcp-connector. SDK `mcp`: na v2 o
-`uri` de `read_resource` aceita `str` puro (a lib ainda coage via `AnyUrl`, segue
-ok). Reverifique modelos, endpoints, headers e versões de SDK na próxima
-manutenção — ver CLAUDE.md._
+fonte: platform.claude.com/docs/en/agents-and-tools/mcp-connector. **Bug corrigido**:
+allowlist do `mcp_toolset` migrada de `allowed_tools` (shape antigo) para
+`default_config`/`configs` (ver seção acima). SDK `mcp`: na v2 o `uri` de
+`read_resource` aceita `str` puro (a lib ainda coage via `AnyUrl`, segue ok).
+Reverifique modelos, endpoints, headers e versões de SDK na próxima manutenção —
+ver CLAUDE.md._

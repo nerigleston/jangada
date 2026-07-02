@@ -32,9 +32,20 @@
   (`known_speaker_names`/`known_speaker_references`). Não aplicados — passam via
   `**opts` se o usuário quiser; avaliar expor `stream` de transcrição como feature.
 
+## ⚠️ `verbose_json` só no whisper-1 (fonte da duração p/ custo)
+
+Verificado 2026-07-02 via Context7 `/openai/openai-python`: `response_format=
+"verbose_json"` (que traz `duration`, usada para custo por minuto) **só é aceito
+pelo `whisper-1`**. `gpt-4o-transcribe`/`gpt-4o-mini-transcribe` aceitam **apenas**
+`response_format="json"` (o novo `gpt-4o-transcribe-diarize` aceita `diarized_json`).
+Ou seja: com os modelos gpt-4o-*, a duração/custo depende do `AudioPart.duration`
+informado pelo usuário — sem ela, `cost=None`. O código já é robusto a isso (cai
+para `AudioPart.duration`/`cost=None`), então é só nuance de documentação, sem
+mudança de código.
+
 ## Como validar
 
 `tests/test_audio.py`.
 
 ---
-_Última verificação: jun/2026 (busca web/context7). Reverifique modelos, preços, endpoints, headers e versões de SDK na próxima manutenção — ver CLAUDE.md._
+_Última verificação: 2026-07-02 (busca web/context7). Nuance `verbose_json`/whisper-1 documentada (ver seção acima). Reverifique modelos, preços, endpoints, headers e versões de SDK na próxima manutenção — ver CLAUDE.md._
