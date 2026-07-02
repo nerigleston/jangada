@@ -32,6 +32,11 @@
       "output": 15.0
     },
     {
+      "pattern": "claude-sonnet-5",
+      "input": 2.0,
+      "output": 10.0
+    },
+    {
       "pattern": "claude-opus",
       "input": 5.0,
       "output": 25.0
@@ -55,6 +60,11 @@
       "pattern": "gemini-2\\.5-pro",
       "input": 1.25,
       "output": 10.0
+    },
+    {
+      "pattern": "gemini-3-flash",
+      "input": 0.5,
+      "output": 3.0
     },
     {
       "pattern": "gemini-3\\.1-pro",
@@ -117,6 +127,11 @@
       "output": 4.5
     },
     {
+      "pattern": "gpt-5\\.4-nano",
+      "input": 0.2,
+      "output": 1.25
+    },
+    {
       "pattern": "gpt-5\\.5",
       "input": 5.0,
       "output": 30.0
@@ -143,6 +158,11 @@
     },
     {
       "pattern": "mistral-medium-3",
+      "input": 0.4,
+      "output": 2.0
+    },
+    {
+      "pattern": "mistral-medium-3\\.5",
       "input": 1.5,
       "output": 7.5
     },
@@ -209,5 +229,5 @@
       "per_minute": 0.0006666666666666666
     }
   ],
-  "updated_at": "2026-06-28"
+  "updated_at": "2026-07-02"
 }

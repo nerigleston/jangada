@@ -8,6 +8,25 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.2.1] — 2026-07-02
+
+Manutenção diária. Correção no allowlist de MCP remoto da Anthropic.
+
+### Fixed
+- **MCP remoto Anthropic — allowlist de tools.** No header beta
+  `mcp-client-2025-11-20`, o `mcp_toolset` não aceita mais o campo `allowed_tools`
+  (resquício do shape antigo `2025-04-04`). Com `MCPServer(allowed_tools=[...])`, o
+  filtro era ignorado e **todas** as tools do servidor ficavam expostas. Agora o
+  adapter emite o shape atual (`default_config: {enabled: false}` +
+  `configs: {<tool>: {enabled: true}}`), respeitando a allowlist. O caminho OpenAI
+  (Responses API) já usava o campo `allowed_tools` correto — não afetado.
+
+### Changed
+- Snapshot embutido de preços (`jangada_ai/prices.json`) ressincronizado com o
+  canônico (`jangada.dev.br/prices.json`): correção do `mistral-medium-3`
+  (0.40/2.00; o 1.50/7.50 era o Medium 3.5, agora entrada própria) e novo
+  `gpt-5.4-nano` (0.20/1.25). Preços são estimativa, não billing.
+
 ## [1.2.0] — 2026-06-29
 
 Novo provider **Mistral** (SDK oficial `mistralai`) e nova capacidade **OCR /

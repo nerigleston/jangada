@@ -108,7 +108,12 @@ class AnthropicProvider(Provider):
         ]
         toolsets = [
             {"type": "mcp_toolset", "mcp_server_name": s.name,
-             **({"allowed_tools": s.allowed_tools} if s.allowed_tools else {})}
+             # Allowlist no shape mcp-client-2025-11-20: default desabilitado +
+             # cada tool permitida habilitada em `configs` (o campo `allowed_tools`
+             # do shape antigo 2025-04-04 não existe mais no mcp_toolset).
+             **({"default_config": {"enabled": False},
+                 "configs": {t: {"enabled": True} for t in s.allowed_tools}}
+                if s.allowed_tools else {})}
             for s in remote
         ]
         body = {"mcp_servers": servers, "tools": [*kw.pop("tools", []), *toolsets]}
