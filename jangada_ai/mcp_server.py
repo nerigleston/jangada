@@ -76,8 +76,11 @@ def _collect(tools: list[Any] | None, agent: Any) -> tuple[list[Tool], dict[str,
 def build_mcp_server(name: str = "jangada", *, tools: list[Any] | None = None, agent: Any = None):
     """Monta (sem rodar) um `Server` MCP que expõe as `tools`/`agent`. Útil para
     plugar num runner próprio. Use `serve_mcp(...)` para rodar direto (stdio)."""
-    from mcp.server.lowlevel import Server  # lazy (extra [mcp])
-    import mcp.types as mt
+    try:
+        from mcp.server.lowlevel import Server  # lazy (extra [mcp])
+        import mcp.types as mt
+    except ImportError as exc:
+        raise ImportError('Instale: pip install "jangada-ai[mcp]"') from exc
 
     specs, funcs = _collect(tools, agent)
     server = Server(name)
@@ -117,9 +120,12 @@ def build_mcp_app(
     Requer `starlette` (e um servidor ASGI como `uvicorn`)."""
     import contextlib
 
-    from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
-    from starlette.applications import Starlette
-    from starlette.routing import Mount
+    try:
+        from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
+        from starlette.applications import Starlette
+        from starlette.routing import Mount
+    except ImportError as exc:
+        raise ImportError('Instale: pip install "jangada-ai[mcp]" (mcp + starlette)') from exc
 
     server = build_mcp_server(name, tools=tools, agent=agent)
     manager = StreamableHTTPSessionManager(

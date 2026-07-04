@@ -31,14 +31,14 @@ class AnthropicProvider(Provider):
         try:
             from anthropic import Anthropic
         except ImportError as exc:  # pragma: no cover
-            raise ImportError("Instale o SDK: pip install anthropic") from exc
+            raise ImportError('Instale: pip install "jangada-ai[anthropic]"') from exc
         return Anthropic(api_key=self._resolve_api_key(), **self.client_kwargs)
 
     def _build_async_client(self) -> Any:
         try:
             from anthropic import AsyncAnthropic
         except ImportError as exc:  # pragma: no cover
-            raise ImportError("Instale o SDK: pip install anthropic") from exc
+            raise ImportError('Instale: pip install "jangada-ai[anthropic]"') from exc
         return AsyncAnthropic(api_key=self._resolve_api_key(), **self.client_kwargs)
 
     # --- tradução de mensagens (com vision e tools) ---

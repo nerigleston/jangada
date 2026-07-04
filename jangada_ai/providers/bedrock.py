@@ -41,7 +41,7 @@ class BedrockProvider(Provider):
         try:
             import boto3
         except ImportError as exc:  # pragma: no cover
-            raise ImportError("Instale o SDK: pip install boto3") from exc
+            raise ImportError('Instale: pip install "jangada-ai[bedrock]"') from exc
         kwargs = dict(self.client_kwargs)
         kwargs.setdefault(
             "region_name",

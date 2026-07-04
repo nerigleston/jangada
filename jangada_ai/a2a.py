@@ -13,7 +13,7 @@ do protocolo (https://a2a-protocol.org):
 
 Arquitetura: a **lógica do protocolo** (`A2AHandler`) é Python puro e testável
 sem rede; o **wiring ASGI** (`build_a2a_app`) importa Starlette **preguiçosamente**
-(extra `jangada[a2a]`), preservando o invariante de que `import jangada_ai` não
+(extra `jangada-ai[a2a]`), preservando o invariante de que `import jangada_ai` não
 exige nenhuma dependência pesada.
 """
 
@@ -314,11 +314,14 @@ def build_a2a_app(
     `resolver`/`tenant_key` do handler (multi-tenant). O padrão extrai
     headers/`Authorization`; troque-o para validar/decodificar o JWT antes.
 
-    Importa Starlette aqui dentro (extra `jangada[a2a]`).
+    Importa Starlette aqui dentro (extra `jangada-ai[a2a]`).
     """
-    from starlette.applications import Starlette
-    from starlette.responses import JSONResponse, StreamingResponse
-    from starlette.routing import Route
+    try:
+        from starlette.applications import Starlette
+        from starlette.responses import JSONResponse, StreamingResponse
+        from starlette.routing import Route
+    except ImportError as exc:
+        raise ImportError('Instale: pip install "jangada-ai[a2a]" (starlette)') from exc
 
     hs = [handlers] if isinstance(handlers, A2AHandler) else list(handlers)
     by_name = {h.name: h for h in hs}

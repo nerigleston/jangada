@@ -57,7 +57,7 @@ class MistralProvider(Provider):
 
                 return Mistral
             except ImportError as exc:  # pragma: no cover
-                raise ImportError("Instale o SDK: pip install mistralai") from exc
+                raise ImportError('Instale: pip install "jangada-ai[mistral]"') from exc
 
     def _build_client(self) -> Any:
         return self._mistral_class()(api_key=self._resolve_api_key(), **self.client_kwargs)

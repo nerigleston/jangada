@@ -8,6 +8,19 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.2.2] — 2026-07-03
+
+Mensagens de dependência faltante agora apontam para o extra do jangada.
+
+### Fixed
+- **Hints de instalação.** Quando faltava uma dependência opcional, a lib
+  sugeria instalar o SDK cru (`pip install anthropic`, `pip install openai`,
+  etc.) em vez do extra do jangada. Agora todas as mensagens apontam para o
+  extra correto (`pip install "jangada-ai[anthropic]"`, `[openai]`, `[groq]`,
+  `[gemini]`, `[mistral]`, `[bedrock]`, `[files]`, `[rerank]`, `[a2a]`,
+  `[mcp]`). Também padronizados os imports preguiçosos de `rerank`, `a2a` e
+  `mcp_server`, que soltavam `ModuleNotFoundError` cru sem hint.
+
 ## [1.2.1] — 2026-07-02
 
 Manutenção diária. Correção no allowlist de MCP remoto da Anthropic.

@@ -59,7 +59,10 @@ class Reranker:
         """Cohere Rerank. Requer `cohere` (extra `[rerank]`) e COHERE_API_KEY."""
 
         def scorer(query: str, docs: list[str]) -> list[float]:
-            import cohere  # lazy
+            try:
+                import cohere  # lazy
+            except ImportError as exc:
+                raise ImportError('Instale: pip install "jangada-ai[rerank]" (cohere)') from exc
 
             key = api_key or os.getenv("COHERE_API_KEY")
             client = cohere.ClientV2(key) if hasattr(cohere, "ClientV2") else cohere.Client(key)
@@ -76,7 +79,10 @@ class Reranker:
         """Voyage Rerank. Requer `voyageai` (extra `[rerank]`) e VOYAGE_API_KEY."""
 
         def scorer(query: str, docs: list[str]) -> list[float]:
-            import voyageai  # lazy
+            try:
+                import voyageai  # lazy
+            except ImportError as exc:
+                raise ImportError('Instale: pip install "jangada-ai[rerank]" (voyageai)') from exc
 
             client = voyageai.Client(api_key=api_key or os.getenv("VOYAGE_API_KEY"))
             resp = client.rerank(query, docs, model=model)

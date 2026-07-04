@@ -10,7 +10,7 @@ PDF nativo do provider — aqui, um PDF sem texto extraível levanta erro claro
 sugerindo o caminho de vision, em vez de devolver um bloco vazio em silêncio.
 
 Cada SDK pesado (pypdf, python-docx, openpyxl) é import preguiçoso e opcional
-(extra `jangada[files]`): `import jangada_ai` continua funcionando sem eles.
+(extra `jangada-ai[files]`): `import jangada_ai` continua funcionando sem eles.
 """
 from __future__ import annotations
 
@@ -39,8 +39,8 @@ def _need(module: str, extra_hint: str) -> Any:
         return __import__(module)
     except ImportError as exc:  # pragma: no cover - depende do ambiente
         raise DocumentError(
-            f"Para ler este arquivo instale a dependência: pip install {extra_hint} "
-            f"(ou: pip install 'jangada[files]')."
+            f'Para ler este arquivo instale: pip install "jangada-ai[files]" '
+            f"(traz a dependência {extra_hint})."
         ) from exc
 
 

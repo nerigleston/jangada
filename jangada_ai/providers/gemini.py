@@ -34,7 +34,7 @@ class GeminiProvider(Provider):
         try:
             from google import genai
         except ImportError as exc:  # pragma: no cover
-            raise ImportError("Instale o SDK: pip install google-genai") from exc
+            raise ImportError('Instale: pip install "jangada-ai[gemini]"') from exc
         return genai.Client(api_key=self._resolve_api_key(), **self.client_kwargs)
 
     # google-genai tem um único Client; o async fica em client.aio
@@ -375,7 +375,7 @@ class VertexProvider(GeminiProvider):
         try:
             from google import genai
         except ImportError as exc:  # pragma: no cover
-            raise ImportError("Instale o SDK: pip install google-genai") from exc
+            raise ImportError('Instale: pip install "jangada-ai[gemini]"') from exc
         kwargs = dict(self.client_kwargs)
         project = kwargs.pop("project", None) or os.environ.get("GOOGLE_CLOUD_PROJECT")
         location = (

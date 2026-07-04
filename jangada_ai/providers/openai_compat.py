@@ -30,7 +30,7 @@ class _OpenAICompatible(Provider):
     sdk_module = "openai"
     sync_class = "OpenAI"
     async_class = "AsyncOpenAI"
-    install_hint = "pip install openai"
+    install_hint = 'pip install "jangada-ai[openai]"'
     supports_parse_helper = True  # OpenAI sim; Groq não
 
     # --- construção dos clientes ---
@@ -39,7 +39,7 @@ class _OpenAICompatible(Provider):
             module = __import__(self.sdk_module, fromlist=[class_name])
             return getattr(module, class_name)
         except ImportError as exc:  # pragma: no cover
-            raise ImportError(f"Instale o SDK: {self.install_hint}") from exc
+            raise ImportError(f"Instale: {self.install_hint}") from exc
 
     def _build_client(self) -> Any:
         return self._import(self.sync_class)(api_key=self._resolve_api_key(), **self.client_kwargs)
@@ -405,7 +405,7 @@ class OpenAIProvider(_OpenAICompatible):
     sdk_module = "openai"
     sync_class = "OpenAI"
     async_class = "AsyncOpenAI"
-    install_hint = "pip install openai"
+    install_hint = 'pip install "jangada-ai[openai]"'
     supports_parse_helper = True
 
     # --- embeddings (só OpenAI; Groq não tem endpoint de embeddings) ---
@@ -431,7 +431,7 @@ class GroqProvider(_OpenAICompatible):
     sdk_module = "groq"
     sync_class = "Groq"
     async_class = "AsyncGroq"
-    install_hint = "pip install groq"
+    install_hint = 'pip install "jangada-ai[groq]"'
     supports_parse_helper = False
 
     # A Responses API (usada no MCP) no SDK nativo do Groq tem suporte limitado;
@@ -446,7 +446,7 @@ class GroqProvider(_OpenAICompatible):
             return getattr(module, name)
         except ImportError as exc:  # pragma: no cover
             raise ImportError(
-                "MCP no Groq usa a Responses API via client OpenAI: pip install openai"
+                'MCP no Groq usa a Responses API via client OpenAI: pip install "jangada-ai[openai]"'
             ) from exc
 
     def _responses_client(self) -> Any:
@@ -480,7 +480,7 @@ class OpenRouterProvider(_OpenAICompatible):
     sdk_module = "openai"
     sync_class = "OpenAI"
     async_class = "AsyncOpenAI"
-    install_hint = "pip install openai"
+    install_hint = 'pip install "jangada-ai[openai]"'
     # Modelos são heterogêneos (cada um com suas quirks): o caminho confiável de
     # structured output é json_schema com fallback automático p/ JSON Object mode
     # (mesmo do Groq), em vez do helper .parse (que força strict json_schema).
@@ -540,7 +540,7 @@ class AzureOpenAIProvider(_OpenAICompatible):
     sdk_module = "openai"
     sync_class = "AzureOpenAI"
     async_class = "AsyncAzureOpenAI"
-    install_hint = "pip install openai"
+    install_hint = 'pip install "jangada-ai[openai]"'
     supports_parse_helper = True
 
     # Versão estável recente da API; sobrescreva via api_version=/OPENAI_API_VERSION.
