@@ -18,8 +18,8 @@ _ENDPOINT = "https://api.tavily.com/search"
 def tavily_search(
     query: str,
     max_results: int = 5,
-    topic: Literal["general", "news"] = "general",
-    search_depth: Literal["basic", "advanced"] = "advanced",
+    topic: Literal["general", "news", "finance"] = "general",
+    search_depth: Literal["basic", "advanced", "fast", "ultra-fast"] = "advanced",
     *,
     api_key: str | None = None,
     timeout: float = 15.0,
@@ -29,8 +29,9 @@ def tavily_search(
 
     query: o que procurar.
     max_results: quantos resultados retornar (1 a 20).
-    topic: 'general' para geral ou 'news' para notícias.
-    search_depth: 'basic' (rápido) ou 'advanced' (mais completo).
+    topic: 'general' (geral), 'news' (notícias) ou 'finance' (mercado/finanças).
+    search_depth: 'basic' (equilibrado), 'advanced' (mais completo, ~2x o custo),
+        'fast' (menor latência) ou 'ultra-fast' (latência mínima, um resumo por URL).
     """
     key = api_key or os.environ.get("TAVILY_API_KEY")
     if not key:

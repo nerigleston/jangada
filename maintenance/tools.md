@@ -29,4 +29,11 @@
 `tests/test_tools.py` (schema + request + parse + round-trip nos 4 providers).
 
 ---
-_Última verificação: jun/2026 (busca web/context7). Reverifique modelos, preços, endpoints, headers e versões de SDK na próxima manutenção — ver CLAUDE.md._
+_Última verificação: 2026-07-09 (Context7 `/anthropics/anthropic-sdk-python`,
+`/openai/openai-python`, `/googleapis/python-genai`, `/groq/groq-python`). Shapes
+de tool calling nos 4 providers reconfirmados sem mudança. **Alterado nesta
+passada (v1.3.0):** `_json_type` agora mapeia `Literal[...]` → `enum` no JSON
+Schema (antes caía em `string` livre; os valores permitidos não chegavam ao
+modelo). Cobre literais de string e int homogêneos —
+`tests/test_tools.py::test_literal_vira_enum_no_schema`. Reverifique modelos,
+endpoints, headers e versões de SDK na próxima manutenção — ver CLAUDE.md._
