@@ -1,6 +1,8 @@
 """Tool/function calling (baixo nível) no dialeto OpenAI/Groq + schema de tools."""
 from __future__ import annotations
 
+from typing import Literal
+
 from jangada_ai import LLM, Message, ToolCall, to_tool
 from jangada_ai.message import Completion
 from jangada_ai.providers.openai_compat import OpenAIProvider
@@ -197,3 +199,21 @@ def test_tavily_tem_schema_valido():
     assert "query" in tool.parameters["properties"]
     assert tool.parameters["required"] == ["query"]   # só query é obrigatório
     assert "Tavily" in tool.description or "web" in tool.description.lower()
+
+
+def test_tavily_enums_atualizados():
+    # os valores aceitos devem acompanhar a API atual do Tavily (topic 'finance',
+    # search_depth 'fast'/'ultra-fast') e chegar ao modelo como enum no schema.
+    from jangada_ai.prebuilt import tavily_search
+    props = to_tool(tavily_search).parameters["properties"]
+    assert set(props["topic"]["enum"]) == {"general", "news", "finance"}
+    assert set(props["search_depth"]["enum"]) == {"basic", "advanced", "fast", "ultra-fast"}
+
+
+def test_literal_vira_enum_no_schema():
+    def buscar(termo: str, ordem: Literal["asc", "desc"] = "asc", n: Literal[1, 2, 3] = 1):
+        """Doc."""
+
+    props = to_tool(buscar).parameters["properties"]
+    assert props["ordem"] == {"type": "string", "enum": ["asc", "desc"]}
+    assert props["n"] == {"type": "integer", "enum": [1, 2, 3]}  # literais int

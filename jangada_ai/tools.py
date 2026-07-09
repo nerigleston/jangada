@@ -43,6 +43,14 @@ def _json_type(annotation: Any) -> dict[str, Any]:
     origin = get_origin(annotation)
     if origin is None:
         return {"type": _PY_TO_JSON.get(annotation, "string")}
+    # Literal["a", "b"] -> enum (o modelo passa a ver os valores permitidos)
+    if origin is typing.Literal:
+        valores = list(get_args(annotation))
+        tipos = {_PY_TO_JSON.get(type(v)) for v in valores}
+        node: dict[str, Any] = {"enum": valores}
+        if len(tipos) == 1 and (t := tipos.pop()):  # literais homogêneos
+            node = {"type": t, "enum": valores}
+        return node
     # Optional[X] / Union[X, None] -> usa X
     if origin is typing.Union:
         args = [a for a in get_args(annotation) if a is not type(None)]

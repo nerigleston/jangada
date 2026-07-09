@@ -219,12 +219,51 @@ Pendências (NÃO alteradas — confirmar na fonte oficial / decisão humana):
 - **`claude-fable-5`/`claude-mythos-5`**: acesso suspenso 12/06/2026; Fable segue na tabela (10/50) se voltar; Mythos não é GA.
 - **Tiers de contexto longo** (>200k Gemini 3.1-pro 4/18; >270k GPT-5.5 10/45) seguem não modelados (single-tier subfatura).
 
+## Verificação 2026-07-09 (manutenção diária)
+
+Fontes: aws.amazon.com/nova/pricing, mistral.ai/pricing, pricepertoken.com,
+ai.google.dev/gemini-api/docs/pricing, developers.openai.com/api/docs, groq.com/pricing
+(HTML oficial ainda com 403 parcial no proxy → confirmado por snippets cruzados +
+páginas espelho). Context7: `/anthropics/anthropic-sdk-python`, `/openai/openai-python`,
+`/googleapis/python-genai`, `/groq/groq-python`, `/mistralai/client-python` (nomes de
+modelo em uso reconfirmados — nenhum inexistente/renomeado).
+
+Mudanças aplicadas (SÓ no `prices.json` da LP; snapshot embutido ressincronizado no
+release de código v1.3.0):
+- **CORRIGIDO** `nova-premier`: era `2.0/8.0` → **`2.5/12.5`** (Amazon Nova Premier
+  $2.50 in / $12.50 out). [aws.amazon.com/nova/pricing, pricepertoken.com/…/amazon-nova-premier-v1]
+
+⚠️ **`mistral-small` NÃO alterado** (armadilha evitada): um relatório de pesquisa
+sugeriu baixar para `0.10/0.30`, mas esse é o preço do **Mistral Small 3** antigo
+(`mistral-small-2501`). O `mistral-small-latest` atual é o **Small 4**, que custa
+`0.15/0.60` — exatamente o valor já na tabela. Mantido. [openrouter.ai/mistralai/
+mistral-small-2603, pricepertoken.com/…/mistral-small, mistral.ai/pricing]
+
+Pendência RESOLVIDA (confirmada, sem mudança de valor): `qwen3.6-27b` `0.6/3.0`
+reconfirmado na doc oficial Groq (encerra a dúvida antiga do "$0.84").
+
+Pendências (NÃO alteradas — confirmar na fonte oficial / decisão humana):
+- **`gpt-5.6` (Sol 5/30 · Terra 2.5/15 · Luna 1/6)** — em rollout escalonado na API
+  (GA plena ~14–18/07). Cai em `cost=None` se chamado. Ao adicionar, confirmar os IDs
+  exatos e registrar DEPOIS de `gpt-5.5` (senão o pattern genérico `gpt-5` vence).
+- **`gpt-5.2`** aposentado — segue na tabela (1.75/14), inócuo; candidato a remoção.
+- **`deepseek-v4-pro`/`-flash`**: DeepSeek com 75% off ativo (jul/2026); tabela tem o
+  preço de lista. Decidir se modela promo.
+- **`minimax-m3`** 0.30/1.20 pode ser promo de lançamento (padrão 0.60/2.40) — confirmar.
+- **`kimi-k2`** 1.0/3.0 vs versões atuais 0.95/4.00 — confirmar qual versão refletir.
+- **`qwen-max`** output 7.5 parece defasado (Qwen3-Max ~0.78/3.90) — baixa prioridade.
+- **`ministral-14b`** 0.2/0.2 — não achei no catálogo oficial Mistral; possível entrada
+  espúria, confirmar em docs.mistral.ai/models/overview.
+- **`claude-sonnet-5`** 2/10 é introdutório até 31/08/2026 → depois 3/15 (reverificar set/2026).
+- **Tiers de contexto longo** seguem não modelados (single-tier subfatura).
+
 ---
-_Última verificação: 2026-07-02 (busca web). Aplicadas: correção `mistral-medium-3`
-(0.40/2.00) + `mistral-medium-3.5` (1.50/7.50) e novo `gpt-5.4-nano` (0.20/1.25) no
-`prices.json` da LP; snapshot embutido ressincronizado no release v1.2.1. Preços de
-áudio confirmados: OpenAI $0.006/$0.003/min, Groq $0.111/$0.04/h. Reverifique
-modelos, preços, endpoints, headers e versões de SDK na próxima manutenção — ver CLAUDE.md._
+_Última verificação: 2026-07-09 (busca web + Context7). Aplicada no `prices.json`
+da LP: `nova-premier` 2.5/12.5 (única correção). `mistral-small` mantido em 0.15/0.60
+(latest = Small 4; NÃO baixar para 0.10/0.30 = Small 3 antigo). Snapshot embutido
+ressincronizado no release de código v1.3.0. Preços existentes reconfirmados sem
+outras mudanças. Reverifique modelos, preços, endpoints, headers e versões de SDK na
+próxima manutenção — ver CLAUDE.md._
 
 _Arquitetura de refresh remoto (`refresh_prices`/`prices.json` em `lp/public`)
 introduzida em jun/2026: preço puro agora atualiza o `prices.json` da LP, não a

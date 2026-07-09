@@ -8,6 +8,26 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.3.0] — 2026-07-09
+
+Parâmetros `Literal` viram `enum` no schema das tools; ferramenta Tavily
+alinhada à API atual; snapshot de preços ressincronizado.
+
+### Added
+- **`Literal` → `enum` no schema de tools.** Parâmetros de função anotados com
+  `Literal["a", "b"]` agora geram um `enum` no JSON Schema, então o modelo passa
+  a ver apenas os valores permitidos (antes viravam um `string` livre). Vale para
+  qualquer tool (função Python). Cobre literais de string e inteiros homogêneos.
+- **Tavily: novas opções.** `tavily_search` expõe `topic="finance"` e
+  `search_depth="fast"`/`"ultra-fast"`, acompanhando a API atual do Tavily.
+
+### Changed
+- **Snapshot de preços embutido** (`jangada_ai/prices.json`) ressincronizado com
+  o canônico (`jangada.dev.br/prices.json`): inclui os modelos adicionados desde
+  o último release (grok, nova, cohere, qwen, deepseek, glm, etc.) e a correção de
+  `nova-premier` (2.5/12.5). É só o fallback offline — em runtime a lib já buscava
+  o preço servido.
+
 ## [1.2.2] — 2026-07-03
 
 Mensagens de dependência faltante agora apontam para o extra do jangada.

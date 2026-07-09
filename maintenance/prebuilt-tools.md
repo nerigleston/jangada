@@ -5,7 +5,8 @@
 ## Pesquisar periodicamente (endpoints/params podem mudar)
 
 - [ ] **Tavily** — `POST https://api.tavily.com/search`, Bearer. Params: `query`,
-  `search_depth`, `topic`, `max_results`, `include_answer`. https://docs.tavily.com
+  `search_depth` (`basic`/`advanced`/`fast`/`ultra-fast`), `topic`
+  (`general`/`news`/`finance`), `max_results`, `include_answer`. https://docs.tavily.com
 - [ ] **Brave** — `GET https://api.search.brave.com/res/v1/web/search`, header
   `X-Subscription-Token`. https://api-dashboard.search.brave.com/app/documentation
 - [ ] **OpenWeather** — `GET .../data/2.5/weather?q=&appid=&units=`. https://openweathermap.org/current
@@ -24,4 +25,9 @@
 `tests/test_prebuilt.py` (lógica dep-free + schema + erros + retry mockado).
 
 ---
-_Última verificação: jun/2026 (busca web/context7). Reverifique modelos, preços, endpoints, headers e versões de SDK na próxima manutenção — ver CLAUDE.md._
+_Última verificação: 2026-07-09 (docs.tavily.com). **Alterado nesta passada
+(v1.3.0):** `tavily_search` passou a aceitar `topic="finance"` e
+`search_depth="fast"`/`"ultra-fast"`, acompanhando a API atual do Tavily (com o
+mapeamento `Literal`→`enum` do `tools.py`, o modelo vê esses valores). Brave/
+OpenWeather/Wikipedia não foram reverificados nesta rodada — pendência. Reverifique
+endpoints, params e autenticação na próxima manutenção — ver CLAUDE.md._

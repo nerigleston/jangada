@@ -48,4 +48,10 @@ mudança de código.
 `tests/test_audio.py`.
 
 ---
-_Última verificação: 2026-07-02 (busca web/context7). Nuance `verbose_json`/whisper-1 documentada (ver seção acima). Reverifique modelos, preços, endpoints, headers e versões de SDK na próxima manutenção — ver CLAUDE.md._
+_Última verificação: 2026-07-09 (Context7 `/openai/openai-python`; WebSearch Groq).
+Shapes e modelos reconfirmados sem mudança: `audio.transcriptions.create`,
+`verbose_json` só no `whisper-1` (gpt-4o-* só `json`), Groq `whisper-large-v3`/
+`-turbo`. Sem alteração de código. Pendência de doc (não verificada na fonte oficial
+nesta rodada): o Groq paid tier pode aceitar arquivos maiores (~100MB via URL) — a
+linha "OpenAI/Groq ~25MB" pode estar defasada; confirmar em console.groq.com/docs
+antes de mudar. Reverifique modelos, preços, endpoints e SDK na próxima manutenção._
