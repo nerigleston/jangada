@@ -10,8 +10,9 @@
   - Gemini 3.x: descarta `temperature`/`top_p`/`top_k`; SÓ aceita `thinking_level`.
   - Gemini 2.5: SÓ aceita `thinking_budget` (int). Misturar level+budget dá 400.
 - [ ] Mudança de **param de "thinking"/reasoning** (nome, valores aceitos).
-- [ ] Function calling multi-turn no **Gemini 3.x**: preservar *thought signatures*
-  (integridade do histórico) — reconfirmar a cada versão.
+- [x] Function calling multi-turn no **Gemini 3.x**: preservar *thought signatures*
+  (integridade do histórico) — **IMPLEMENTADO** (ver seção abaixo); reconfirmar o
+  shape a cada versão.
 
 ## Thinking do Gemini — transparente para o cliente (VERIFICADO jun/2026)
 
@@ -30,6 +31,39 @@ O cliente passa **só `thinking_budget`** (ou só `thinking_level`); a jangada a
 - ⚠️ Valores de `thinking_level`: `MINIMAL` só vale em Flash/Lite; `MEDIUM` só no
   3.0 Flash; `LOW`/`HIGH` valem em todos os 3.x (por isso o mapa budget→level usa
   só LOW/HIGH). Reconfirme os valores aceitos por submodelo a cada versão.
+
+## Thought signatures do Gemini 3.x — passthrough opaco (VERIFICADO jul/2026)
+
+O Gemini 3.x anexa um `thought_signature` (bytes opacos) a **cada function call**
+e o **exige de volta, sem alteração**, quando o histórico é reenviado numa rodada
+seguinte de tool calling. Se ele some, a API responde `400 INVALID_ARGUMENT`
+("Function call is missing a thought_signature in functionCall parts"). O
+`gemini-2.5` não usa signature (não é afetado). Fonte:
+ai.google.dev/gemini-api/docs/thought-signatures; confirmado que o campo mora em
+`types.Part.thought_signature` (não em `FunctionCall`) via context7 (python-genai).
+
+Antes, a normalização (`Completion.tool_calls` → `ToolCallPart` → `Part`)
+**descartava** esse campo, quebrando o `Agent`/`MCPClient` (e qualquer uso de
+`tools=`) em multi-turno com Gemini 3. Correção (passthrough, sem a lib
+interpretar o dado):
+
+- **`ToolCall`/`ToolCallPart`** ganharam um saco opaco `metadata: dict` (em
+  `message.py`) que a lib só preserva; `Completion.assistant_message()` propaga
+  `ToolCall.metadata` → `ToolCallPart.metadata`.
+- **Adapter Gemini** (`GeminiProvider._tool_calls`): lê o signature das *parts* do
+  candidate (não de `resp.function_calls`, que não o expõe) e guarda em
+  `metadata["gemini_thought_signature"]`; cai para `resp.function_calls` se o shape
+  não trouxer parts (fakes de teste).
+- **`_contents`**: ao remontar a `Part(function_call=...)`, reanexa
+  `thought_signature=` a partir do `metadata` (só quando presente).
+
+O mesmo mecanismo de `metadata` opaco serve para futuros dados de provider que
+precisem sobreviver ao histórico (ex.: *signature* de blocos de thinking da
+Anthropic em respostas estendidas — ainda NÃO implementado; o adapter Anthropic
+hoje só extrai `text`/`tool_use`, sem preservar blocos `thinking`).
+
+Testes: `tests/test_tools.py::TestGeminiTools::test_preserva_thought_signature_no_historico_multiturno`
+e `test_sem_signature_metadata_vazio_e_part_sem_signature`.
 
 ## Como adicionar
 

@@ -172,6 +172,57 @@ class TestGeminiTools:
         cfg = m.calls[-1]["config"]
         assert cfg.tools  # tem function_declarations
 
+    def test_preserva_thought_signature_no_historico_multiturno(self):
+        # Gemini 3.x anexa um thought_signature opaco a cada function call e o
+        # exige de volta (sem alteração) quando o histórico é reenviado. A jangada
+        # deve extraí-lo das parts, guardá-lo em ToolCall.metadata e reanexá-lo na
+        # Part de saída — senão a 2ª rodada quebra com 400 INVALID_ARGUMENT.
+        import types as _t
+
+        from google.genai import types
+
+        from jangada_ai.providers.gemini import GeminiProvider
+
+        prov = GeminiProvider(model="gemini-3-flash-preview")
+        fc_part = types.Part(
+            function_call=types.FunctionCall(name="buscar_produto", args={"q": "melatonina"}),
+            thought_signature=b"SIG-ABC",
+        )
+        cand = _t.SimpleNamespace(
+            content=types.Content(role="model", parts=[fc_part]), finish_reason=None)
+        resp = _t.SimpleNamespace(candidates=[cand], usage_metadata=None,
+                                  function_calls=[fc_part.function_call], text="")
+
+        comp = prov._completion(resp)
+        # 1) o signature foi extraído das parts e guardado no metadata
+        assert comp.tool_calls[0].metadata["gemini_thought_signature"] == b"SIG-ABC"
+        # 2) sobrevive à reconstrução do assistant_message (-> ToolCallPart)
+        amsg = comp.assistant_message()
+        assert amsg.content[0].metadata["gemini_thought_signature"] == b"SIG-ABC"
+        # 3) é reanexado na Part nativa ao remontar o histórico p/ a próxima rodada
+        contents = prov._contents([amsg])
+        assert contents[0].parts[0].thought_signature == b"SIG-ABC"
+
+    def test_sem_signature_metadata_vazio_e_part_sem_signature(self):
+        # gemini-2.5 não usa thought_signature: metadata fica vazio e a Part de
+        # saída não ganha thought_signature (caminho inalterado).
+        import types as _t
+
+        from google.genai import types
+
+        from jangada_ai.providers.gemini import GeminiProvider
+
+        prov = GeminiProvider(model="gemini-2.5-flash")
+        fc = types.Part(function_call=types.FunctionCall(name="f", args={}))
+        cand = _t.SimpleNamespace(
+            content=types.Content(role="model", parts=[fc]), finish_reason=None)
+        resp = _t.SimpleNamespace(candidates=[cand], usage_metadata=None,
+                                  function_calls=[fc.function_call], text="")
+        comp = prov._completion(resp)
+        assert comp.tool_calls[0].metadata == {}
+        contents = prov._contents([comp.assistant_message()])
+        assert contents[0].parts[0].thought_signature is None
+
 
 # ----------------- Gemini: limpeza de schema (Pydantic -> FunctionDeclaration) -----------------
 
