@@ -64,7 +64,14 @@ class GeminiProvider(Provider):
                     elif isinstance(p, ImagePart):
                         parts.append(types.Part.from_bytes(data=p.data, mime_type=p.mime_type))
                     elif isinstance(p, ToolCallPart):
-                        parts.append(types.Part(function_call=types.FunctionCall(name=p.name, args=p.args)))
+                        # Gemini 3.x exige o mesmo thought_signature de volta na
+                        # function call ao reenviar o histórico (senão dá 400).
+                        kw: dict[str, Any] = {
+                            "function_call": types.FunctionCall(name=p.name, args=p.args)}
+                        sig = p.metadata.get("gemini_thought_signature")
+                        if sig is not None:
+                            kw["thought_signature"] = sig
+                        parts.append(types.Part(**kw))
                     elif isinstance(p, ToolResultPart):
                         # Gemini casa a resposta pelo NOME (o tool_call_id é o nome no Gemini)
                         parts.append(types.Part.from_function_response(
@@ -177,6 +184,34 @@ class GeminiProvider(Provider):
         if kwargs:
             cfg["thinking_config"] = types.ThinkingConfig(**kwargs)
 
+    @staticmethod
+    def _tool_calls(resp) -> list[ToolCall]:
+        """Extrai as function calls preservando o `thought_signature` de cada
+        parte. O Gemini 3.x anexa esse signature opaco a cada function call e o
+        exige de volta, sem alteração, quando o histórico é reenviado (multi-turno);
+        guardá-lo em `ToolCall.metadata` sobrevive à normalização. Iteramos as
+        parts do candidate (onde o signature mora, não em `resp.function_calls`) e
+        caímos para `resp.function_calls` se o shape não trouxer parts."""
+        calls: list[ToolCall] = []
+        cands = getattr(resp, "candidates", None) or []
+        content = getattr(cands[0], "content", None) if cands else None
+        for part in (getattr(content, "parts", None) or []):
+            fc = getattr(part, "function_call", None)
+            if fc is None:
+                continue
+            meta: dict[str, Any] = {}
+            sig = getattr(part, "thought_signature", None)
+            if sig is not None:
+                meta["gemini_thought_signature"] = sig
+            # Gemini não tem id -> usa o nome
+            calls.append(ToolCall(id=fc.name, name=fc.name, args=dict(fc.args or {}), metadata=meta))
+        if not calls:  # shape sem parts (ex.: fakes de teste): usa a lista pronta
+            calls = [
+                ToolCall(id=fc.name, name=fc.name, args=dict(fc.args or {}))
+                for fc in (getattr(resp, "function_calls", None) or [])
+            ]
+        return calls
+
     def _completion(self, resp, parsed=None) -> Completion:
         usage = None
         meta = getattr(resp, "usage_metadata", None)
@@ -185,10 +220,7 @@ class GeminiProvider(Provider):
                 "input_tokens": getattr(meta, "prompt_token_count", None),
                 "output_tokens": getattr(meta, "candidates_token_count", None),
             }
-        tool_calls = [
-            ToolCall(id=fc.name, name=fc.name, args=dict(fc.args or {}))  # Gemini não tem id -> usa o nome
-            for fc in (getattr(resp, "function_calls", None) or [])
-        ]
+        tool_calls = self._tool_calls(resp)
         # resp.text levanta se a resposta só tem function_call; protege.
         try:
             texto = resp.text or ""

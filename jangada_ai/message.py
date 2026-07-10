@@ -91,11 +91,18 @@ class Audio:
 
 @dataclass
 class ToolCallPart:
-    """Pedido do modelo para chamar uma ferramenta (vai numa mensagem do assistant)."""
+    """Pedido do modelo para chamar uma ferramenta (vai numa mensagem do assistant).
+
+    `metadata` é um saco opaco de dados específicos do provider que a lib **não
+    interpreta, só preserva** no ida-e-volta do histórico (ex.: o
+    `thought_signature` que o Gemini 3.x anexa a cada function call e exige de
+    volta, sem alteração, na rodada seguinte). Cada adapter decide as chaves.
+    """
     id: str
     name: str
     args: dict[str, Any]
     type: str = "tool_call"
+    metadata: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -123,10 +130,15 @@ class Message:
 
 @dataclass
 class ToolCall:
-    """Chamada de ferramenta retornada pelo modelo (em `Completion.tool_calls`)."""
+    """Chamada de ferramenta retornada pelo modelo (em `Completion.tool_calls`).
+
+    `metadata` carrega dados opacos do provider que precisam sobreviver ao
+    histórico multi-turno (ex.: `thought_signature` do Gemini 3.x). A lib só
+    preserva — quem lê/escreve as chaves é o adapter."""
     id: str
     name: str
     args: dict[str, Any]
+    metadata: dict[str, Any] = field(default_factory=dict)
 
     def result(self, content: Any, *, is_error: bool = False) -> ToolResultPart:
         """Cria o ToolResultPart correspondente para reenviar ao modelo."""
@@ -162,7 +174,7 @@ class Completion:
         if self.text:
             parts.append(TextPart(self.text))
         for tc in self.tool_calls:
-            parts.append(ToolCallPart(id=tc.id, name=tc.name, args=tc.args))
+            parts.append(ToolCallPart(id=tc.id, name=tc.name, args=tc.args, metadata=tc.metadata))
         return Message("assistant", parts if parts else self.text)
 
     def __str__(self) -> str:  # pragma: no cover
