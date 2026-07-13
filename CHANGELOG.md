@@ -8,6 +8,33 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.3.1] — 2026-07-13
+
+Correção de function calling multi-turno no Gemini 3.x. Sem breaking change —
+o fix é transparente e retrocompatível.
+
+### Fixed
+- **Gemini 3.x — `thought_signature` em tool calling multi-turno.** O Gemini
+  3.x anexa um `thought_signature` opaco a cada function call e o exige de volta,
+  inalterado, ao reenviar o histórico numa rodada seguinte. A normalização
+  (`Completion.tool_calls` → `ToolCallPart` → `Part`) descartava esse campo,
+  quebrando `Agent`/`MCPClient` (e qualquer uso de `tools=`) em multi-turno com
+  `400 INVALID_ARGUMENT` a partir da 2ª rodada. `gemini-2.5` não é afetado. O
+  adapter Gemini agora extrai o signature das *parts* do candidate e o reanexa na
+  `Part` de saída ao remontar o histórico (fallback para `resp.function_calls`
+  quando não há parts).
+
+### Added
+- **`metadata: dict` em `ToolCall`/`ToolCallPart`.** Saco opaco de dados
+  específicos do provider que a lib apenas **preserva** (não interpreta);
+  `Completion.assistant_message()` o propaga. É o que carrega o
+  `thought_signature` do Gemini entre as rodadas, mas serve a qualquer provider
+  que precise sobreviver dados através do round-trip do histórico.
+
+### Notes
+- Gap conhecido (não priorizado): o adapter **Anthropic** não preserva blocos
+  `thinking` da mesma forma — mudança maior, registrada para depois.
+
 ## [1.3.0] — 2026-07-09
 
 Parâmetros `Literal` viram `enum` no schema das tools; ferramenta Tavily
@@ -229,4 +256,5 @@ minor sem `DeprecationWarning` ao menos 1 minor antes (ver [docs/semver.md](docs
 ### Fixed
 - `push` não envia campos `null` (o backend rejeitava).
 
-[Unreleased]: https://github.com/nerigleston/jangada/compare/v0.36.0...HEAD
+[Unreleased]: https://github.com/nerigleston/jangada/compare/v1.3.1...HEAD
+[1.3.1]: https://github.com/nerigleston/jangada/compare/v1.3.0...v1.3.1
