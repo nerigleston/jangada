@@ -11,13 +11,20 @@
 - [ ] **Gemini**: `config.response_schema=Modelo` + `response_mime_type` → `resp.parsed`.
   https://ai.google.dev/gemini-api/docs/structured-output
 - [ ] **Anthropic**: usamos **tool-forcing** (`tool_choice` fixo) → validar
-  `tool_use.input`. ⚠️ **NOVO (verificado 2026-06-28 via Context7
-  `/anthropics/anthropic-sdk-python`)**: a Anthropic lançou structured output
-  **nativo** — `client.beta.messages.parse(output_format=...)` → `ParsedMessage`
-  com `.parsed_output` validado. Ainda em `beta`. **Oportunidade** (não aplicada):
-  migrar `anthropic.py` para `messages.parse(output_format=)` mantendo o
-  tool-forcing como fallback para modelos sem suporte. Avaliar estabilidade do beta
-  antes de trocar o caminho-padrão.
+  `tool_use.input`. ⚠️ **ATUALIZADO (reverificado 2026-07-17 via Context7
+  `/anthropics/anthropic-sdk-python` + platform.claude.com/docs/en/build-with-claude/structured-outputs)**:
+  o structured output **nativo** da Anthropic **saiu de beta (GA)**. O helper GA é
+  `client.messages.parse(output_format=Modelo)` (namespace **estável** `messages`,
+  não mais `beta`) → devolve `ParsedMessage` com `.parsed_output` validado; o
+  equivalente de baixo nível é `messages.create(output_config={"format":{"type":
+  "json_schema","schema":...}})`. **Nenhum header beta é mais necessário** (o antigo
+  `structured-outputs-2025-11-13` segue só por período de transição). Confirmado no
+  exemplo oficial `examples/structured_outputs.py` do SDK. **Oportunidade** (não
+  aplicada — decisão humana): migrar `anthropic.py` do tool-forcing para
+  `messages.parse(output_format=)`, mantendo o tool-forcing como fallback para
+  modelos sem suporte. Como agora é **GA** (não mais beta instável), a barreira
+  deixou de ser "avaliar estabilidade"; falta só decidir e testar no real. O
+  tool-forcing atual segue funcionando — não é bug, é melhoria.
 
 ## Pontos sensíveis
 
@@ -38,4 +45,12 @@
 `tests/test_truncation.py` (normalização de finish_reason + TruncatedError).
 
 ---
-_Última verificação: jun/2026 (busca web/context7). Reverifique modelos, preços, endpoints, headers e versões de SDK na próxima manutenção — ver CLAUDE.md._
+_Última verificação: 2026-07-17 (Context7 `/anthropics/anthropic-sdk-python`,
+`/openai/openai-python`, `/googleapis/python-genai`, `/groq/groq-python`). OpenAI
+`chat.completions.parse`, Groq `json_schema`+fallback json_object, Gemini
+`response_schema`/`response_mime_type`→`resp.parsed` reconfirmados sem mudança.
+**Alterado nesta passada:** nota da Anthropic atualizada — structured output nativo
+saiu de beta para **GA** (`messages.parse(output_format=)`, sem header beta); só
+texto do guia, sem mudança de código (tool-forcing segue o caminho-padrão).
+Reverifique modelos, preços, endpoints, headers e versões de SDK na próxima
+manutenção — ver CLAUDE.md._
