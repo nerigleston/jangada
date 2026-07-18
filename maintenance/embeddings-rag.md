@@ -13,7 +13,9 @@
 - [ ] **`task_type`** do Gemini (`RETRIEVAL_DOCUMENT`/`RETRIEVAL_QUERY`) — valores aceitos.
 - [ ] **Limite de lote do Gemini**: `BatchEmbedContents` aceita no máximo **100**
   textos por requisição (`_MAX_BATCH` em `GeminiProvider.embed`/`aembed` fatia em
-  lotes). Se a API mudar esse teto, ajustar a constante. OpenAI não tem esse limite.
+  lotes). Se a API mudar esse teto, ajustar a constante **e** o teto do param
+  `batch_size` (validado em `_resolve_batch_size`, 1..100) + a doc em `docs/rag.md`.
+  OpenAI/Azure/OpenRouter não têm esse limite e ignoram `batch_size`.
 - [ ] Se a Anthropic passou a ter embeddings (hoje recomenda Voyage; Cohere também tem).
 
 ## Vector stores (sintaxe muda)

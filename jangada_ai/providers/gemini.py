@@ -369,26 +369,45 @@ class GeminiProvider(Provider):
             cfg["task_type"] = self._TASKS.get(task, task)
         return types.EmbedContentConfig(**cfg) if cfg else None
 
-    def embed(self, texts: list[str], *, task: str | None = None, **opts) -> list[list[float]]:
+    @classmethod
+    def _resolve_batch_size(cls, batch_size: int) -> int:
+        """Valida o tamanho do lote: inteiro em 1..100 (limite da API do Gemini)."""
+        if not isinstance(batch_size, int) or isinstance(batch_size, bool):
+            raise ValueError(f"batch_size deve ser um inteiro (recebido: {batch_size!r}).")
+        if not 1 <= batch_size <= cls._MAX_BATCH:
+            raise ValueError(
+                f"batch_size deve estar entre 1 e {cls._MAX_BATCH} (recebido: {batch_size})."
+            )
+        return batch_size
+
+    def embed(
+        self, texts: list[str], *, task: str | None = None,
+        batch_size: int = _MAX_BATCH, **opts,
+    ) -> list[list[float]]:
+        size = self._resolve_batch_size(batch_size)
         cfg = self._embed_config(task, opts)
         out: list[list[float]] = []
-        for i in range(0, len(texts), self._MAX_BATCH):  # respeita o limite de 100/lote
+        for i in range(0, len(texts), size):  # respeita o limite de 100/lote
             try:
                 resp = self.client.models.embed_content(
-                    model=self.model, contents=texts[i : i + self._MAX_BATCH], config=cfg
+                    model=self.model, contents=texts[i : i + size], config=cfg
                 )
             except Exception as e:
                 raise classify(e, self.name) from e
             out.extend(list(e.values) for e in resp.embeddings)
         return out
 
-    async def aembed(self, texts: list[str], *, task: str | None = None, **opts) -> list[list[float]]:
+    async def aembed(
+        self, texts: list[str], *, task: str | None = None,
+        batch_size: int = _MAX_BATCH, **opts,
+    ) -> list[list[float]]:
+        size = self._resolve_batch_size(batch_size)
         cfg = self._embed_config(task, opts)
         out: list[list[float]] = []
-        for i in range(0, len(texts), self._MAX_BATCH):  # respeita o limite de 100/lote
+        for i in range(0, len(texts), size):  # respeita o limite de 100/lote
             try:
                 resp = await self.aclient.models.embed_content(
-                    model=self.model, contents=texts[i : i + self._MAX_BATCH], config=cfg
+                    model=self.model, contents=texts[i : i + size], config=cfg
                 )
             except Exception as e:
                 raise classify(e, self.name) from e

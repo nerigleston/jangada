@@ -8,6 +8,20 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.4.0] — 2026-07-18
+
+Controle do tamanho de lote nos embeddings do Gemini. Sem breaking change —
+o padrão (100) preserva o comportamento atual.
+
+### Added
+- **`batch_size` em `LLM.embed`/`aembed` (1..100, padrão 100).** Define quantos
+  textos vão por requisição de embedding. Como a API do Gemini aceita no máximo
+  100 por `BatchEmbedContents`, listas maiores são fatiadas nesse tamanho; agora
+  dá para reduzir o lote (ex.: `batch_size=50`) para payloads menores. Valores
+  fora de 1..100 (ou não-inteiros) levantam `ValueError` antes de chamar a API.
+  Específico do Gemini — OpenAI/Azure/OpenRouter não têm esse limite e ignoram o
+  parâmetro (mesma semântica de `task`).
+
 ## [1.3.2] — 2026-07-18
 
 Correção no batch de embeddings do Gemini. Sem breaking change — transparente e
@@ -269,6 +283,7 @@ minor sem `DeprecationWarning` ao menos 1 minor antes (ver [docs/semver.md](docs
 ### Fixed
 - `push` não envia campos `null` (o backend rejeitava).
 
-[Unreleased]: https://github.com/nerigleston/jangada/compare/v1.3.2...HEAD
+[Unreleased]: https://github.com/nerigleston/jangada/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/nerigleston/jangada/compare/v1.3.2...v1.4.0
 [1.3.2]: https://github.com/nerigleston/jangada/compare/v1.3.1...v1.3.2
 [1.3.1]: https://github.com/nerigleston/jangada/compare/v1.3.0...v1.3.1
