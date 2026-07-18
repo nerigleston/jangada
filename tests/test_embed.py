@@ -125,3 +125,69 @@ async def test_gemini_aembed_divide_em_lotes_de_100():
     out = await prov.aembed([f"t{i}" for i in range(201)])
     assert models.batches == [100, 100, 1]
     assert len(out) == 201
+
+
+def test_gemini_embed_batch_size_customizado():
+    """batch_size (1..100) controla o tamanho do lote enviado ao Gemini."""
+    pytest.importorskip("google.genai")
+    from jangada_ai.providers.gemini import GeminiProvider
+    prov = GeminiProvider(model="gemini-embedding-001")
+
+    class Models:
+        def __init__(self): self.batches = []
+        def embed_content(self, **kw):
+            lote = kw["contents"]
+            self.batches.append(len(lote))
+            return _Obj(embeddings=[_Obj(values=[0.0]) for _ in lote])
+    models = Models()
+    prov._client = _Obj(models=models)
+
+    out = prov.embed([f"t{i}" for i in range(10)], batch_size=3)
+    assert models.batches == [3, 3, 3, 1]   # fatia de 3 em 3
+    assert len(out) == 10
+
+
+@pytest.mark.parametrize("ruim", [0, -1, 101, 1000, 2.5, True])
+def test_gemini_embed_batch_size_invalido(ruim):
+    """Fora de 1..100 (ou não-inteiro) levanta ValueError, sem chamar a API."""
+    pytest.importorskip("google.genai")
+    from jangada_ai.providers.gemini import GeminiProvider
+    prov = GeminiProvider(model="gemini-embedding-001")
+
+    class Models:
+        def embed_content(self, **kw):
+            raise AssertionError("não deveria chamar a API com batch_size inválido")
+    prov._client = _Obj(models=Models())
+
+    with pytest.raises(ValueError):
+        prov.embed(["a", "b"], batch_size=ruim)
+
+
+def test_llm_embed_repassa_batch_size_ao_gemini():
+    """LLM.embed expõe batch_size e o repassa ao provider."""
+    pytest.importorskip("google.genai")
+    from jangada_ai.providers.gemini import GeminiProvider
+    prov = GeminiProvider(model="gemini-embedding-001")
+
+    class Models:
+        def __init__(self): self.batches = []
+        def embed_content(self, **kw):
+            lote = kw["contents"]
+            self.batches.append(len(lote))
+            return _Obj(embeddings=[_Obj(values=[0.1]) for _ in lote])
+    models = Models()
+    prov._client = _Obj(models=models)
+
+    llm = LLM("gemini", "gemini-embedding-001")
+    llm.provider = prov
+    llm.embed([f"t{i}" for i in range(5)], batch_size=2)
+    assert models.batches == [2, 2, 1]
+
+
+def test_openai_embed_ignora_batch_size():
+    """batch_size é específico do Gemini; OpenAI aceita e ignora (não vaza p/ o SDK)."""
+    prov = OpenAIProvider(model="text-embedding-3-small")
+    prov._client, ep = _oa_embed_client([[0.1], [0.2]])
+    out = prov.embed(["a", "b"], batch_size=50)
+    assert out == [[0.1], [0.2]]
+    assert "batch_size" not in ep.calls[-1]   # não foi repassado ao embeddings.create

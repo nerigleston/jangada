@@ -409,15 +409,22 @@ class OpenAIProvider(_OpenAICompatible):
     supports_parse_helper = True
 
     # --- embeddings (só OpenAI; Groq não tem endpoint de embeddings) ---
-    # `task` é ignorado (a OpenAI não tem task_type); `dimensions` via opts.
-    def embed(self, texts: list[str], *, task: str | None = None, **opts) -> list[list[float]]:
+    # `task` e `batch_size` são ignorados (a OpenAI não tem task_type nem limite
+    # de 100/lote como o Gemini); `dimensions` via opts.
+    def embed(
+        self, texts: list[str], *, task: str | None = None,
+        batch_size: int | None = None, **opts,
+    ) -> list[list[float]]:
         try:
             resp = self.client.embeddings.create(input=texts, model=self.model, **opts)
         except Exception as e:
             raise classify(e, self.name) from e
         return [d.embedding for d in resp.data]
 
-    async def aembed(self, texts: list[str], *, task: str | None = None, **opts) -> list[list[float]]:
+    async def aembed(
+        self, texts: list[str], *, task: str | None = None,
+        batch_size: int | None = None, **opts,
+    ) -> list[list[float]]:
         try:
             resp = await self.aclient.embeddings.create(input=texts, model=self.model, **opts)
         except Exception as e:
@@ -509,15 +516,22 @@ class OpenRouterProvider(_OpenAICompatible):
     _aresponses_client = _responses_client
 
     # --- embeddings (OpenRouter expõe /embeddings; modelo qualificado por provedor) ---
-    # `task` é ignorado (sem task_type no dialeto OpenAI); `dimensions` via opts.
-    def embed(self, texts: list[str], *, task: str | None = None, **opts) -> list[list[float]]:
+    # `task`/`batch_size` ignorados (sem task_type nem limite de 100/lote no
+    # dialeto OpenAI); `dimensions` via opts.
+    def embed(
+        self, texts: list[str], *, task: str | None = None,
+        batch_size: int | None = None, **opts,
+    ) -> list[list[float]]:
         try:
             resp = self.client.embeddings.create(input=texts, model=self.model, **opts)
         except Exception as e:
             raise classify(e, self.name) from e
         return [d.embedding for d in resp.data]
 
-    async def aembed(self, texts: list[str], *, task: str | None = None, **opts) -> list[list[float]]:
+    async def aembed(
+        self, texts: list[str], *, task: str | None = None,
+        batch_size: int | None = None, **opts,
+    ) -> list[list[float]]:
         try:
             resp = await self.aclient.embeddings.create(input=texts, model=self.model, **opts)
         except Exception as e:
@@ -572,14 +586,21 @@ class AzureOpenAIProvider(_OpenAICompatible):
         return self._import(self.async_class)(**self._azure_kwargs())
 
     # Azure também expõe embeddings (deployment de text-embedding-*).
-    def embed(self, texts: list[str], *, task: str | None = None, **opts) -> list[list[float]]:
+    # `task`/`batch_size` ignorados (específicos do Gemini); `dimensions` via opts.
+    def embed(
+        self, texts: list[str], *, task: str | None = None,
+        batch_size: int | None = None, **opts,
+    ) -> list[list[float]]:
         try:
             resp = self.client.embeddings.create(input=texts, model=self.model, **opts)
         except Exception as e:
             raise classify(e, self.name) from e
         return [d.embedding for d in resp.data]
 
-    async def aembed(self, texts: list[str], *, task: str | None = None, **opts) -> list[list[float]]:
+    async def aembed(
+        self, texts: list[str], *, task: str | None = None,
+        batch_size: int | None = None, **opts,
+    ) -> list[list[float]]:
         try:
             resp = await self.aclient.embeddings.create(input=texts, model=self.model, **opts)
         except Exception as e:
