@@ -8,6 +8,25 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.4.2] — 2026-07-18
+
+Contagem e custo confiáveis para embeddings Gemini sem `usage_metadata`.
+
+### Fixed
+- **Tokens de embedding Gemini.** Quando `embed_content()` não devolve
+  `usage_metadata.prompt_token_count`, a Jangada chama `count_tokens()` com o
+  mesmo modelo e lote. Se a contagem também falhar, usa como último fallback a
+  aproximação local de 4 caracteres por token. O embedding nunca falha por causa
+  da telemetria.
+- **Custo pelo catálogo central.** A contagem obtida alimenta `compute_cost()`;
+  o preço continua vindo do catálogo `jangada.dev.br/prices.json`, sem valor
+  hardcoded no adapter.
+
+### Added
+- **Origem da contagem.** Observations de embedding podem incluir `usageSource`
+  (`provider`, `count_tokens` ou `estimated`) e `usageEstimated`, distinguindo
+  contagem real de aproximação local.
+
 ## [1.4.1] — 2026-07-18
 
 Observabilidade automática para embeddings e catálogo de preços atualizado.

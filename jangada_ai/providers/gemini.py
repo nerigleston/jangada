@@ -4,6 +4,7 @@ Async usa ``client.aio`` (espelha todos os métodos síncronos).
 """
 from __future__ import annotations
 
+import math
 import os
 from collections.abc import AsyncIterator, Iterator
 from typing import Any
@@ -389,19 +390,37 @@ class GeminiProvider(Provider):
         cfg = self._embed_config(task, opts)
         out: list[list[float]] = []
         input_tokens = 0
+        usage_sources: set[str] = set()
         responses = []
         for i in range(0, len(texts), size):  # respeita o limite de 100/lote
+            batch = texts[i : i + size]
             try:
                 resp = self.client.models.embed_content(
-                    model=self.model, contents=texts[i : i + size], config=cfg
+                    model=self.model, contents=batch, config=cfg
                 )
             except Exception as e:
                 raise classify(e, self.name) from e
             responses.append(resp)
             meta = getattr(resp, "usage_metadata", None)
-            input_tokens += getattr(meta, "prompt_token_count", 0) or 0
+            tokens = getattr(meta, "prompt_token_count", 0) or 0
+            if tokens:
+                usage_sources.add("provider")
+            else:
+                try:
+                    counted = self.client.models.count_tokens(
+                        model=self.model, contents=batch
+                    )
+                    tokens = getattr(counted, "total_tokens", 0) or 0
+                except Exception:
+                    tokens = 0
+                if tokens:
+                    usage_sources.add("count_tokens")
+                else:
+                    tokens = self._estimate_embedding_tokens(batch)
+                    usage_sources.add("estimated")
+            input_tokens += tokens
             out.extend(list(e.values) for e in resp.embeddings)
-        usage = {"input_tokens": input_tokens} if input_tokens else None
+        usage = self._embedding_usage(input_tokens, usage_sources)
         return EmbeddingResult(out, usage=usage, raw=responses)
 
     async def aembed(
@@ -412,20 +431,60 @@ class GeminiProvider(Provider):
         cfg = self._embed_config(task, opts)
         out: list[list[float]] = []
         input_tokens = 0
+        usage_sources: set[str] = set()
         responses = []
         for i in range(0, len(texts), size):  # respeita o limite de 100/lote
+            batch = texts[i : i + size]
             try:
                 resp = await self.aclient.models.embed_content(
-                    model=self.model, contents=texts[i : i + size], config=cfg
+                    model=self.model, contents=batch, config=cfg
                 )
             except Exception as e:
                 raise classify(e, self.name) from e
             responses.append(resp)
             meta = getattr(resp, "usage_metadata", None)
-            input_tokens += getattr(meta, "prompt_token_count", 0) or 0
+            tokens = getattr(meta, "prompt_token_count", 0) or 0
+            if tokens:
+                usage_sources.add("provider")
+            else:
+                try:
+                    counted = await self.aclient.models.count_tokens(
+                        model=self.model, contents=batch
+                    )
+                    tokens = getattr(counted, "total_tokens", 0) or 0
+                except Exception:
+                    tokens = 0
+                if tokens:
+                    usage_sources.add("count_tokens")
+                else:
+                    tokens = self._estimate_embedding_tokens(batch)
+                    usage_sources.add("estimated")
+            input_tokens += tokens
             out.extend(list(e.values) for e in resp.embeddings)
-        usage = {"input_tokens": input_tokens} if input_tokens else None
+        usage = self._embedding_usage(input_tokens, usage_sources)
         return EmbeddingResult(out, usage=usage, raw=responses)
+
+    @staticmethod
+    def _estimate_embedding_tokens(texts: list[str]) -> int:
+        """Último fallback: aproximação oficial de ~4 caracteres por token."""
+        chars = sum(len(str(text)) for text in texts)
+        return max(1, math.ceil(chars / 4)) if chars else 0
+
+    @staticmethod
+    def _embedding_usage(input_tokens: int, sources: set[str]) -> dict | None:
+        if not input_tokens:
+            return None
+        if "estimated" in sources:
+            source = "estimated"
+        elif "count_tokens" in sources:
+            source = "count_tokens"
+        else:
+            source = "provider"
+        return {
+            "input_tokens": input_tokens,
+            "source": source,
+            "estimated": source == "estimated",
+        }
 
 
 class VertexProvider(GeminiProvider):

@@ -66,6 +66,20 @@ def test_build_observation_finish_reason_normal_fica_ok():
     assert obs["finishReason"] == "stop"
 
 
+def test_build_observation_expoe_origem_do_usage_estimado():
+    comp = Completion(
+        text="1 embedding(s), 768 dimensions",
+        model="gemini-embedding-001",
+        provider="gemini",
+        usage={"input_tokens": 25, "source": "estimated", "estimated": True},
+        cost=0.00000375,
+    )
+    obs = _build_observation(comp, latency_ms=10, capabilities=["embeddings"], name="embed")
+    assert obs["promptTokens"] == 25
+    assert obs["usageSource"] == "estimated"
+    assert obs["usageEstimated"] is True
+
+
 def test_feedback_sem_chave_retorna_false(monkeypatch):
     from jangada_ai import feedback
 

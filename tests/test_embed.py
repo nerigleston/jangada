@@ -136,6 +136,76 @@ def test_gemini_embed():
     assert out == [[0.5, 0.6]]
 
 
+def test_gemini_embed_conta_tokens_quando_usage_ausente():
+    pytest.importorskip("google.genai")
+    from jangada_ai.providers.gemini import GeminiProvider
+
+    class Models:
+        def __init__(self): self.counted = []
+        def embed_content(self, **kw):
+            return _Obj(embeddings=[_Obj(values=[0.5]) for _ in kw["contents"]])
+        def count_tokens(self, **kw):
+            self.counted.append(kw)
+            return _Obj(total_tokens=23)
+
+    models = Models()
+    prov = GeminiProvider(model="gemini-embedding-001")
+    prov._client = _Obj(models=models)
+
+    out = prov.embed(["primeiro", "segundo"])
+    assert out.usage == {
+        "input_tokens": 23,
+        "source": "count_tokens",
+        "estimated": False,
+    }
+    assert models.counted == [{
+        "model": "gemini-embedding-001",
+        "contents": ["primeiro", "segundo"],
+    }]
+
+
+async def test_gemini_aembed_conta_tokens_quando_usage_ausente():
+    pytest.importorskip("google.genai")
+    from jangada_ai.providers.gemini import GeminiProvider
+
+    class Models:
+        async def embed_content(self, **kw):
+            return _Obj(embeddings=[_Obj(values=[0.5]) for _ in kw["contents"]])
+        async def count_tokens(self, **kw):
+            return _Obj(total_tokens=17)
+
+    models = Models()
+    prov = GeminiProvider(model="gemini-embedding-001")
+    prov._client = _Obj(aio=_Obj(models=models))
+
+    out = await prov.aembed(["texto"])
+    assert out.usage == {
+        "input_tokens": 17,
+        "source": "count_tokens",
+        "estimated": False,
+    }
+
+
+def test_gemini_embed_estima_tokens_se_count_tokens_falhar():
+    pytest.importorskip("google.genai")
+    from jangada_ai.providers.gemini import GeminiProvider
+
+    class Models:
+        def embed_content(self, **kw):
+            return _Obj(embeddings=[_Obj(values=[0.5]) for _ in kw["contents"]])
+        def count_tokens(self, **kw):
+            raise RuntimeError("indisponível")
+
+    prov = GeminiProvider(model="gemini-embedding-001")
+    prov._client = _Obj(models=Models())
+    out = prov.embed(["12345", "6789"])  # 9 caracteres / 4 = ceil(2.25) = 3
+    assert out.usage == {
+        "input_tokens": 3,
+        "source": "estimated",
+        "estimated": True,
+    }
+
+
 def test_gemini_embed_task_e_output_dimensionality():
     """`task` vira task_type e `output_dimensionality` flui via opts (5.5)."""
     pytest.importorskip("google.genai")

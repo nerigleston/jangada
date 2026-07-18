@@ -21,8 +21,9 @@
 - [ ] Se a Anthropic passou a ter embeddings (hoje recomenda Voyage; Cohere também tem).
 - [ ] Confirmar `usage` nativo de cada resposta de embeddings: OpenAI/Mistral
   (`usage.prompt_tokens`/`total_tokens`) e Gemini (`usage_metadata.prompt_token_count`).
-  `LLM.embed` usa esses campos para observabilidade e custo; nunca estimar tokens
-  quando o provider não os devolver.
+  O Gemini usa `models.count_tokens(model, contents)` quando o usage não vier;
+  estimativa de 4 caracteres/token é apenas o fallback final se essa chamada
+  falhar. `compute_cost` resolve o preço pelo catálogo, nunca pelo adapter.
 
 ## Vector stores (sintaxe muda)
 

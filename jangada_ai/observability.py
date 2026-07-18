@@ -257,6 +257,8 @@ def _build_observation(
         "output": completion.text,
         "promptTokens": usage.get("input_tokens"),
         "completionTokens": usage.get("output_tokens"),
+        "usageSource": usage.get("source"),
+        "usageEstimated": usage.get("estimated"),
         "costUsd": completion.cost,
         "latencyMs": latency_ms,
         "status": status,
