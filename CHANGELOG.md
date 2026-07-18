@@ -8,6 +8,19 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.3.2] — 2026-07-18
+
+Correção no batch de embeddings do Gemini. Sem breaking change — transparente e
+retrocompatível.
+
+### Fixed
+- **Gemini — limite de 100 textos por `BatchEmbedContents`.** A API do Gemini
+  aceita no máximo 100 textos por requisição de embedding; indexar mais que isso
+  de uma vez falhava com `400 INVALID_ARGUMENT`
+  (`at most 100 requests can be in one batch`). `GeminiProvider.embed`/`aembed`
+  agora fatiam a entrada em lotes de até 100 e concatenam os resultados,
+  preservando ordem e quantidade. OpenAI não tem esse limite e segue inalterado.
+
 ## [1.3.1] — 2026-07-13
 
 Correção de function calling multi-turno no Gemini 3.x. Sem breaking change —
@@ -256,5 +269,6 @@ minor sem `DeprecationWarning` ao menos 1 minor antes (ver [docs/semver.md](docs
 ### Fixed
 - `push` não envia campos `null` (o backend rejeitava).
 
-[Unreleased]: https://github.com/nerigleston/jangada/compare/v1.3.1...HEAD
+[Unreleased]: https://github.com/nerigleston/jangada/compare/v1.3.2...HEAD
+[1.3.2]: https://github.com/nerigleston/jangada/compare/v1.3.1...v1.3.2
 [1.3.1]: https://github.com/nerigleston/jangada/compare/v1.3.0...v1.3.1
