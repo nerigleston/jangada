@@ -85,3 +85,43 @@ def test_gemini_embed_task_e_output_dimensionality():
     cfg = capturado["config"]
     assert cfg.task_type == "RETRIEVAL_DOCUMENT"
     assert cfg.output_dimensionality == 768
+
+
+def test_gemini_embed_divide_em_lotes_de_100():
+    """>100 textos são quebrados em lotes de <=100 (limite do BatchEmbedContents)."""
+    pytest.importorskip("google.genai")
+    from jangada_ai.providers.gemini import GeminiProvider
+    prov = GeminiProvider(model="gemini-embedding-001")
+
+    class Models:
+        def __init__(self): self.batches = []
+        def embed_content(self, **kw):
+            lote = kw["contents"]
+            self.batches.append(len(lote))
+            return _Obj(embeddings=[_Obj(values=[float(len(lote))]) for _ in lote])
+    models = Models()
+    prov._client = _Obj(models=models)
+
+    out = prov.embed([f"t{i}" for i in range(250)])
+    assert models.batches == [100, 100, 50]     # 3 chamadas, nenhuma > 100
+    assert len(out) == 250                       # ordem/quantidade preservadas
+
+
+async def test_gemini_aembed_divide_em_lotes_de_100():
+    """Paridade async: aembed também respeita o limite de 100/lote."""
+    pytest.importorskip("google.genai")
+    from jangada_ai.providers.gemini import GeminiProvider
+    prov = GeminiProvider(model="gemini-embedding-001")
+
+    class Models:
+        def __init__(self): self.batches = []
+        async def embed_content(self, **kw):
+            lote = kw["contents"]
+            self.batches.append(len(lote))
+            return _Obj(embeddings=[_Obj(values=[0.0]) for _ in lote])
+    models = Models()
+    prov._client = _Obj(aio=_Obj(models=models))   # aclient -> client.aio no Gemini
+
+    out = await prov.aembed([f"t{i}" for i in range(201)])
+    assert models.batches == [100, 100, 1]
+    assert len(out) == 201

@@ -11,6 +11,9 @@
   - Gemini: `embed_content(model, contents, config{task_type, output_dimensionality})`
     → `embeddings[i].values`. Modelo `gemini-embedding-001`. https://ai.google.dev/gemini-api/docs/embeddings
 - [ ] **`task_type`** do Gemini (`RETRIEVAL_DOCUMENT`/`RETRIEVAL_QUERY`) — valores aceitos.
+- [ ] **Limite de lote do Gemini**: `BatchEmbedContents` aceita no máximo **100**
+  textos por requisição (`_MAX_BATCH` em `GeminiProvider.embed`/`aembed` fatia em
+  lotes). Se a API mudar esse teto, ajustar a constante. OpenAI não tem esse limite.
 - [ ] Se a Anthropic passou a ter embeddings (hoje recomenda Voyage; Cohere também tem).
 
 ## Vector stores (sintaxe muda)

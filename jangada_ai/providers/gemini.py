@@ -358,6 +358,8 @@ class GeminiProvider(Provider):
 
     # --- embeddings (embed_content; task -> task_type) ---
     _TASKS = {"document": "RETRIEVAL_DOCUMENT", "query": "RETRIEVAL_QUERY"}
+    # A API do Gemini aceita no máximo 100 textos por BatchEmbedContentsRequest.
+    _MAX_BATCH = 100
 
     def _embed_config(self, task: str | None, opts: dict):
         from google.genai import types
@@ -368,22 +370,30 @@ class GeminiProvider(Provider):
         return types.EmbedContentConfig(**cfg) if cfg else None
 
     def embed(self, texts: list[str], *, task: str | None = None, **opts) -> list[list[float]]:
-        try:
-            resp = self.client.models.embed_content(
-                model=self.model, contents=texts, config=self._embed_config(task, opts)
-            )
-        except Exception as e:
-            raise classify(e, self.name) from e
-        return [list(e.values) for e in resp.embeddings]
+        cfg = self._embed_config(task, opts)
+        out: list[list[float]] = []
+        for i in range(0, len(texts), self._MAX_BATCH):  # respeita o limite de 100/lote
+            try:
+                resp = self.client.models.embed_content(
+                    model=self.model, contents=texts[i : i + self._MAX_BATCH], config=cfg
+                )
+            except Exception as e:
+                raise classify(e, self.name) from e
+            out.extend(list(e.values) for e in resp.embeddings)
+        return out
 
     async def aembed(self, texts: list[str], *, task: str | None = None, **opts) -> list[list[float]]:
-        try:
-            resp = await self.aclient.models.embed_content(
-                model=self.model, contents=texts, config=self._embed_config(task, opts)
-            )
-        except Exception as e:
-            raise classify(e, self.name) from e
-        return [list(e.values) for e in resp.embeddings]
+        cfg = self._embed_config(task, opts)
+        out: list[list[float]] = []
+        for i in range(0, len(texts), self._MAX_BATCH):  # respeita o limite de 100/lote
+            try:
+                resp = await self.aclient.models.embed_content(
+                    model=self.model, contents=texts[i : i + self._MAX_BATCH], config=cfg
+                )
+            except Exception as e:
+                raise classify(e, self.name) from e
+            out.extend(list(e.values) for e in resp.embeddings)
+        return out
 
 
 class VertexProvider(GeminiProvider):
