@@ -15,7 +15,7 @@ import math
 import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Any, Callable, Literal
 
 Mode = Literal["vector", "text", "hybrid"]
 
@@ -142,6 +142,30 @@ class VectorStore(ABC):
             f"{type(self).__name__} ainda não suporta indexação incremental"
         )
 
+    def update_existing(self, chunks: list[Chunk]) -> None:
+        """Atualiza campos mutáveis de chunks preservados, sem reembeddar."""
+
+    def sync_chunks(
+        self,
+        document_id: str,
+        chunks: list[Chunk],
+        embed: Callable[[list[Chunk]], None],
+    ) -> dict[str, int]:
+        """Sincronização incremental genérica; stores podem torná-la atômica."""
+        novos_hashes = {c.hash for c in chunks if c.hash}
+        existentes = self.existing_hashes(document_id)
+        a_inserir = [c for c in chunks if c.hash not in existentes]
+        if a_inserir:
+            embed(a_inserir)
+            self.add(a_inserir)
+        self.update_existing(chunks)
+        removidos = self.delete_missing(document_id, novos_hashes)
+        return {
+            "added": len(a_inserir),
+            "removed": removidos,
+            "unchanged": len(chunks) - len(a_inserir),
+        }
+
 
 class InMemoryVectorStore(VectorStore):
     """Store em memória (sem dependências). Busca lexical com **BM25**
@@ -168,6 +192,15 @@ class InMemoryVectorStore(VectorStore):
             if c.document_id != document_id or (c.hash in keep_hashes)
         ]
         return antes - len(self._chunks)
+
+    def update_existing(self, chunks: list[Chunk]) -> None:
+        novos = {(c.document_id, c.hash): c for c in chunks if c.hash}
+        for atual in self._chunks:
+            novo = novos.get((atual.document_id, atual.hash))
+            if novo is not None:
+                atual.content = novo.content
+                atual.metadata = dict(novo.metadata)
+                atual.index = novo.index
 
     def _vector_search(self, embedding, k, filter=None):
         com_vetor = [

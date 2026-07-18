@@ -92,3 +92,27 @@ def test_sync_incremental_so_processa_o_que_muda():
     assert r2["unchanged"] == 1
     # total no store agora: A, B', C = 3
     assert len(rag.store._chunks) == 3
+
+
+def test_sync_identico_nao_embeda_e_metadata_e_posicao_sao_atualizados():
+    class CountingEmbedder(_FakeEmbedder):
+        def __init__(self): self.calls = []
+        def embed(self, texts, *, task=None):
+            self.calls.append(list(texts) if not isinstance(texts, str) else [texts])
+            return super().embed(texts, task=task)
+
+    emb = CountingEmbedder()
+    store = InMemoryVectorStore()
+    rag = RAG(emb, store, chunk_size=1000, overlap=0)
+    assert rag.sync_texts(
+        ["mesmo conteúdo"], document_id="doc", metadatas=[{"tenant": "a"}]
+    ) == {"added": 1, "removed": 0, "unchanged": 0}
+    emb.calls.clear()
+
+    result = rag.sync_texts(
+        ["mesmo conteúdo"], document_id="doc", metadatas=[{"tenant": "b"}]
+    )
+    assert result == {"added": 0, "removed": 0, "unchanged": 1}
+    assert emb.calls == []
+    assert store._chunks[0].metadata == {"tenant": "b"}
+    assert store._chunks[0].index == 0

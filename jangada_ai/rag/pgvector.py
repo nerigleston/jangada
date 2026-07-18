@@ -7,9 +7,10 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any
+import threading
+from typing import Any, Callable
 
-from .store import Chunk, VectorStore
+from .store import Chunk, VectorStore, content_hash
 
 
 def _vec(embedding: list[float]) -> str:
@@ -35,6 +36,8 @@ class PgVectorStore(VectorStore):
         self.table = table
         self.text_config = text_config
         self._conn: Any = None
+        self._incremental_ready = False
+        self._sync_lock = threading.RLock()
 
     def _connect(self) -> Any:
         if self._conn is None or getattr(self._conn, "closed", True):
@@ -57,9 +60,12 @@ class PgVectorStore(VectorStore):
                     content     text NOT NULL,
                     embedding   vector({dim}),
                     metadata    jsonb DEFAULT '{{}}'::jsonb,
+                    hash        text,
                     tsv         tsvector GENERATED ALWAYS AS (to_tsvector('{self.text_config}', content)) STORED
                 )
             """)
+            self._migrate_incremental_schema(cur)
+            self._incremental_ready = True
             cur.execute(
                 f"CREATE INDEX IF NOT EXISTS {self.table}_tsv_idx ON {self.table} USING gin (tsv)"
             )
@@ -68,17 +74,188 @@ class PgVectorStore(VectorStore):
                 f"USING hnsw (embedding vector_cosine_ops)"
             )
 
+    def _migrate_incremental_schema(self, cur: Any) -> None:
+        """Adiciona/backfill hash, saneia duplicatas e cria unicidade parcial."""
+        cur.execute(f"ALTER TABLE {self.table} ADD COLUMN IF NOT EXISTS hash text")
+        cur.execute(
+            f"SELECT id, content FROM {self.table} "
+            "WHERE document_id IS NOT NULL AND hash IS NULL"
+        )
+        for row_id, content in cur.fetchall():
+            cur.execute(
+                f"UPDATE {self.table} SET hash = %s WHERE id = %s",
+                (content_hash(content), row_id),
+            )
+        cur.execute(f"""
+            DELETE FROM {self.table} newer
+            USING {self.table} older
+            WHERE newer.id > older.id
+              AND newer.document_id = older.document_id
+              AND newer.hash = older.hash
+              AND newer.document_id IS NOT NULL
+              AND newer.hash IS NOT NULL
+        """)
+        cur.execute(f"""
+            CREATE UNIQUE INDEX IF NOT EXISTS {self.table}_document_hash_idx
+            ON {self.table} (document_id, hash)
+            WHERE document_id IS NOT NULL AND hash IS NOT NULL
+        """)
+
+    def _ensure_incremental_schema(self) -> None:
+        if self._incremental_ready:
+            return
+        conn = self._connect()
+        with conn.cursor() as cur:
+            self._migrate_incremental_schema(cur)
+        self._incremental_ready = True
+
     def add(self, chunks: list[Chunk]) -> None:
         conn = self._connect()
         with conn.cursor() as cur:
             for c in chunks:
                 cur.execute(
-                    f"INSERT INTO {self.table} (document_id, idx, content, embedding, metadata) "
-                    f"VALUES (%s, %s, %s, %s::vector, %s::jsonb)",
+                    f"INSERT INTO {self.table} "
+                    f"(document_id, idx, content, embedding, metadata, hash) "
+                    f"VALUES (%s, %s, %s, %s::vector, %s::jsonb, %s) "
+                    f"ON CONFLICT (document_id, hash) "
+                    f"WHERE document_id IS NOT NULL AND hash IS NOT NULL DO NOTHING",
                     (c.document_id, c.index, c.content,
                      _vec(c.embedding) if c.embedding else None,
-                     json.dumps(c.metadata or {})),
+                     json.dumps(c.metadata or {}), c.hash),
                 )
+
+    def existing_hashes(self, document_id: str) -> set[str]:
+        conn = self._connect()
+        self._ensure_incremental_schema()
+        with conn.cursor() as cur:
+            cur.execute(
+                f"SELECT hash FROM {self.table} "
+                "WHERE document_id = %s AND hash IS NOT NULL",
+                (document_id,),
+            )
+            return {row[0] for row in cur.fetchall()}
+
+    def delete_missing(self, document_id: str, keep_hashes: set[str]) -> int:
+        conn = self._connect()
+        self._ensure_incremental_schema()
+        with conn.cursor() as cur:
+            if keep_hashes:
+                cur.execute(
+                    f"DELETE FROM {self.table} "
+                    "WHERE document_id = %s AND NOT (hash = ANY(%s))",
+                    (document_id, list(keep_hashes)),
+                )
+            else:
+                cur.execute(
+                    f"DELETE FROM {self.table} WHERE document_id = %s",
+                    (document_id,),
+                )
+            return max(0, cur.rowcount)
+
+    def update_existing(self, chunks: list[Chunk]) -> None:
+        if not chunks:
+            return
+        conn = self._connect()
+        self._ensure_incremental_schema()
+        with conn.cursor() as cur:
+            for chunk in chunks:
+                cur.execute(
+                    f"UPDATE {self.table} SET idx = %s, content = %s, metadata = %s::jsonb "
+                    "WHERE document_id = %s AND hash = %s",
+                    (chunk.index, chunk.content, json.dumps(chunk.metadata or {}),
+                     chunk.document_id, chunk.hash),
+                )
+
+    def sync_chunks(
+        self,
+        document_id: str,
+        chunks: list[Chunk],
+        embed: Callable[[list[Chunk]], None],
+    ) -> dict[str, int]:
+        """Sincroniza uma versão sob transação e advisory lock por documento."""
+        with self._sync_lock:
+            return self._sync_chunks_locked(document_id, chunks, embed)
+
+    def _sync_chunks_locked(
+        self,
+        document_id: str,
+        chunks: list[Chunk],
+        embed: Callable[[list[Chunk]], None],
+    ) -> dict[str, int]:
+        conn = self._connect()
+        novos_hashes = {c.hash for c in chunks if c.hash}
+        with conn.cursor() as cur:
+            cur.execute("SELECT to_regclass(%s)", (self.table,))
+            row = cur.fetchone()
+            tabela_existe = bool(row and row[0])
+        if not tabela_existe:
+            if not chunks:
+                return {"added": 0, "removed": 0, "unchanged": 0}
+            # Para criar vector(dim), a dimensão precisa ser conhecida primeiro.
+            # Se embedding falhar, nenhuma tabela/versão anterior é tocada.
+            embed(chunks)
+        else:
+            self._ensure_incremental_schema()
+
+        with conn.transaction():
+            with conn.cursor() as cur:
+                # Mesmo document_id é serializado; documentos distintos seguem paralelos.
+                cur.execute(
+                    "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                    (document_id,),
+                )
+                cur.execute(
+                    f"SELECT hash FROM {self.table} "
+                    "WHERE document_id = %s AND hash IS NOT NULL",
+                    (document_id,),
+                )
+                existentes = {row[0] for row in cur.fetchall()}
+                a_inserir = [c for c in chunks if c.hash not in existentes]
+
+                # A falha de embedding aborta antes de qualquer mutação da versão atual.
+                if a_inserir and tabela_existe:
+                    embed(a_inserir)
+
+                for chunk in chunks:
+                    if chunk.hash in existentes:
+                        cur.execute(
+                            f"UPDATE {self.table} SET idx = %s, content = %s, "
+                            "metadata = %s::jsonb WHERE document_id = %s AND hash = %s",
+                            (chunk.index, chunk.content, json.dumps(chunk.metadata or {}),
+                             document_id, chunk.hash),
+                        )
+                    else:
+                        cur.execute(
+                            f"INSERT INTO {self.table} "
+                            "(document_id, idx, content, embedding, metadata, hash) "
+                            "VALUES (%s, %s, %s, %s::vector, %s::jsonb, %s) "
+                            "ON CONFLICT (document_id, hash) "
+                            "WHERE document_id IS NOT NULL AND hash IS NOT NULL DO UPDATE "
+                            "SET idx = EXCLUDED.idx, content = EXCLUDED.content, "
+                            "metadata = EXCLUDED.metadata",
+                            (document_id, chunk.index, chunk.content,
+                             _vec(chunk.embedding) if chunk.embedding else None,
+                             json.dumps(chunk.metadata or {}), chunk.hash),
+                        )
+
+                if novos_hashes:
+                    cur.execute(
+                        f"DELETE FROM {self.table} WHERE document_id = %s "
+                        "AND NOT (hash = ANY(%s))",
+                        (document_id, list(novos_hashes)),
+                    )
+                else:
+                    cur.execute(
+                        f"DELETE FROM {self.table} WHERE document_id = %s",
+                        (document_id,),
+                    )
+                removidos = max(0, cur.rowcount)
+
+        return {
+            "added": len(a_inserir),
+            "removed": removidos,
+            "unchanged": len(chunks) - len(a_inserir),
+        }
 
     def _scored(self, rows) -> list[tuple[Chunk, float]]:
         out = []

@@ -236,6 +236,11 @@ sai de `weights=(vetorial,texto)` ou do atalho `alpha` (0=só BM25, 1=só vetori
 `weights=(alpha,1-alpha)`). Nota: modelo de embedding do Gemini é
 `gemini-embedding-001` (NÃO `text-embedding-004`).
 
+Indexação incremental (`sync_document`/`sync_texts`) funciona em memória e no
+pgvector. No PostgreSQL, persiste `hash`, usa índice único parcial por
+`(document_id, hash)` e transação com advisory lock por documento; chunks
+preservados atualizam metadata/posição sem reembedding. Mongo ainda não suporta.
+
 ## Documentos (docx, pdf, csv, xlsx)
 
 `files=[...]` em `complete/parse/stream` (e async). `files.py` resolve cada item

@@ -93,6 +93,8 @@ Pesquisar nas docs oficiais ao manter:
   multi_query (LLM gera variações → RRF), parent_document (filhos pequenos +
   `_parent` na metadata), compress (LLM extrai relevante). Usam `self.chat`.
 - **Incremental** (`RAG.sync_*` + `store.existing_hashes/delete_missing`): dedup
-  por `content_hash`. Implementado só no InMemory; pgvector/Mongo levantam
-  NotImplementedError (adicionar quando precisar: SELECT de hashes por document_id
-  + DELETE dos ausentes).
+  por `content_hash`. Implementado no InMemory e pgvector; Mongo levanta
+  `NotImplementedError`. No pgvector, preservar: migração/backfill da coluna
+  `hash`, índice único parcial `(document_id, hash)`, transação por versão,
+  `pg_advisory_xact_lock` por documento, metadata/idx dos preservados e tratamento
+  explícito de `keep_hashes` vazio. Não mover embedding para depois de mutações.

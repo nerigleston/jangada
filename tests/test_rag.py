@@ -125,6 +125,8 @@ def test_pgvector_portugues_no_ddl_e_na_busca():
 
     store.setup(3)
     assert any("to_tsvector('portuguese', content)" in s for s in cur.sqls)
+    assert any("hash        text" in s for s in cur.sqls)
+    assert any("document_hash_idx" in s for s in cur.sqls)
 
     cur.sqls.clear()
     store._text_search("gatos correndo", k=5)
@@ -135,6 +137,123 @@ def test_pgvector_text_config_via_factory():
     from jangada_ai.rag.pgvector import PgVectorStore
     store = vector_store("postgresql://u:p@h/db", text_config="portuguese")
     assert isinstance(store, PgVectorStore) and store.text_config == "portuguese"
+
+
+def test_pgvector_add_persiste_hash_e_protege_duplicata():
+    from jangada_ai.rag.pgvector import PgVectorStore
+
+    store = PgVectorStore("postgresql://u:p@h/db")
+    cur = _FakeCursor()
+    store._conn = _FakeConn(cur)
+    store.add([Chunk(content="x", embedding=[1.0], document_id="doc", hash="abc")])
+    sql = cur.sqls[-1]
+    assert "metadata, hash" in sql
+    assert "ON CONFLICT (document_id, hash)" in sql
+
+
+class _IncrementalCursor(_FakeCursor):
+    def __init__(self, hashes=(), table_exists=True):
+        super().__init__()
+        self.hashes = set(hashes)
+        self.table_exists = table_exists
+        self.params = []
+        self.rowcount = 0
+        self._last = ""
+
+    def execute(self, sql, params=None):
+        super().execute(sql, params)
+        self.params.append(params)
+        self._last = sql
+        if sql.lstrip().startswith("DELETE FROM") and "NOT (hash = ANY" in sql:
+            self.rowcount = 1
+        elif sql.lstrip().startswith("DELETE FROM"):
+            self.rowcount = 0
+
+    def fetchone(self):
+        return ("jangada_chunks",) if self.table_exists else (None,)
+
+    def fetchall(self):
+        if "SELECT hash FROM" in self._last:
+            return [(h,) for h in self.hashes]
+        return []
+
+
+class _Transaction:
+    def __init__(self):
+        self.rolled_back = False
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        self.rolled_back = exc_type is not None
+        return False
+
+
+class _IncrementalConn(_FakeConn):
+    def __init__(self, cur):
+        super().__init__(cur)
+        self.tx = _Transaction()
+
+    def transaction(self):
+        return self.tx
+
+
+def test_pgvector_existing_hashes_e_delete_missing_vazio():
+    from jangada_ai.rag.pgvector import PgVectorStore
+
+    cur = _IncrementalCursor({"a", "b"})
+    store = PgVectorStore("postgresql://u:p@h/db")
+    store._conn = _IncrementalConn(cur)
+    assert store.existing_hashes("doc") == {"a", "b"}
+
+    store.delete_missing("doc", set())
+    assert "WHERE document_id = %s" in cur.sqls[-1]
+    assert "ANY" not in cur.sqls[-1]
+
+
+def test_pgvector_sync_transacional_embeda_so_novos_e_atualiza_metadata():
+    from jangada_ai.rag.pgvector import PgVectorStore
+
+    cur = _IncrementalCursor({"igual"})
+    conn = _IncrementalConn(cur)
+    store = PgVectorStore("postgresql://u:p@h/db")
+    store._conn = conn
+    chunks = [
+        Chunk("A", document_id="doc", hash="igual", metadata={"tenant": "novo"}),
+        Chunk("B", document_id="doc", hash="novo", index=1),
+    ]
+    embedded = []
+
+    def embed(novos):
+        embedded.extend(c.hash for c in novos)
+        for c in novos:
+            c.embedding = [1.0, 0.0]
+
+    result = store.sync_chunks("doc", chunks, embed)
+    assert result == {"added": 1, "removed": 1, "unchanged": 1}
+    assert embedded == ["novo"]
+    assert any("pg_advisory_xact_lock" in sql for sql in cur.sqls)
+    assert any("SET idx = %s, content = %s" in sql for sql in cur.sqls)
+    assert any("ON CONFLICT (document_id, hash)" in sql for sql in cur.sqls)
+
+
+def test_pgvector_sync_falha_embedding_aborta_transacao_antes_da_versao():
+    from jangada_ai.rag.pgvector import PgVectorStore
+
+    cur = _IncrementalCursor({"antigo"})
+    conn = _IncrementalConn(cur)
+    store = PgVectorStore("postgresql://u:p@h/db")
+    store._conn = conn
+
+    with pytest.raises(RuntimeError, match="embedding falhou"):
+        store.sync_chunks(
+            "doc",
+            [Chunk("novo", document_id="doc", hash="novo")],
+            lambda chunks: (_ for _ in ()).throw(RuntimeError("embedding falhou")),
+        )
+    assert conn.tx.rolled_back is True
+    assert not any("INSERT INTO" in sql for sql in cur.sqls)
 
 
 # ----------------- orquestrador RAG (fakes) -----------------

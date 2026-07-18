@@ -8,6 +8,27 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.4.3] — 2026-07-18
+
+Indexação incremental idempotente e transacional no pgvector.
+
+### Added
+- **`PgVectorStore.sync_chunks`.** `RAG.sync_document()`/`sync_texts()` agora
+  funcionam com PostgreSQL/pgvector: consultam hashes existentes, embeddam apenas
+  chunks novos, atualizam metadata/posição dos preservados e removem os ausentes.
+- **Migração automática do schema.** A tabela recebe a coluna `hash`, backfill
+  baseado no conteúdo, saneamento de duplicatas e índice único parcial por
+  `(document_id, hash)`. Registros sem `document_id` são preservados.
+- **Concorrência e atomicidade.** Cada sincronização usa uma transação e
+  `pg_advisory_xact_lock` derivado do `document_id`; falhas de embedding ou banco
+  não substituem parcialmente a versão anterior.
+
+### Changed
+- **Contrato incremental do store.** `VectorStore.sync_chunks()` fornece uma
+  implementação genérica e `update_existing()` mantém campos mutáveis sem gerar
+  novos embeddings. O `InMemoryVectorStore` também passa a atualizar metadata e
+  posição em reenvios idênticos.
+
 ## [1.4.2] — 2026-07-18
 
 Contagem e custo confiáveis para embeddings Gemini sem `usage_metadata`.

@@ -150,14 +150,22 @@ class RAG:
             raise ValueError("sync_* exige document_id")
         metadatas = metadatas or [{} for _ in texts]
         chunks = self._build_chunks(texts, metadatas, document_id, parent_chunk_size)
-        novos_hashes = {c.hash for c in chunks if c.hash}
-        existentes = self.store.existing_hashes(document_id)
-        a_inserir = [c for c in chunks if c.hash not in existentes]
-        if a_inserir:
-            self._embed_and_store(a_inserir)
-        removidos = self.store.delete_missing(document_id, novos_hashes)
-        return {"added": len(a_inserir), "removed": removidos,
-                "unchanged": len(chunks) - len(a_inserir)}
+        # O hash é a identidade incremental: conteúdo repetido no mesmo documento
+        # é persistido uma única vez, coerente com a restrição (document_id, hash).
+        chunks = list({chunk.hash: chunk for chunk in reversed(chunks)}.values())[::-1]
+
+        def embed(novos: list[Chunk]) -> None:
+            vetores = self.embedder.embed(
+                [c.content for c in novos], task="document"
+            )
+            for chunk, vetor in zip(novos, vetores):
+                chunk.embedding = vetor
+            self._ensure_setup(len(vetores[0]))
+
+        resultado = self.store.sync_chunks(document_id, chunks, embed)
+        if chunks:
+            self._ready = True
+        return resultado
 
     def sync_document(self, source: Any, *, name: str | None = None,
                       metadata: dict | None = None, document_id: str | None = None,
