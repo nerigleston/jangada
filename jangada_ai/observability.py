@@ -224,6 +224,7 @@ def _build_observation(
     capabilities: list[str] | None,
     name: str | None,
     input: Any = None,
+    output: Any = None,
 ) -> dict[str, Any]:
     """Monta o dict de uma observation a partir do Completion (campos não-nulos)."""
     usage = completion.usage or {}
@@ -254,7 +255,7 @@ def _build_observation(
         "model": completion.model,
         "name": name,
         "input": input,
-        "output": completion.text,
+        "output": completion.text if output is None else output,
         "promptTokens": usage.get("input_tokens"),
         "completionTokens": usage.get("output_tokens"),
         "usageSource": usage.get("source"),
@@ -281,6 +282,7 @@ def auto_report(
     capabilities: list[str] | None = None,
     name: str | None = None,
     input: Any = None,
+    output: Any = None,
 ) -> None:
     """Envia (em background) um trace com a observation desta chamada.
 
@@ -305,7 +307,11 @@ def auto_report(
 
     payload = {
         "trace": trace,
-        "observations": [_build_observation(completion, latency_ms, capabilities, name, input)],
+        "observations": [
+            _build_observation(
+                completion, latency_ms, capabilities, name, input, output
+            )
+        ],
     }
 
     def _go() -> None:

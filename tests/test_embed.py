@@ -74,6 +74,7 @@ def test_llm_embed_reporta_observabilidade_com_tokens_custo_e_capability(monkeyp
     assert observation["promptTokens"] == 10
     assert observation["costUsd"] > 0
     assert observation["latencyMs"] >= 0
+    assert observation["output"] == [[0.1, 0.2]]
 
 
 async def test_llm_aembed_reporta_observabilidade(monkeypatch):
@@ -109,6 +110,7 @@ async def test_llm_aembed_reporta_observabilidade(monkeypatch):
     assert observation["name"] == "aembed"
     assert observation["capabilities"] == ["embeddings"]
     assert observation["promptTokens"] == 7
+    assert observation["output"] == [[0.3, 0.4]]
 
 
 def test_groq_nao_suporta_embed():

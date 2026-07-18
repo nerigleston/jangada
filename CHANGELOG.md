@@ -8,6 +8,16 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.4.4] — 2026-07-18
+
+Observabilidade de embeddings com o resultado vetorial completo.
+
+### Added
+- **Vetores na observabilidade de embeddings.** As observations geradas por
+  `LLM.embed()` e `LLM.aembed()` agora registram em `output` o array completo de
+  vetores retornado pelo provider, preservando o formato de lote mesmo quando a
+  entrada contém um único texto.
+
 ## [1.4.3] — 2026-07-18
 
 Indexação incremental idempotente e transacional no pgvector.

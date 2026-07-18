@@ -1,7 +1,7 @@
 # Observabilidade — o que checar
 
 **Código (SDK):** `jangada_ai/observability.py` (modo automático) + hook em
-`jangada_ai/client.py` (`_run`/`_arun`).
+`jangada_ai/client.py` (`_run`/`_arun` e `embed`/`aembed`).
 **Backend:** repositório separado `llm-observability` (TS/Hono/Lambda/Prisma).
 
 ## Arquitetura atual (só modo automático)
@@ -29,6 +29,7 @@
   - Campos da observation: provider, model, **input** (mensagens serializadas),
     output, **tools**, **capabilities**, promptTokens/completionTokens, costUsd,
     latencyMs, status, error, **startedAt**.
+  - Em embeddings, `output` contém o lote completo de vetores (`list[list[float]]`).
   - O `input` é montado no client (`_summarize_input`) a partir das `messages`
     (lista {role, content} em texto; trunca em ~20k chars). Passado ao
     `auto_report(..., input=...)`.

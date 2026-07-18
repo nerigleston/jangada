@@ -499,6 +499,7 @@ class LLM:
             ),
             latency_ms=latency_ms, capabilities=["embeddings"], name="embed",
             input=_summarize_embedding_input(items),
+            output=[list(vector) for vector in vetores],
         )
         return vetores[0] if single else vetores
 
@@ -520,6 +521,7 @@ class LLM:
             ),
             latency_ms=latency_ms, capabilities=["embeddings"], name="aembed",
             input=_summarize_embedding_input(items),
+            output=[list(vector) for vector in vetores],
         )
         return vetores[0] if single else vetores
 
