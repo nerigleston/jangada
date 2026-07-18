@@ -61,6 +61,23 @@ def _summarize_input(messages) -> list[dict[str, str]] | None:
         return None
 
 
+def _summarize_embedding_input(texts: list[str]) -> list[str]:
+    """Limita o conteúdo de embeddings enviado à observabilidade."""
+    remaining = _INPUT_MAX
+    out: list[str] = []
+    for text in texts:
+        text = str(text)
+        if remaining <= 0:
+            out.append("…(truncado)")
+            break
+        if len(text) > remaining:
+            out.append(text[:remaining] + "…(truncado)")
+            break
+        out.append(text)
+        remaining -= len(text)
+    return out
+
+
 def _tool_extra(tools, tool_choice) -> dict[str, Any]:
     """Monta os kwargs de ferramentas para o provider (só quando há tools)."""
     from .tools import normalize_tools
@@ -467,16 +484,42 @@ class LLM:
         Suportado em OpenAI e Gemini. Anthropic/Groq levantam `UnsupportedError`.
         """
         single = isinstance(texts, str)
-        vetores = self.provider.embed(
-            [texts] if single else list(texts), task=task, batch_size=batch_size, **opts
+        items = [texts] if single else list(texts)
+        t0 = time.perf_counter()
+        vetores = self.provider.embed(items, task=task, batch_size=batch_size, **opts)
+        latency_ms = int((time.perf_counter() - t0) * 1000)
+        usage = getattr(vetores, "usage", None)
+        dimensions = len(vetores[0]) if vetores else 0
+        auto_report(
+            Completion(
+                text=f"{len(vetores)} embedding(s), {dimensions} dimensions",
+                model=self.model, provider=self.provider_name,
+                raw=getattr(vetores, "raw", None), usage=usage,
+                cost=compute_cost(self.model, usage),
+            ),
+            latency_ms=latency_ms, capabilities=["embeddings"], name="embed",
+            input=_summarize_embedding_input(items),
         )
         return vetores[0] if single else vetores
 
     async def aembed(self, texts, *, task: str | None = None, batch_size: int = 100, **opts):
         """Versão async de :meth:`embed`."""
         single = isinstance(texts, str)
-        vetores = await self.provider.aembed(
-            [texts] if single else list(texts), task=task, batch_size=batch_size, **opts
+        items = [texts] if single else list(texts)
+        t0 = time.perf_counter()
+        vetores = await self.provider.aembed(items, task=task, batch_size=batch_size, **opts)
+        latency_ms = int((time.perf_counter() - t0) * 1000)
+        usage = getattr(vetores, "usage", None)
+        dimensions = len(vetores[0]) if vetores else 0
+        auto_report(
+            Completion(
+                text=f"{len(vetores)} embedding(s), {dimensions} dimensions",
+                model=self.model, provider=self.provider_name,
+                raw=getattr(vetores, "raw", None), usage=usage,
+                cost=compute_cost(self.model, usage),
+            ),
+            latency_ms=latency_ms, capabilities=["embeddings"], name="aembed",
+            input=_summarize_embedding_input(items),
         )
         return vetores[0] if single else vetores
 

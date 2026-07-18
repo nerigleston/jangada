@@ -43,6 +43,7 @@ from jangada_ai.pricing import (
     ("text-embedding-3-small", (0.02, 0.0)),
     ("text-embedding-3-large", (0.13, 0.0)),
     ("gemini-embedding-001", (0.15, 0.0)),
+    ("gemini-embedding-2", (0.20, 0.0)),  # específico vence gemini-embedding
 ])
 def test_price_for(model, esperado):
     assert price_for(model) == esperado

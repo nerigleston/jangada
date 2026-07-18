@@ -8,6 +8,27 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.4.1] — 2026-07-18
+
+Observabilidade automática para embeddings e catálogo de preços atualizado.
+Sem breaking change.
+
+### Added
+- **Observabilidade em `LLM.embed`/`aembed`.** Chamadas de embedding agora geram
+  observations com latência, tokens de entrada, custo estimado e capability
+  `embeddings`. Dentro de `observability_session`, passam a compor o trace do
+  lote — inclusive fluxos de ingestão RAG como `rag.documents.ingest`.
+- **Uso de embeddings preservado pelos adapters.** OpenAI, Azure, OpenRouter,
+  Gemini/Vertex e Mistral mantêm os metadados de tokens da resposta nativa sem
+  alterar o contrato público: o retorno continua compatível com `list`.
+
+### Changed
+- **Preço do `gemini-embedding-2`.** Adicionado ao catálogo por US$ 0,20 por
+  1 milhão de tokens de texto; o snapshot empacotado foi sincronizado com o
+  catálogo canônico da landing page em 2026-07-18.
+- **Versão interna alinhada.** `jangada_ai.__version__` e o metadado do pacote
+  agora reportam a mesma versão.
+
 ## [1.4.0] — 2026-07-18
 
 Controle do tamanho de lote nos embeddings do Gemini. Sem breaking change —

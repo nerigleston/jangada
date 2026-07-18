@@ -13,6 +13,7 @@ from ..mcp import split_mcp
 from ..message import (
     AudioPart,
     Completion,
+    EmbeddingResult,
     ImagePart,
     TextPart,
     ToolCall,
@@ -387,6 +388,8 @@ class GeminiProvider(Provider):
         size = self._resolve_batch_size(batch_size)
         cfg = self._embed_config(task, opts)
         out: list[list[float]] = []
+        input_tokens = 0
+        responses = []
         for i in range(0, len(texts), size):  # respeita o limite de 100/lote
             try:
                 resp = self.client.models.embed_content(
@@ -394,8 +397,12 @@ class GeminiProvider(Provider):
                 )
             except Exception as e:
                 raise classify(e, self.name) from e
+            responses.append(resp)
+            meta = getattr(resp, "usage_metadata", None)
+            input_tokens += getattr(meta, "prompt_token_count", 0) or 0
             out.extend(list(e.values) for e in resp.embeddings)
-        return out
+        usage = {"input_tokens": input_tokens} if input_tokens else None
+        return EmbeddingResult(out, usage=usage, raw=responses)
 
     async def aembed(
         self, texts: list[str], *, task: str | None = None,
@@ -404,6 +411,8 @@ class GeminiProvider(Provider):
         size = self._resolve_batch_size(batch_size)
         cfg = self._embed_config(task, opts)
         out: list[list[float]] = []
+        input_tokens = 0
+        responses = []
         for i in range(0, len(texts), size):  # respeita o limite de 100/lote
             try:
                 resp = await self.aclient.models.embed_content(
@@ -411,8 +420,12 @@ class GeminiProvider(Provider):
                 )
             except Exception as e:
                 raise classify(e, self.name) from e
+            responses.append(resp)
+            meta = getattr(resp, "usage_metadata", None)
+            input_tokens += getattr(meta, "prompt_token_count", 0) or 0
             out.extend(list(e.values) for e in resp.embeddings)
-        return out
+        usage = {"input_tokens": input_tokens} if input_tokens else None
+        return EmbeddingResult(out, usage=usage, raw=responses)
 
 
 class VertexProvider(GeminiProvider):

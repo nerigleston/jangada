@@ -15,6 +15,7 @@ from ..errors import UnsupportedError, classify
 from ..message import (
     AudioPart,
     Completion,
+    EmbeddingResult,
     ImagePart,
     Message,
     TextPart,
@@ -419,7 +420,10 @@ class OpenAIProvider(_OpenAICompatible):
             resp = self.client.embeddings.create(input=texts, model=self.model, **opts)
         except Exception as e:
             raise classify(e, self.name) from e
-        return [d.embedding for d in resp.data]
+        u = getattr(resp, "usage", None)
+        tokens = getattr(u, "prompt_tokens", None) or getattr(u, "total_tokens", None)
+        usage = {"input_tokens": tokens} if tokens is not None else None
+        return EmbeddingResult([d.embedding for d in resp.data], usage=usage, raw=resp)
 
     async def aembed(
         self, texts: list[str], *, task: str | None = None,
@@ -429,7 +433,10 @@ class OpenAIProvider(_OpenAICompatible):
             resp = await self.aclient.embeddings.create(input=texts, model=self.model, **opts)
         except Exception as e:
             raise classify(e, self.name) from e
-        return [d.embedding for d in resp.data]
+        u = getattr(resp, "usage", None)
+        tokens = getattr(u, "prompt_tokens", None) or getattr(u, "total_tokens", None)
+        usage = {"input_tokens": tokens} if tokens is not None else None
+        return EmbeddingResult([d.embedding for d in resp.data], usage=usage, raw=resp)
 
 
 class GroqProvider(_OpenAICompatible):
@@ -526,7 +533,10 @@ class OpenRouterProvider(_OpenAICompatible):
             resp = self.client.embeddings.create(input=texts, model=self.model, **opts)
         except Exception as e:
             raise classify(e, self.name) from e
-        return [d.embedding for d in resp.data]
+        u = getattr(resp, "usage", None)
+        tokens = getattr(u, "prompt_tokens", None) or getattr(u, "total_tokens", None)
+        usage = {"input_tokens": tokens} if tokens is not None else None
+        return EmbeddingResult([d.embedding for d in resp.data], usage=usage, raw=resp)
 
     async def aembed(
         self, texts: list[str], *, task: str | None = None,
@@ -536,7 +546,10 @@ class OpenRouterProvider(_OpenAICompatible):
             resp = await self.aclient.embeddings.create(input=texts, model=self.model, **opts)
         except Exception as e:
             raise classify(e, self.name) from e
-        return [d.embedding for d in resp.data]
+        u = getattr(resp, "usage", None)
+        tokens = getattr(u, "prompt_tokens", None) or getattr(u, "total_tokens", None)
+        usage = {"input_tokens": tokens} if tokens is not None else None
+        return EmbeddingResult([d.embedding for d in resp.data], usage=usage, raw=resp)
 
 
 class AzureOpenAIProvider(_OpenAICompatible):
@@ -595,7 +608,10 @@ class AzureOpenAIProvider(_OpenAICompatible):
             resp = self.client.embeddings.create(input=texts, model=self.model, **opts)
         except Exception as e:
             raise classify(e, self.name) from e
-        return [d.embedding for d in resp.data]
+        u = getattr(resp, "usage", None)
+        tokens = getattr(u, "prompt_tokens", None) or getattr(u, "total_tokens", None)
+        usage = {"input_tokens": tokens} if tokens is not None else None
+        return EmbeddingResult([d.embedding for d in resp.data], usage=usage, raw=resp)
 
     async def aembed(
         self, texts: list[str], *, task: str | None = None,
@@ -605,4 +621,7 @@ class AzureOpenAIProvider(_OpenAICompatible):
             resp = await self.aclient.embeddings.create(input=texts, model=self.model, **opts)
         except Exception as e:
             raise classify(e, self.name) from e
-        return [d.embedding for d in resp.data]
+        u = getattr(resp, "usage", None)
+        tokens = getattr(u, "prompt_tokens", None) or getattr(u, "total_tokens", None)
+        usage = {"input_tokens": tokens} if tokens is not None else None
+        return EmbeddingResult([d.embedding for d in resp.data], usage=usage, raw=resp)

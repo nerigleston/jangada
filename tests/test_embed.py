@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import pytest
 
-from jangada_ai import LLM
+from jangada_ai import LLM, observability_session
 from jangada_ai.errors import UnsupportedError
 from jangada_ai.providers.openai_compat import GroqProvider, OpenAIProvider
 
@@ -13,12 +13,13 @@ class _Obj:
         self.__dict__.update(kw)
 
 
-def _oa_embed_client(vectors):
+def _oa_embed_client(vectors, *, input_tokens=None):
     class Embeddings:
         def __init__(self): self.calls = []
         def create(self, **kw):
             self.calls.append(kw)
-            return _Obj(data=[_Obj(embedding=v) for v in vectors])
+            usage = _Obj(prompt_tokens=input_tokens, total_tokens=input_tokens) if input_tokens is not None else None
+            return _Obj(data=[_Obj(embedding=v) for v in vectors], usage=usage)
     ep = Embeddings()
     return _Obj(embeddings=ep), ep
 
@@ -40,6 +41,74 @@ def test_llm_embed_string_retorna_um_vetor():
     assert llm.embed("oi") == [1.0, 2.0, 3.0]          # str -> vetor único
     prov._client, _ = _oa_embed_client([[1.0], [2.0]])
     assert llm.embed(["a", "b"]) == [[1.0], [2.0]]      # lista -> lista de vetores
+
+
+def test_llm_embed_reporta_observabilidade_com_tokens_custo_e_capability(monkeypatch):
+    import time
+
+    import jangada_ai.observability as obs_mod
+
+    class Reporter:
+        def __init__(self): self.sent = []
+        def send(self, payload): self.sent.append(payload)
+
+    reporter = Reporter()
+    monkeypatch.setattr(obs_mod, "auto_observability", lambda: reporter)
+    prov = OpenAIProvider(model="text-embedding-3-small")
+    prov._client, _ = _oa_embed_client([[0.1, 0.2]], input_tokens=10)
+    llm = LLM("openai", "text-embedding-3-small")
+    llm.provider = prov
+
+    with observability_session(name="rag.documents.ingest") as trace_id:
+        assert llm.embed("documento") == [0.1, 0.2]
+    for _ in range(80):
+        if reporter.sent:
+            break
+        time.sleep(0.01)
+
+    observation = reporter.sent[0]["observations"][0]
+    assert reporter.sent[0]["trace"]["id"] == trace_id
+    assert reporter.sent[0]["trace"]["name"] == "rag.documents.ingest"
+    assert observation["name"] == "embed"
+    assert observation["capabilities"] == ["embeddings"]
+    assert observation["promptTokens"] == 10
+    assert observation["costUsd"] > 0
+    assert observation["latencyMs"] >= 0
+
+
+async def test_llm_aembed_reporta_observabilidade(monkeypatch):
+    import time
+
+    import jangada_ai.observability as obs_mod
+
+    class Reporter:
+        def __init__(self): self.sent = []
+        def send(self, payload): self.sent.append(payload)
+
+    class Embeddings:
+        async def create(self, **kwargs):
+            return _Obj(
+                data=[_Obj(embedding=[0.3, 0.4])],
+                usage=_Obj(prompt_tokens=7, total_tokens=7),
+            )
+
+    reporter = Reporter()
+    monkeypatch.setattr(obs_mod, "auto_observability", lambda: reporter)
+    prov = OpenAIProvider(model="text-embedding-3-small")
+    prov._aclient = _Obj(embeddings=Embeddings())
+    llm = LLM("openai", "text-embedding-3-small")
+    llm.provider = prov
+
+    assert await llm.aembed("documento") == [0.3, 0.4]
+    for _ in range(80):
+        if reporter.sent:
+            break
+        time.sleep(0.01)
+
+    observation = reporter.sent[0]["observations"][0]
+    assert observation["name"] == "aembed"
+    assert observation["capabilities"] == ["embeddings"]
+    assert observation["promptTokens"] == 7
 
 
 def test_groq_nao_suporta_embed():

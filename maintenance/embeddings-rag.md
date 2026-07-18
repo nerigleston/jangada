@@ -9,7 +9,9 @@
   - OpenAI: `embeddings.create(input, model, dimensions)` → `data[i].embedding`.
     Modelos `text-embedding-3-small/large`. https://platform.openai.com/docs/guides/embeddings
   - Gemini: `embed_content(model, contents, config{task_type, output_dimensionality})`
-    → `embeddings[i].values`. Modelo `gemini-embedding-001`. https://ai.google.dev/gemini-api/docs/embeddings
+    → `embeddings[i].values`. Modelos `gemini-embedding-001` (texto) e
+    `gemini-embedding-2` (multimodal; o contrato atual da Jangada envia texto).
+    https://ai.google.dev/gemini-api/docs/embeddings
 - [ ] **`task_type`** do Gemini (`RETRIEVAL_DOCUMENT`/`RETRIEVAL_QUERY`) — valores aceitos.
 - [ ] **Limite de lote do Gemini**: `BatchEmbedContents` aceita no máximo **100**
   textos por requisição (`_MAX_BATCH` em `GeminiProvider.embed`/`aembed` fatia em
@@ -17,6 +19,10 @@
   `batch_size` (validado em `_resolve_batch_size`, 1..100) + a doc em `docs/rag.md`.
   OpenAI/Azure/OpenRouter não têm esse limite e ignoram `batch_size`.
 - [ ] Se a Anthropic passou a ter embeddings (hoje recomenda Voyage; Cohere também tem).
+- [ ] Confirmar `usage` nativo de cada resposta de embeddings: OpenAI/Mistral
+  (`usage.prompt_tokens`/`total_tokens`) e Gemini (`usage_metadata.prompt_token_count`).
+  `LLM.embed` usa esses campos para observabilidade e custo; nunca estimar tokens
+  quando o provider não os devolver.
 
 ## Vector stores (sintaxe muda)
 
@@ -47,9 +53,9 @@
 `tests/test_embed.py` e `tests/test_rag.py` (chunk, RRF, filtro, min_score, k, store em memória).
 
 ---
-_Última verificação: 2026-06-28 (Context7 `/googleapis/python-genai`, `/openai/openai-python`;
-web). embed_content/gemini-embedding-001, text-embedding-3-*, pgvector `<=>`/HNSW,
-rank-bm25, $vectorSearch sem mudança. Reranking atualizado — ver seção abaixo._
+_Última verificação: 2026-07-18 (docs oficiais Google, OpenAI e Mistral; web).
+`gemini-embedding-2` adicionado ao catálogo por US$ 0,20/1M tokens de texto;
+`gemini-embedding-001`, `text-embedding-3-*` e `mistral-embed` sem mudança._
 
 ## Reranking (atualizar quando mudar modelos/SDK)
 

@@ -152,6 +152,15 @@ def _json_dumps(obj: Any) -> str:
     return json.dumps(obj, ensure_ascii=False, default=str)
 
 
+class EmbeddingResult(list[list[float]]):
+    """Vetores com metadados opcionais, mantendo compatibilidade com ``list``."""
+
+    def __init__(self, vectors, *, usage: dict | None = None, raw: Any = None) -> None:
+        super().__init__(vectors)
+        self.usage = usage
+        self.raw = raw
+
+
 @dataclass
 class Completion:
     """Resposta normalizada. `parsed` traz a instância Pydantic em structured

@@ -23,6 +23,7 @@ from ..errors import UnsupportedError, classify
 from ..message import (
     AudioPart,
     Completion,
+    EmbeddingResult,
     ImagePart,
     Message,
     OCRImage,
@@ -264,20 +265,26 @@ class MistralProvider(Provider):
             raise classify(e, self.name) from e
 
     # --- embeddings (mistral-embed; `task` é ignorado — sem task_type na Mistral) ---
-    def embed(self, texts: list[str], *, task: str | None = None, **opts) -> list[list[float]]:
+    def embed(self, texts: list[str], *, task: str | None = None, batch_size: int | None = None, **opts) -> list[list[float]]:
         try:
             resp = self.client.embeddings.create(model=self.model, inputs=texts, **opts)
         except Exception as e:
             raise classify(e, self.name) from e
-        return [d.embedding for d in resp.data]
+        u = getattr(resp, "usage", None)
+        tokens = getattr(u, "prompt_tokens", None) or getattr(u, "total_tokens", None)
+        usage = {"input_tokens": tokens} if tokens is not None else None
+        return EmbeddingResult([d.embedding for d in resp.data], usage=usage, raw=resp)
 
-    async def aembed(self, texts: list[str], *, task: str | None = None, **opts) -> list[list[float]]:
+    async def aembed(self, texts: list[str], *, task: str | None = None, batch_size: int | None = None, **opts) -> list[list[float]]:
         try:
             resp = await self.aclient.embeddings.create_async(
                 model=self.model, inputs=texts, **opts)
         except Exception as e:
             raise classify(e, self.name) from e
-        return [d.embedding for d in resp.data]
+        u = getattr(resp, "usage", None)
+        tokens = getattr(u, "prompt_tokens", None) or getattr(u, "total_tokens", None)
+        usage = {"input_tokens": tokens} if tokens is not None else None
+        return EmbeddingResult([d.embedding for d in resp.data], usage=usage, raw=resp)
 
     # --- transcrição de áudio (Voxtral; endpoint audio.transcriptions) ---
     def _audio_completion(self, resp, audio: AudioPart) -> Completion:
