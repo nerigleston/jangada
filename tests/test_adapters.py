@@ -216,7 +216,7 @@ def test_anthropic_split_system_e_max_tokens_default():
     kw = m.calls[-1]
     assert kw["system"] == "seja breve"               # system extraído
     assert kw["messages"] == [{"role": "user", "content": "oi"}]
-    assert kw["max_tokens"] == 1024                    # default obrigatório
+    assert kw["max_tokens"] == 8192                    # default obrigatório
     assert kw["stop_sequences"] == "FIM"               # stop -> stop_sequences
     assert "seed" not in kw                             # Anthropic não tem seed
 

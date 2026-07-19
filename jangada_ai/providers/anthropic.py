@@ -136,7 +136,7 @@ class AnthropicProvider(Provider):
         system, convo = self._split(messages)
         native = self._translate(params)
         native, _ = apply_profile(self.name, self.model, native)
-        native.setdefault("max_tokens", 1024)  # obrigatório na Anthropic
+        native.setdefault("max_tokens", 8192)  # obrigatório na Anthropic
         kw: dict[str, Any] = {"model": self.model, "messages": convo, **native}
         if system:
             kw["system"] = system

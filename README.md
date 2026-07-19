@@ -648,7 +648,7 @@ fluxos/grafos o trace sai por agente.
 ```
 ┌─ [resumidor] groq/llama-3.3-70b-versatile
 │  user: Resuma: ...
-│  params: temperature=0.2, max_tokens=1024
+│  params: temperature=0.2, max_tokens=8192
 │  ↻ tentativa 1 após 0.5s (RateLimitError)
 │  ✗ RateLimitError (429): quota exceeded
 │  ↪ fallback → anthropic/claude-opus-4-8

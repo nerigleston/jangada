@@ -8,6 +8,15 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.4.5] — 2026-07-18
+
+Limite de geração padrão mais folgado em todos os modelos.
+
+### Changed
+- **Limite de saída padrão mais alto.** `LLM` agora usa `max_tokens=8192` por
+  padrão em todos os providers, incluindo o fallback obrigatório da Anthropic.
+  O valor continua configurável na construção do cliente ou por chamada.
+
 ## [1.4.4] — 2026-07-18
 
 Observabilidade de embeddings com o resultado vetorial completo.

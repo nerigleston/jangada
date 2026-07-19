@@ -19,6 +19,7 @@ from .providers.registry import get_provider
 from .template import Template
 
 COMMON_PARAMS = ("temperature", "max_tokens", "top_p", "top_k", "stop", "seed")
+DEFAULT_MAX_TOKENS = 8192
 
 
 def _as_audio(audio) -> AudioPart:
@@ -103,7 +104,7 @@ class LLM:
         system: str | None = None,
         template_strict: bool = True,
         temperature: float | None = None,
-        max_tokens: int | None = 1024,
+        max_tokens: int | None = DEFAULT_MAX_TOKENS,
         top_p: float | None = None,
         top_k: int | None = None,
         stop: list[str] | str | None = None,

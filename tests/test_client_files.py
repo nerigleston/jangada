@@ -13,6 +13,11 @@ def _llm():
     return LLM("fake", "fake-1")
 
 
+def test_max_tokens_default_alto_e_configuravel():
+    assert LLM("fake", "fake-1").params["max_tokens"] == 8192
+    assert LLM("fake", "fake-1", max_tokens=16384).params["max_tokens"] == 16384
+
+
 def test_complete_anexa_arquivo_como_textpart():
     comp = _llm().complete("Resuma:", files=[Document(CSV_BYTES, name="d.csv")])
     parts = comp.raw  # FakeProvider devolve o content da última mensagem
