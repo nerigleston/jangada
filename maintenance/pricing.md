@@ -133,8 +133,17 @@ cp lp/public/prices.json jangada/jangada_ai/prices.json
   PREPENDEM, então o específico tem que ser registrado DEPOIS do genérico para ser
   checado antes. Ex.: `gpt-4o` antes de `gpt-4o-mini`; `whisper-large-v3` antes de
   `whisper-large-v3-turbo`. Cobertura: `tests/test_pricing.py`.
+  - **Rede de segurança**: `load_prices` agora detecta INVERSÃO no lote carregado
+    (específico antes do genérico que o casa) e emite `UserWarning` — antes a
+    inversão cobrava o preço genérico em silêncio (ex.: `glm-4.7` no lugar de
+    `glm-4.7-flash`, 8,6×). A checagem é só do lote (não falso-positiva por
+    sobreposição embutido↔remoto). Se editar o catálogo fora de ordem, o aviso avisa.
 - `compute_cost()` é chamado após cada sucesso e seta `Completion.cost`. Se o
   modelo não está na tabela, o custo fica `None` (honesto) — não invente preço.
+  - **Custo parcial**: os agregadores (`Flow`/`Graph`/`SquadResult`, `AgentResult`)
+    somam só os custos conhecidos em `.cost` e expõem `.cost_complete` (`False` se
+    algum nó caiu em `None`). Antes o `None` virava `0.0` silenciosamente e o total
+    parecia completo. Ao mexer em custo agregado, propague `cost_complete`.
 - **Embeddings** já estão na tabela (só input, output=0).
 - Conferir modelos novos sem entrada e **preços que mudaram** (ex.: Claude Opus
   caiu de 15/75 para 5/25 no 4.8).

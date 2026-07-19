@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import warnings
 
 import pytest
 
@@ -146,6 +147,38 @@ def test_load_prices_ignora_malformado():
     ]})
     assert n == 1
     assert price_for("bom-modelo-x") == (1.0, 2.0)
+
+
+def test_load_prices_avisa_ordem_invertida():
+    # catálogo FORA DE ORDEM: específico antes do genérico. Como o registro PREPENDE,
+    # o genérico (que vem depois) fica na frente e OFUSCA o específico -> cobra errado.
+    # load_prices deve AVISAR (senão a inversão passa silenciosa).
+    saved = list(pricing._PRICES)
+    try:
+        with pytest.warns(UserWarning, match="ofuscada"):
+            load_prices({"token": [
+                {"pattern": r"zztest-4\.7-flash", "input": 1.0, "output": 2.0},  # específico
+                {"pattern": r"zztest-4\.7", "input": 8.6, "output": 8.6},        # genérico
+            ]})
+        # e a resolução de fato inverteu: o genérico cobra no lugar do específico
+        assert price_for("zztest-4.7-flash") == (8.6, 8.6)
+    finally:
+        pricing._PRICES[:] = saved
+
+
+def test_load_prices_ordem_correta_nao_avisa():
+    # genérico ANTES, específico DEPOIS: sem aviso, e o específico vence.
+    saved = list(pricing._PRICES)
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")   # qualquer UserWarning falha o teste
+            load_prices({"token": [
+                {"pattern": r"yytest-9", "input": 5.0, "output": 5.0},        # genérico
+                {"pattern": r"yytest-9-turbo", "input": 1.0, "output": 2.0},  # específico
+            ]})
+        assert price_for("yytest-9-turbo") == (1.0, 2.0)
+    finally:
+        pricing._PRICES[:] = saved
 
 
 def test_refresh_prices_le_arquivo_local_via_cache(tmp_path, monkeypatch):

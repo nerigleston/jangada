@@ -8,6 +8,26 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.5.0] — 2026-07-19
+
+Observabilidade de custo mais honesta. Sem breaking change — `.cost` continua
+`float` e o comportamento em ordem correta é idêntico.
+
+### Added
+- **Sinal de custo parcial (`cost_complete`) em `FlowResult`/`GraphResult`/`SquadResult`
+  e `AgentResult`.** Quando um nó/passo/agente usa um modelo fora da tabela de preços,
+  `compute_cost` devolve `None` (honesto), mas os agregadores somavam `c.cost or 0.0` e
+  **escondiam** isso — reportando um total que parecia completo mas omitia os nós
+  não-precificados. Agora `.cost` segue a soma do que é conhecido (sem breaking em
+  `f"{res.cost:.6f}"`) e `.cost_complete` fica `False` quando algum custo é desconhecido,
+  sinalizando que o total é **parcial**.
+- **Aviso de catálogo de preços fora de ordem (`pricing.load_prices`).** A precedência é
+  por ordem (o registro prepende → genérico deve vir ANTES, específico DEPOIS). Um
+  catálogo invertido fazia o preço genérico ser cobrado no lugar do específico
+  **silenciosamente** (ex.: `glm-4.7` no lugar de `glm-4.7-flash`). `load_prices` agora
+  detecta a inversão no lote carregado e emite um `UserWarning`. Não afeta catálogos em
+  ordem correta nem sobreposição entre catálogos (embutido↔remoto).
+
 ## [1.4.5] — 2026-07-18
 
 Limite de geração padrão mais folgado em todos os modelos.
@@ -363,7 +383,8 @@ minor sem `DeprecationWarning` ao menos 1 minor antes (ver [docs/semver.md](docs
 ### Fixed
 - `push` não envia campos `null` (o backend rejeitava).
 
-[Unreleased]: https://github.com/nerigleston/jangada/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/nerigleston/jangada/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/nerigleston/jangada/compare/v1.4.5...v1.5.0
 [1.4.0]: https://github.com/nerigleston/jangada/compare/v1.3.2...v1.4.0
 [1.3.2]: https://github.com/nerigleston/jangada/compare/v1.3.1...v1.3.2
 [1.3.1]: https://github.com/nerigleston/jangada/compare/v1.3.0...v1.3.1

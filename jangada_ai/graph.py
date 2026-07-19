@@ -60,6 +60,13 @@ class GraphResult:
     def cost(self) -> float:
         return sum(c.cost or 0.0 for c in self.completions.values())
 
+    @property
+    def cost_complete(self) -> bool:
+        """`False` quando algum nó teve custo desconhecido (modelo fora da tabela
+        de preços) — nesse caso `cost` é **parcial** (soma só o que tinha preço),
+        não um total real. `True` quando todos os nós foram precificados."""
+        return all(c.cost is not None for c in self.completions.values())
+
 
 # Router: recebe o contexto atual e devolve o nome do próximo nó (ou None p/ parar).
 Router = Callable[[dict[str, Any]], "str | None"]
