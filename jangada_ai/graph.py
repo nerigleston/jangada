@@ -12,12 +12,19 @@ from __future__ import annotations
 
 import asyncio
 import sys
+import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from .client import LLM
 from .message import Completion
+
+# Instrução padrão do `summarize=` (compacta a saída de cada ramo antes do join).
+_DEFAULT_SUMMARIZE = (
+    "Resuma o texto abaixo em no máximo 3 frases curtas, preservando números, "
+    "nomes e conclusões. Responda só o resumo."
+)
 
 
 @dataclass
@@ -35,6 +42,9 @@ class ParallelNode:
     branches: dict[str, tuple[LLM, str]]  # branch -> (llm, prompt)
     join: str | None = None
     system: str | None = None
+    on_error: str = "raise"          # "raise" (derruba o run) | "skip" (ramo ausente)
+    max_concurrency: int | None = None   # limite de ramos simultâneos (semáforo)
+    summarize: Any = None            # None | True (instrução padrão) | str (instrução)
 
 
 @dataclass
@@ -43,6 +53,8 @@ class GraphResult:
     completions: dict[str, Completion]
     context: dict[str, Any]
     path: list[str]  # ordem em que os nós rodaram
+    durations: dict[str, float] = field(default_factory=dict)  # wall-clock por nó/ramo (s)
+    failures: dict[str, str] = field(default_factory=dict)     # ramo -> erro (on_error="skip")
 
     def __getitem__(self, key: str) -> str:
         return self.outputs[key]
@@ -83,9 +95,24 @@ class Graph:
         self.nodes[name] = AgentNode(name, llm, prompt, system=system, schema=schema)
         return self
 
-    def parallel(self, name, branches, *, join=None, system=None) -> "Graph":
-        """Bloco paralelo. `branches` = {nome: (llm, prompt)}; `join` = próximo nó."""
-        self.nodes[name] = ParallelNode(name, dict(branches), join=join, system=system)
+    def parallel(self, name, branches, *, join=None, system=None,
+                 on_error="raise", max_concurrency=None, summarize=None) -> "Graph":
+        """Bloco paralelo. `branches` = {nome: (llm, prompt)}; `join` = próximo nó.
+
+        - `on_error`: `"raise"` (padrão, um ramo que falha derruba o run) ou `"skip"`
+          (o ramo falho fica ausente do contexto do join — string vazia — e vai para
+          `GraphResult.failures`; o fan-out entrega o parcial).
+        - `max_concurrency`: teto de ramos simultâneos (semáforo). Evita rate limit
+          quando há muitos ramos.
+        - `summarize`: `True` (instrução padrão) ou uma instrução `str` — cada ramo
+          resume a própria saída antes de ir ao join, cortando o input do join.
+        """
+        if on_error not in ("raise", "skip"):
+            raise ValueError(f"on_error deve ser 'raise' ou 'skip' (recebido: {on_error!r}).")
+        self.nodes[name] = ParallelNode(
+            name, dict(branches), join=join, system=system,
+            on_error=on_error, max_concurrency=max_concurrency, summarize=summarize,
+        )
         return self
 
     def then(self, frm, to) -> "Graph":
@@ -112,29 +139,61 @@ class Graph:
             raise ValueError(f"roteamento de '{name}' apontou para nó inexistente: '{nxt}'")
         return nxt
 
-    async def _run_agent(self, node: AgentNode, ctx, completions) -> None:
+    async def _run_agent(self, node: AgentNode, ctx, completions, durations) -> None:
+        t0 = time.perf_counter()
         if node.schema is not None:
             comp = await node.llm.aparse(node.prompt, node.schema, system=node.system, **ctx)
         else:
             comp = await node.llm.acomplete(node.prompt, system=node.system, **ctx)
+        durations[node.name] = time.perf_counter() - t0
         ctx[node.name] = comp.text
         completions[node.name] = comp
 
-    async def _run_parallel(self, node: ParallelNode, ctx, completions) -> None:
-        async def branch(bname: str, llm: LLM, prompt: str):
-            comp = await llm.acomplete(prompt, system=node.system, **ctx)
-            return bname, comp
+    async def _run_parallel(self, node: ParallelNode, ctx, completions, durations, failures) -> None:
+        sem = asyncio.Semaphore(node.max_concurrency) if node.max_concurrency else None
 
-        results = await asyncio.gather(
-            *[branch(bn, llm, pr) for bn, (llm, pr) in node.branches.items()]
-        )
-        for bname, comp in results:
-            ctx[bname] = comp.text
+        async def branch(bname: str, llm: LLM, prompt: str):
+            async def body():
+                t0 = time.perf_counter()
+                comp = await llm.acomplete(prompt, system=node.system, **ctx)
+                dt = time.perf_counter() - t0
+                texto, extra = comp.text, None
+                if node.summarize:  # compacta a saída antes do join
+                    instr = node.summarize if isinstance(node.summarize, str) else _DEFAULT_SUMMARIZE
+                    t1 = time.perf_counter()
+                    # {{__c}} evita re-templatar o conteúdo (substituição literal)
+                    s = await llm.acomplete(instr + "\n\n---\n{{__c}}", system=node.system, __c=texto)
+                    extra, texto = (s, time.perf_counter() - t1), s.text
+                return comp, dt, texto, extra
+            if sem is not None:
+                async with sem:
+                    return bname, *(await body())
+            return bname, *(await body())
+
+        names = list(node.branches)
+        tasks = [branch(bn, llm, pr) for bn, (llm, pr) in node.branches.items()]
+        gathered = await asyncio.gather(*tasks, return_exceptions=(node.on_error == "skip"))
+        for name, res in zip(names, gathered):
+            if isinstance(res, BaseException):  # só em on_error="skip"
+                failures[name] = f"{type(res).__name__}: {res}"
+                ctx[name] = ""  # placeholder p/ o join renderizar (declarado em failures)
+                if self.debug:
+                    print(f"  ✗ ramo '{name}' falhou (skip): {res}", file=sys.stderr)
+                continue
+            bname, comp, dt, texto, extra = res
+            ctx[bname] = texto
             completions[bname] = comp
+            durations[bname] = dt
+            if extra is not None:  # summarize gerou uma 2ª chamada -> conta custo/tempo
+                scomp, sdt = extra
+                completions[f"{bname}:resumo"] = scomp
+                durations[f"{bname}:resumo"] = sdt
 
     async def arun(self, start: str, **context: Any) -> GraphResult:
         ctx: dict[str, Any] = dict(context)
         completions: dict[str, Completion] = {}
+        durations: dict[str, float] = {}
+        failures: dict[str, str] = {}
         path: list[str] = []
         current: str | None = start
         while current is not None:
@@ -146,12 +205,13 @@ class Graph:
                 kind = "∥ paralelo" if isinstance(node, ParallelNode) else "agente"
                 print(f"\n=== nó: {current} ({kind}) ===", file=sys.stderr)
             if isinstance(node, ParallelNode):
-                await self._run_parallel(node, ctx, completions)
+                await self._run_parallel(node, ctx, completions, durations, failures)
             else:
-                await self._run_agent(node, ctx, completions)
+                await self._run_agent(node, ctx, completions, durations)
             current = self._next(current, ctx)
         outputs = {k: v for k, v in ctx.items() if k in completions}
-        return GraphResult(outputs=outputs, completions=completions, context=ctx, path=path)
+        return GraphResult(outputs=outputs, completions=completions, context=ctx,
+                           path=path, durations=durations, failures=failures)
 
     def run(self, start: str, **context: Any) -> GraphResult:
         try:

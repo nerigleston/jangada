@@ -34,7 +34,7 @@ from .message import (
     ToolCallPart,
     ToolResultPart,
 )
-from .agents import Agent, AgentResult, Squad, SquadResult, RAGMemory, plan
+from .agents import Agent, AgentResult, Squad, SquadResult, SquadStep, RAGMemory, plan
 from .guardrails import Guardrail, GuardResult, ScopeGuard
 from .mcp import MCPClient, MCPServer, run_agent
 from .mcp_server import build_mcp_app, build_mcp_server, serve_mcp
@@ -69,6 +69,7 @@ __all__ = [
     "AgentResult",
     "Squad",
     "SquadResult",
+    "SquadStep",
     "RAGMemory",
     "plan",
     "ScopeGuard",
@@ -131,4 +132,15 @@ __all__ = [
     "apply_profile",
     "register_profile",
 ]
-__version__ = "1.4.5"
+# Deriva do metadata do pacote instalado (fonte única = pyproject.toml), pra
+# nunca dessincronizar. Fallback pro literal quando rodando fora de instalação.
+try:
+    from importlib.metadata import PackageNotFoundError, version as _pkg_version
+
+    try:
+        __version__ = _pkg_version("jangada-ai")
+    except PackageNotFoundError:  # rodando do source sem instalar
+        __version__ = "1.5.0"
+    del _pkg_version, PackageNotFoundError
+except ImportError:  # pragma: no cover
+    __version__ = "1.5.0"

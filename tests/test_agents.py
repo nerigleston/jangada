@@ -310,3 +310,37 @@ def test_agent_card_expoe_skills():
     assert card["capabilities"]["streaming"] is True
     assert card["skills"][0]["id"] == "buscar"
     assert "parameters" in card["skills"][0]
+
+
+# --------------------- #6 steps (observabilidade por agente) ---------------------
+
+def test_squad_steps_por_agente():
+    squad = Squad([Agent(CostLLM(cost=0.001), role="A"),
+                   Agent(CostLLM(cost=0.002), role="B")])
+    res = squad.run("t")
+    assert [s.role for s in res.steps] == ["A", "B"]
+    assert res.steps[0].cost == pytest.approx(0.001)
+    assert res.steps[1].cost == pytest.approx(0.002)
+    assert all(s.dt >= 0 for s in res.steps)
+
+
+# --------------------- #8 handoff: context="last" | "full" ---------------------
+
+def test_squad_context_last_passa_so_o_anterior():
+    a, b, c = RecordingLLM("saida-A"), RecordingLLM("saida-B"), RecordingLLM("saida-C")
+    Squad([Agent(a, role="A"), Agent(b, role="B"), Agent(c, role="C")]).run("tarefa")
+    msg = c.last_history[-1].content          # o que o 3º agente recebeu
+    assert "saida-B" in msg and "saida-A" not in msg   # só a saída anterior
+
+
+def test_squad_context_full_passa_transcript_acumulado():
+    a, b, c = RecordingLLM("saida-A"), RecordingLLM("saida-B"), RecordingLLM("saida-C")
+    Squad([Agent(a, role="A"), Agent(b, role="B"), Agent(c, role="C")],
+          context="full").run("tarefa")
+    msg = c.last_history[-1].content
+    assert "saida-A" in msg and "saida-B" in msg       # transcript inteiro
+
+
+def test_squad_context_invalido():
+    with pytest.raises(ValueError):
+        Squad([Agent(RecordingLLM(), role="A")], context="tudo")
