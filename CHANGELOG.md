@@ -8,6 +8,13 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+### Fixed
+- **`__version__` dessincronizado.** `jangada_ai.__version__` reportava `1.4.5` na
+  1.5.0 (o bump do `pyproject.toml` não era espelhado no literal do `__init__.py`).
+  Agora `__version__` deriva do metadata do pacote instalado (fonte única =
+  `pyproject.toml`), com fallback pro literal ao rodar do source. Teste trava a
+  paridade (`tests/test_version.py`).
+
 ## [1.5.0] — 2026-07-19
 
 Observabilidade de custo mais honesta. Sem breaking change — `.cost` continua
