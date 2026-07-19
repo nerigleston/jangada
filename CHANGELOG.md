@@ -8,6 +8,11 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.5.0] — 2026-07-19
+
+Observabilidade de custo mais honesta. Sem breaking change — `.cost` continua
+`float` e o comportamento em ordem correta é idêntico.
+
 ### Added
 - **Sinal de custo parcial (`cost_complete`) em `FlowResult`/`GraphResult`/`SquadResult`
   e `AgentResult`.** Quando um nó/passo/agente usa um modelo fora da tabela de preços,
@@ -378,7 +383,8 @@ minor sem `DeprecationWarning` ao menos 1 minor antes (ver [docs/semver.md](docs
 ### Fixed
 - `push` não envia campos `null` (o backend rejeitava).
 
-[Unreleased]: https://github.com/nerigleston/jangada/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/nerigleston/jangada/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/nerigleston/jangada/compare/v1.4.5...v1.5.0
 [1.4.0]: https://github.com/nerigleston/jangada/compare/v1.3.2...v1.4.0
 [1.3.2]: https://github.com/nerigleston/jangada/compare/v1.3.1...v1.3.2
 [1.3.1]: https://github.com/nerigleston/jangada/compare/v1.3.0...v1.3.1
