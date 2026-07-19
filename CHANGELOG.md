@@ -8,6 +8,30 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.6.0] — 2026-07-19
+
+Robustez e observabilidade na orquestração multi-agente (fruto de uma POC de
+fan-out) + correção do `__version__`. Sem breaking change — os padrões preservam
+o comportamento atual.
+
+### Added
+- **`Graph.parallel(on_error=...)`.** `"raise"` (padrão) mantém o comportamento
+  atual; `"skip"` faz um ramo que falha ficar ausente do join (string vazia no
+  contexto) e ir para `GraphResult.failures` — o fan-out entrega o parcial em vez
+  de perder o trabalho já pago dos outros ramos.
+- **`Graph.parallel(max_concurrency=N)`.** Semáforo: no máximo N ramos simultâneos.
+  Evita rate limit quando há muitos ramos.
+- **`Graph.parallel(summarize=...)`.** `True` (instrução padrão) ou `str` — cada
+  ramo resume a própria saída antes do join, cortando o input do join (que lê todos
+  os ramos e cresce O(N)). A chamada de resumo entra no `usage`/`cost`.
+- **`GraphResult.durations`** (`{nó/ramo: segundos}`) e **`GraphResult.failures`**
+  (`{ramo: erro}`). `durations` permite medir `max(ramos)` vs `t_join` direto.
+- **`SquadResult.steps`** (`list[SquadStep]` com `role, usage, cost, cost_complete,
+  dt` por agente) — observabilidade por salto sem desmontar o `Squad` na mão.
+- **`Squad(context="last"|"full")`.** Documenta e torna escolhível a semântica do
+  handoff: `"last"` (padrão) passa só a saída anterior (custo O(N)); `"full"` passa
+  o transcript acumulado (O(N²)).
+
 ### Fixed
 - **`__version__` dessincronizado.** `jangada_ai.__version__` reportava `1.4.5` na
   1.5.0 (o bump do `pyproject.toml` não era espelhado no literal do `__init__.py`).
@@ -390,7 +414,8 @@ minor sem `DeprecationWarning` ao menos 1 minor antes (ver [docs/semver.md](docs
 ### Fixed
 - `push` não envia campos `null` (o backend rejeitava).
 
-[Unreleased]: https://github.com/nerigleston/jangada/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/nerigleston/jangada/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/nerigleston/jangada/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/nerigleston/jangada/compare/v1.4.5...v1.5.0
 [1.4.0]: https://github.com/nerigleston/jangada/compare/v1.3.2...v1.4.0
 [1.3.2]: https://github.com/nerigleston/jangada/compare/v1.3.1...v1.3.2

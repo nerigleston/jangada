@@ -34,7 +34,7 @@ from .message import (
     ToolCallPart,
     ToolResultPart,
 )
-from .agents import Agent, AgentResult, Squad, SquadResult, RAGMemory, plan
+from .agents import Agent, AgentResult, Squad, SquadResult, SquadStep, RAGMemory, plan
 from .guardrails import Guardrail, GuardResult, ScopeGuard
 from .mcp import MCPClient, MCPServer, run_agent
 from .mcp_server import build_mcp_app, build_mcp_server, serve_mcp
@@ -69,6 +69,7 @@ __all__ = [
     "AgentResult",
     "Squad",
     "SquadResult",
+    "SquadStep",
     "RAGMemory",
     "plan",
     "ScopeGuard",

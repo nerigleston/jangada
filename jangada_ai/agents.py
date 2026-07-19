@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import inspect
 import re
+import time
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
@@ -71,6 +72,16 @@ class AgentResult:
 
 
 @dataclass
+class SquadStep:
+    """Métricas de um agente na cadeia sequencial (observabilidade por salto)."""
+    role: str
+    usage: dict[str, int] = field(default_factory=dict)
+    cost: float = 0.0
+    cost_complete: bool = True
+    dt: float = 0.0     # wall-clock do agente (s)
+
+
+@dataclass
 class SquadResult:
     text: str                                   # saída do último agente (ou do manager)
     outputs: dict[str, str] = field(default_factory=dict)   # papel -> saída
@@ -78,6 +89,7 @@ class SquadResult:
     cost: float = 0.0
     # False se algum agente teve custo desconhecido -> `cost` é parcial (ver AgentResult).
     cost_complete: bool = True
+    steps: list[SquadStep] = field(default_factory=list)    # métricas por agente (sequencial)
 
 
 # ----------------------------- agente -----------------------------
@@ -334,30 +346,45 @@ class Squad:
         squad = Squad([pesquisador, escritor], manager=Agent(llm, role="Gerente"))
     """
 
-    def __init__(self, agents: list[Agent], *, manager: Agent | None = None) -> None:
+    def __init__(self, agents: list[Agent], *, manager: Agent | None = None,
+                 context: str = "last") -> None:
         if not agents:
             raise ValueError("Squad precisa de pelo menos um agente.")
+        if context not in ("last", "full"):
+            raise ValueError(f"context deve ser 'last' ou 'full' (recebido: {context!r}).")
         self.agents = agents
         self.manager = manager
+        # handoff sequencial: "last" (padrão) passa só a saída do agente anterior;
+        # "full" passa o transcript acumulado (todas as saídas rotuladas por papel).
+        self.context = context
+
+    def _handoff_context(self, contexto: str | None, transcript: list[str]) -> str | None:
+        return ("\n\n".join(transcript) or None) if self.context == "full" else contexto
 
     # --- sequencial ---
     def _run_sequential(self, task: str) -> SquadResult:
         contexto: str | None = None
+        transcript: list[str] = []
         outputs: dict[str, str] = {}
         usage: dict[str, int] = {}
         cost = 0.0
         cost_known = True
         texto = ""
+        steps: list[SquadStep] = []
         for agent in self.agents:
-            res = agent.run(task, context=contexto)
+            t0 = time.perf_counter()
+            res = agent.run(task, context=self._handoff_context(contexto, transcript))
+            dt = time.perf_counter() - t0
             outputs[agent.role] = res.text
             contexto = res.text          # handoff
+            transcript.append(f"[{agent.role}]\n{res.text}")
             texto = res.text
             _merge_usage(usage, res.usage)
             cost += res.cost
             cost_known = cost_known and res.cost_complete
+            steps.append(SquadStep(agent.role, dict(res.usage), res.cost, res.cost_complete, dt))
         return SquadResult(text=texto, outputs=outputs, usage=usage, cost=cost,
-                           cost_complete=cost_known)
+                           cost_complete=cost_known, steps=steps)
 
     # --- hierárquico (delegação) ---
     def _delegation_tools(self) -> list[Callable[..., Any]]:
@@ -396,21 +423,27 @@ class Squad:
             return SquadResult(text=res.text, outputs={self.manager.role: res.text},
                               usage=res.usage, cost=res.cost, cost_complete=res.cost_complete)
         contexto: str | None = None
+        transcript: list[str] = []
         outputs: dict[str, str] = {}
         usage: dict[str, int] = {}
         cost = 0.0
         cost_known = True
         texto = ""
+        steps: list[SquadStep] = []
         for agent in self.agents:
-            res = await agent.arun(task, context=contexto)
+            t0 = time.perf_counter()
+            res = await agent.arun(task, context=self._handoff_context(contexto, transcript))
+            dt = time.perf_counter() - t0
             outputs[agent.role] = res.text
             contexto = res.text
+            transcript.append(f"[{agent.role}]\n{res.text}")
             texto = res.text
             _merge_usage(usage, res.usage)
             cost += res.cost
             cost_known = cost_known and res.cost_complete
+            steps.append(SquadStep(agent.role, dict(res.usage), res.cost, res.cost_complete, dt))
         return SquadResult(text=texto, outputs=outputs, usage=usage, cost=cost,
-                           cost_complete=cost_known)
+                           cost_complete=cost_known, steps=steps)
 
 
 # ----------------------------- planejamento -----------------------------
