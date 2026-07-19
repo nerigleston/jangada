@@ -1,8 +1,25 @@
 """Agentes e times (B3): Agent, Squad (sequencial/hierárquico), RAGMemory, plan."""
 from __future__ import annotations
 
+import pytest
+
 from jangada_ai import Agent, RAGMemory, Squad, plan
 from jangada_ai.message import Completion, Message, ToolCall
+
+
+class CostLLM:
+    """LLM stub que responde com um custo fixo (`None` = modelo sem preço)."""
+
+    def __init__(self, answer="ok", cost=0.001):
+        self.answer, self._cost = answer, cost
+
+    def complete(self, prompt, *, system=None, history=None, tools=None, **kw):
+        c = Completion(text=self.answer, model="m", provider="fake")
+        c.cost = self._cost
+        return c
+
+    async def acomplete(self, *a, **k):
+        return self.complete(*a, **k)
 
 
 class FakeLLM:
@@ -48,6 +65,37 @@ class RecordingLLM:
     async def astream(self, prompt, *, system=None, history=None, tools=None, **kw):
         self.last_history, self.last_system = history, system
         yield self.answer
+
+
+# --------------------- custo parcial (cost_complete) ---------------------
+
+def test_agent_cost_complete_true_quando_precificado():
+    r = Agent(CostLLM(cost=0.002), role="X").run("t")
+    assert r.cost == pytest.approx(0.002)
+    assert r.cost_complete is True
+
+
+def test_agent_cost_complete_false_quando_sem_preco():
+    r = Agent(CostLLM(cost=None), role="X").run("t")
+    assert r.cost == 0.0                 # None não soma
+    assert r.cost_complete is False      # ...e sinaliza custo desconhecido
+
+
+def test_squad_cost_parcial_propaga_de_um_agente_sem_preco():
+    # A precificado + B sem preço -> total parcial (só A), sinalizado no SquadResult
+    squad = Squad([Agent(CostLLM(cost=0.001), role="A"),
+                   Agent(CostLLM(cost=None), role="B")])
+    r = squad.run("t")
+    assert r.cost == pytest.approx(0.001)
+    assert r.cost_complete is False
+
+
+def test_squad_cost_complete_true_quando_todos_precificados():
+    squad = Squad([Agent(CostLLM(cost=0.001), role="A"),
+                   Agent(CostLLM(cost=0.002), role="B")])
+    r = squad.run("t")
+    assert r.cost == pytest.approx(0.003)
+    assert r.cost_complete is True
 
 
 # ----------------------------- Agent -----------------------------

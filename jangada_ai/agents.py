@@ -64,6 +64,9 @@ class AgentResult:
     messages: list[Message] = field(default_factory=list)
     usage: dict[str, int] = field(default_factory=dict)
     cost: float = 0.0
+    # False se alguma chamada teve custo desconhecido (modelo sem preço) -> `cost`
+    # é parcial (soma só o que tinha preço), não um total real.
+    cost_complete: bool = True
     iterations: int = 0
 
 
@@ -73,6 +76,8 @@ class SquadResult:
     outputs: dict[str, str] = field(default_factory=dict)   # papel -> saída
     usage: dict[str, int] = field(default_factory=dict)
     cost: float = 0.0
+    # False se algum agente teve custo desconhecido -> `cost` é parcial (ver AgentResult).
+    cost_complete: bool = True
 
 
 # ----------------------------- agente -----------------------------
@@ -192,11 +197,14 @@ class Agent:
         history = self._initial_history(task, context, history)
         usage: dict[str, int] = {}
         cost = 0.0
+        cost_known = True
         comp = None
         i = 0
         for i in range(1, self.max_iterations + 1):
             comp = self.llm.complete(None, history=history, system=self.system_prompt(),
                                      tools=self._tools or None)
+            if comp.cost is None:
+                cost_known = False
             cost += comp.cost or 0.0
             _merge_usage(usage, comp.usage)
             if not comp.tool_calls:
@@ -205,7 +213,8 @@ class Agent:
             history.append(Message.tool_results(*[self._exec_sync(c) for c in comp.tool_calls]))
         texto = comp.text if comp else ""
         self._remember(task, texto)
-        return AgentResult(text=texto, messages=history, usage=usage, cost=cost, iterations=i)
+        return AgentResult(text=texto, messages=history, usage=usage, cost=cost,
+                           cost_complete=cost_known, iterations=i)
 
     def _exec_sync(self, call: Any) -> Any:
         fn = self._fns.get(call.name)
@@ -236,11 +245,14 @@ class Agent:
         history = self._initial_history(task, context, history)
         usage: dict[str, int] = {}
         cost = 0.0
+        cost_known = True
         comp = None
         i = 0
         for i in range(1, self.max_iterations + 1):
             comp = await self.llm.acomplete(None, history=history, system=self.system_prompt(),
                                             tools=tools or None)
+            if comp.cost is None:
+                cost_known = False
             cost += comp.cost or 0.0
             _merge_usage(usage, comp.usage)
             if not comp.tool_calls:
@@ -250,7 +262,8 @@ class Agent:
             history.append(Message.tool_results(*results))
         texto = comp.text if comp else ""
         self._remember(task, texto)
-        return AgentResult(text=texto, messages=history, usage=usage, cost=cost, iterations=i)
+        return AgentResult(text=texto, messages=history, usage=usage, cost=cost,
+                           cost_complete=cost_known, iterations=i)
 
     async def _exec_async(self, call: Any) -> Any:
         if call.name in self._fns:
@@ -333,6 +346,7 @@ class Squad:
         outputs: dict[str, str] = {}
         usage: dict[str, int] = {}
         cost = 0.0
+        cost_known = True
         texto = ""
         for agent in self.agents:
             res = agent.run(task, context=contexto)
@@ -341,7 +355,9 @@ class Squad:
             texto = res.text
             _merge_usage(usage, res.usage)
             cost += res.cost
-        return SquadResult(text=texto, outputs=outputs, usage=usage, cost=cost)
+            cost_known = cost_known and res.cost_complete
+        return SquadResult(text=texto, outputs=outputs, usage=usage, cost=cost,
+                           cost_complete=cost_known)
 
     # --- hierárquico (delegação) ---
     def _delegation_tools(self) -> list[Callable[..., Any]]:
@@ -372,17 +388,18 @@ class Squad:
             return self._run_sequential(task)
         res = self._manager_agent().run(task)
         return SquadResult(text=res.text, outputs={self.manager.role: res.text},
-                          usage=res.usage, cost=res.cost)
+                          usage=res.usage, cost=res.cost, cost_complete=res.cost_complete)
 
     async def arun(self, task: str) -> SquadResult:
         if self.manager is not None:
             res = await self._manager_agent().arun(task)
             return SquadResult(text=res.text, outputs={self.manager.role: res.text},
-                              usage=res.usage, cost=res.cost)
+                              usage=res.usage, cost=res.cost, cost_complete=res.cost_complete)
         contexto: str | None = None
         outputs: dict[str, str] = {}
         usage: dict[str, int] = {}
         cost = 0.0
+        cost_known = True
         texto = ""
         for agent in self.agents:
             res = await agent.arun(task, context=contexto)
@@ -391,7 +408,9 @@ class Squad:
             texto = res.text
             _merge_usage(usage, res.usage)
             cost += res.cost
-        return SquadResult(text=texto, outputs=outputs, usage=usage, cost=cost)
+            cost_known = cost_known and res.cost_complete
+        return SquadResult(text=texto, outputs=outputs, usage=usage, cost=cost,
+                           cost_complete=cost_known)
 
 
 # ----------------------------- planejamento -----------------------------

@@ -8,6 +8,21 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+### Added
+- **Sinal de custo parcial (`cost_complete`) em `FlowResult`/`GraphResult`/`SquadResult`
+  e `AgentResult`.** Quando um nó/passo/agente usa um modelo fora da tabela de preços,
+  `compute_cost` devolve `None` (honesto), mas os agregadores somavam `c.cost or 0.0` e
+  **escondiam** isso — reportando um total que parecia completo mas omitia os nós
+  não-precificados. Agora `.cost` segue a soma do que é conhecido (sem breaking em
+  `f"{res.cost:.6f}"`) e `.cost_complete` fica `False` quando algum custo é desconhecido,
+  sinalizando que o total é **parcial**.
+- **Aviso de catálogo de preços fora de ordem (`pricing.load_prices`).** A precedência é
+  por ordem (o registro prepende → genérico deve vir ANTES, específico DEPOIS). Um
+  catálogo invertido fazia o preço genérico ser cobrado no lugar do específico
+  **silenciosamente** (ex.: `glm-4.7` no lugar de `glm-4.7-flash`). `load_prices` agora
+  detecta a inversão no lote carregado e emite um `UserWarning`. Não afeta catálogos em
+  ordem correta nem sobreposição entre catálogos (embutido↔remoto).
+
 ## [1.4.5] — 2026-07-18
 
 Limite de geração padrão mais folgado em todos os modelos.

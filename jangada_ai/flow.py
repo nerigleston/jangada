@@ -44,6 +44,12 @@ class FlowResult:
     def cost(self) -> float:
         return sum(c.cost or 0.0 for c in self.completions.values())
 
+    @property
+    def cost_complete(self) -> bool:
+        """`False` quando algum passo teve custo desconhecido (modelo fora da tabela
+        de preços) — nesse caso `cost` é **parcial**, não um total real."""
+        return all(c.cost is not None for c in self.completions.values())
+
 
 class Flow:
     def __init__(self, llm: LLM | None = None, *, debug: bool = False) -> None:

@@ -24,6 +24,7 @@ import os
 import re
 import threading
 import time
+import warnings
 from pathlib import Path
 
 # URL padrão do catálogo de preços publicado (atualizado pela manutenção diária,
@@ -83,19 +84,60 @@ def load_prices(data: dict) -> int:
     aplicou. Ignora entradas malformadas (não levanta).
     """
     n = 0
+    token_batch: list[str] = []
     for item in data.get("token", []) or []:
         try:
             register_price(item["pattern"], float(item["input"]), float(item["output"]))
+            token_batch.append(item["pattern"])
             n += 1
         except (KeyError, TypeError, ValueError, re.error):
             continue
+    audio_batch: list[str] = []
     for item in data.get("audio", []) or []:
         try:
             register_audio_price(item["pattern"], float(item["per_minute"]))
+            audio_batch.append(item["pattern"])
             n += 1
         except (KeyError, TypeError, ValueError, re.error):
             continue
+    _warn_shadowed(token_batch, "token")
+    _warn_shadowed(audio_batch, "áudio")
     return n
+
+
+def _warn_shadowed(patterns: list[str], kind: str) -> None:
+    """Avisa quando um catálogo vem FORA DE ORDEM: uma regra específica ofuscada por
+    uma genérica listada DEPOIS dela no mesmo lote.
+
+    Convenção: genérico ANTES, específico DEPOIS. Como o registro PREPENDE, a entrada
+    que vem DEPOIS no arquivo ganha prioridade — então uma genérica posterior a uma
+    específica que ela casa faz o preço genérico ser cobrado no lugar, **silenciosamente**
+    (ex.: `glm-4.7` depois de `glm-4.7-flash` → cobra `glm-4.7`).
+
+    A checagem é feita **só sobre o lote carregado** (não sobre a tabela global): valida
+    a ordenação interna do catálogo, sem falso-positivar por sobreposição entre catálogos
+    (ex.: recarregar o embutido, ou o remoto sobrepondo o embutido).
+    """
+    compiladas: list[tuple[str, re.Pattern[str]]] = []
+    for p in patterns:
+        try:
+            compiladas.append((p, re.compile(p)))
+        except re.error:
+            continue
+    for i, (pi, _) in enumerate(compiladas):
+        # "modelo representante" do padrão: desescapa (\. -> .) e tira âncoras, pra
+        # testar sobreposição de forma robusta a metacaracteres de regex.
+        amostra = re.sub(r"\\(.)", r"\1", pi).strip("^$")
+        for pk, rk in compiladas[i + 1:]:  # posterior no arquivo = maior prioridade
+            if pk != pi and rk.search(amostra):
+                warnings.warn(
+                    f"[jangada.pricing] regra de preço ({kind}) '{pi}' está ofuscada por "
+                    f"'{pk}', listada depois no catálogo (logo, maior prioridade) e que "
+                    f"também casa '{pi}' — o preço de '{pk}' será cobrado no lugar. Liste "
+                    f"o padrão GENÉRICO antes do específico.",
+                    stacklevel=3,
+                )
+                break  # um aviso por regra ofuscada basta
 
 
 def _cache_path() -> Path:
