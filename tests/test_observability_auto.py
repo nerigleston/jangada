@@ -1,6 +1,7 @@
 """Testes da observabilidade automática: detecção, envio e agrupamento por lote."""
 from __future__ import annotations
 
+import threading
 import time
 
 import jangada_ai.observability as obs_mod
@@ -179,6 +180,45 @@ def test_session_agrupa_chamadas_no_mesmo_trace(monkeypatch):
     assert ids == {group_id}
     assert rep.sent[0]["trace"]["name"] == "lote-x"
     assert rep.sent[0]["trace"]["userId"] == "u1"
+
+
+def test_flush_espera_envio_em_voo(monkeypatch):
+    # flush() deve segurar até o POST em background terminar — sem isso, o processo
+    # encerraria e o último trace se perderia (thread daemon morta no meio).
+    liberou = threading.Event()
+
+    class _SlowReporter:
+        def __init__(self):
+            self.sent = []
+
+        def send(self, payload):
+            liberou.wait(2.0)  # simula um POST lento
+            self.sent.append(payload)
+
+    rep = _SlowReporter()
+    monkeypatch.setattr(obs_mod, "auto_observability", lambda: rep)
+
+    llm = LLM("fake", "fake-model")
+    llm.complete("oi")
+    # a thread está viva mas ainda não completou o envio
+    assert rep.sent == []
+    liberou.set()
+    obs_mod.flush(timeout=2.0)
+    assert len(rep.sent) == 1  # flush esperou o envio concluir
+
+
+def test_flush_respeita_prazo_e_nao_trava(monkeypatch):
+    # Se o envio nunca termina, flush desiste ao esgotar o prazo (não trava o exit).
+    class _HangReporter:
+        def send(self, payload):
+            time.sleep(30)  # nunca conclui dentro do teste
+
+    monkeypatch.setattr(obs_mod, "auto_observability", lambda: _HangReporter())
+    llm = LLM("fake", "fake-model")
+    llm.complete("oi")
+    inicio = time.monotonic()
+    obs_mod.flush(timeout=0.2)
+    assert time.monotonic() - inicio < 1.0  # respeitou o prazo curto
 
 
 def test_sem_env_nao_envia_nada(monkeypatch):

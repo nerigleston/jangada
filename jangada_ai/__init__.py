@@ -39,6 +39,7 @@ from .guardrails import Guardrail, GuardResult, ScopeGuard
 from .mcp import MCPClient, MCPServer, run_agent
 from .mcp_server import build_mcp_app, build_mcp_server, serve_mcp
 from .observability import feedback, observability_session
+from .observability import flush as flush_observability
 from .prompts import PromptVersion
 from .stepback import astep_back, step_back
 from .tools import Tool, to_tool
@@ -101,6 +102,7 @@ __all__ = [
     "astep_back",
     "observability_session",
     "feedback",
+    "flush_observability",
     "PromptVersion",
     "Tool",
     "to_tool",

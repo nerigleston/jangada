@@ -23,12 +23,23 @@ id de lote é gerado e todas as chamadas de dentro o usam; o backend agrupa:
         llm.complete("Traduza: ...")    # idem — agrupadas pelo id do lote
 
 Funciona em código sync e async (o escopo usa contextvars).
+
+Encerramento
+------------
+O envio roda numa thread daemon, então não bloqueia a app. Para o último trace
+não se perder quando o processo encerra logo após a última chamada (o
+interpretador mataria a thread daemon no meio do POST), um handler `atexit`
+espera os envios pendentes com prazo total (`FLUSH_TIMEOUT`). Se precisar
+esperar num ponto específico — antes de um `os._exit`/`sys.exit` abrupto, por
+exemplo — chame `flush_observability()`.
 """
 from __future__ import annotations
 
+import atexit
 import json
 import os
 import threading
+import time
 import urllib.error
 import urllib.request
 import uuid
@@ -275,6 +286,38 @@ def _build_observation(
     return {k: v for k, v in obs.items() if v is not None or k == "status"}
 
 
+# Envios ainda em voo. O envio roda numa thread daemon (não bloqueia a app),
+# mas o interpretador mata daemons ao sair — se o processo encerra logo após a
+# última chamada, o POST morre no meio e o trace some silenciosamente. Rastreamos
+# as threads e esperamos por elas num handler `atexit` (que roda ANTES de os
+# daemons serem mortos), com prazo total para não travar o encerramento.
+_inflight: set[threading.Thread] = set()
+_inflight_lock = threading.Lock()
+_atexit_registered = False
+
+# Prazo total (segundos) que o encerramento espera pelos envios pendentes.
+FLUSH_TIMEOUT = 5.0
+
+
+def flush(timeout: float | None = None) -> None:
+    """Espera os envios de trace em voo terminarem (best-effort, com prazo total).
+
+    Registrado automaticamente via `atexit`, então normalmente você não precisa
+    chamar — serve para garantir que o ÚLTIMO trace não se perca quando o processo
+    encerra logo depois da última chamada de LLM. Chame manualmente se quiser
+    esperar num ponto específico (ex.: antes de um `sys.exit` abrupto). Nunca
+    levanta; ao esgotar o prazo, desiste dos envios restantes.
+    """
+    deadline = time.monotonic() + (FLUSH_TIMEOUT if timeout is None else timeout)
+    with _inflight_lock:
+        pendentes = list(_inflight)
+    for t in pendentes:
+        restante = deadline - time.monotonic()
+        if restante <= 0:
+            break
+        t.join(restante)
+
+
 def auto_report(
     completion: Completion | None,
     *,
@@ -289,8 +332,10 @@ def auto_report(
     Não faz nada se o modo automático estiver desligado. Se houver um
     `observability_session` ativo, a observation entra no lote daquele escopo
     (mesmo trace id); senão, vira um trace próprio. Nunca bloqueia nem propaga
-    erro — o envio roda numa thread daemon.
+    erro — o envio roda numa thread daemon. Um handler `atexit` (ver `flush`)
+    espera os envios pendentes no encerramento para não perder o último trace.
     """
+    global _atexit_registered
     client = auto_observability()
     if client is None or completion is None:
         return
@@ -319,5 +364,14 @@ def auto_report(
             client.send(payload)
         except Exception:  # pragma: no cover - best-effort
             pass
+        finally:
+            with _inflight_lock:
+                _inflight.discard(t)
 
-    threading.Thread(target=_go, daemon=True).start()
+    t = threading.Thread(target=_go, name="jangada-obs", daemon=True)
+    with _inflight_lock:
+        _inflight.add(t)
+        if not _atexit_registered:
+            atexit.register(flush)
+            _atexit_registered = True
+    t.start()

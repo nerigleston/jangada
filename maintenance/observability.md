@@ -41,6 +41,12 @@
 - `startedAt` é derivado de `latency_ms` (agora − duração); sem isso, "agora".
 - Falha de rede no SDK **não derruba a app** (envio em thread daemon, erros
   silenciados).
+- **Flush no encerramento**: a thread de envio é daemon (não bloqueia), mas o
+  interpretador mata daemons ao sair — sem flush, o processo que encerra logo após
+  a última chamada perde o último trace (POST morto no meio). `auto_report`
+  rastreia as threads em voo (`_inflight`) e registra um `atexit` (`flush`, prazo
+  total `FLUSH_TIMEOUT=5s`) que espera por elas. Exposto como `flush_observability()`
+  para flush manual antes de um `os._exit`/`sys.exit` abrupto.
 - O modo automático reporta **só no sucesso** (chamadas que falham levantam antes
   do hook — não viram observation). Cache hit e o judge de guardrails
   (`_guarding`) são pulados.
