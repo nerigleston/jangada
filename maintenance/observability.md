@@ -17,6 +17,10 @@
   `contextvars`) define um id de lote; `auto_report` usa esse id como `trace.id`
   para todas as chamadas do escopo → o backend agrupa (upsert por
   `(projectId, externalId)`).
+- **Nome do trace**: com session, vem de `session(name=...)`. Sem session (ou
+  session sem nome), `auto_report` cai para o método (`complete`/`parse`/... — o
+  mesmo `name` da observation) para não exibir "(sem nome)" no dashboard. O nome
+  da session, quando presente, prevalece.
 - Capacidades: `detect_capabilities(...)` nos métodos públicos
   (`complete`/`acomplete`/`parse`/`aparse`) + normalização/derivação de "tools"
   em `_build_observation`.

@@ -162,6 +162,8 @@ def test_complete_dispara_auto_report(monkeypatch):
     assert "tools" in (obs.get("capabilities") or [])
     # sem session: cada chamada tem seu próprio trace id
     assert rep.sent[0]["trace"]["id"]
+    # e o trace herda o nome do método (não fica "(sem nome)" no dashboard)
+    assert rep.sent[0]["trace"]["name"] == "complete"
 
 
 def test_session_agrupa_chamadas_no_mesmo_trace(monkeypatch):

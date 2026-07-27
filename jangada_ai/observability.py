@@ -331,9 +331,11 @@ def auto_report(
 
     Não faz nada se o modo automático estiver desligado. Se houver um
     `observability_session` ativo, a observation entra no lote daquele escopo
-    (mesmo trace id); senão, vira um trace próprio. Nunca bloqueia nem propaga
-    erro — o envio roda numa thread daemon. Um handler `atexit` (ver `flush`)
-    espera os envios pendentes no encerramento para não perder o último trace.
+    (mesmo trace id); senão, vira um trace próprio — cujo nome cai para o método
+    (`complete`/`parse`/...) para não aparecer "(sem nome)" no dashboard. Nunca
+    bloqueia nem propaga erro — o envio roda numa thread daemon. Um handler
+    `atexit` (ver `flush`) espera os envios pendentes no encerramento para não
+    perder o último trace.
     """
     global _atexit_registered
     client = auto_observability()
@@ -349,6 +351,11 @@ def auto_report(
         for src, dst in (("name", "name"), ("userId", "userId"), ("sessionId", "sessionId"), ("metadata", "metadata")):
             if group.get(src):
                 trace[dst] = group[src]
+
+    # Sem session (ou session sem nome): usa o método (complete/parse/...) como
+    # nome do trace, para não aparecer "(sem nome)" no dashboard.
+    if not trace.get("name") and name:
+        trace["name"] = name
 
     payload = {
         "trace": trace,
