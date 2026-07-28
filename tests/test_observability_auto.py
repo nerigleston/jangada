@@ -152,6 +152,7 @@ def test_auto_observability_precisa_de_flag_e_token(monkeypatch):
 def test_complete_dispara_auto_report(monkeypatch):
     rep = _CapReporter()
     monkeypatch.setattr(obs_mod, "auto_observability", lambda: rep)
+    monkeypatch.setattr(obs_mod.sys, "argv", ["-c"], raising=False)  # força fallback p/ método
 
     llm = LLM("fake", "fake-model")  # FakeProvider vem do conftest (autouse)
     llm.complete("oi", tools=[lambda x: x])  # tools -> capability "tools"
@@ -221,6 +222,56 @@ def test_flush_respeita_prazo_e_nao_trava(monkeypatch):
     inicio = time.monotonic()
     obs_mod.flush(timeout=0.2)
     assert time.monotonic() - inicio < 1.0  # respeitou o prazo curto
+
+
+def test_trace_nome_deriva_do_script(monkeypatch):
+    # sem session, o trace herda o nome do script de entrada (ex.: 02_multi),
+    # distinguindo scripts diferentes no dashboard em vez de virar tudo "complete".
+    monkeypatch.setattr(obs_mod.sys, "argv", ["examples/02_multi.py"], raising=False)
+    assert obs_mod._entry_script_name() == "02_multi"
+    assert obs_mod._default_trace_name("complete") == "02_multi"
+
+
+def test_trace_nome_recua_para_metodo_em_entrypoint_generico(monkeypatch):
+    # REPL/-c/-m/runner genérico -> sem nome de script -> recua para o método.
+    for argv0 in ("", "-c", "python3", "/usr/bin/pytest"):
+        monkeypatch.setattr(obs_mod.sys, "argv", [argv0], raising=False)
+        assert obs_mod._entry_script_name() is None
+        assert obs_mod._default_trace_name("parse") == "parse"
+
+
+def test_summarize_input_inclui_args_e_resultado_das_tools():
+    # o input registrado deve provar de ONDE vieram os dados: args da tool call e
+    # conteúdo do tool_result (não só marcadores "[tool_result]").
+    from jangada_ai.client import _summarize_input
+    from jangada_ai.message import Message, TextPart, ToolCallPart, ToolResultPart
+
+    msgs = [
+        Message("assistant", [
+            TextPart("Vou consultar."),
+            ToolCallPart(id="c1", name="consultar_estoque", args={"produto": "cabo HDMI"}),
+        ]),
+        Message("tool", [
+            ToolResultPart(tool_call_id="c1", content='{"disponivel": 0, "previsao_dias": 12}'),
+            ToolResultPart(tool_call_id="c2", content="falhou", is_error=True),
+        ]),
+    ]
+    out = _summarize_input(msgs)
+    assistant, tool = out[0]["content"], out[1]["content"]
+    assert "consultar_estoque" in assistant and "cabo HDMI" in assistant  # args visíveis
+    assert '"disponivel": 0' in tool and "previsao_dias" in tool          # retorno visível
+    assert "[tool_result erro] falhou" in tool                            # erro sinalizado
+
+
+def test_summarize_input_trunca_resultado_gigante():
+    from jangada_ai.client import _TOOL_PART_MAX, _summarize_input
+    from jangada_ai.message import Message, ToolResultPart
+
+    grande = "x" * (_TOOL_PART_MAX + 5000)
+    out = _summarize_input([Message("tool", [ToolResultPart(tool_call_id="c1", content=grande)])])
+    conteudo = out[0]["content"]
+    assert conteudo.endswith("…")                       # truncado
+    assert len(conteudo) <= _TOOL_PART_MAX + len("[tool_result] ") + 1
 
 
 def test_sem_env_nao_envia_nada(monkeypatch):

@@ -17,10 +17,16 @@
   `contextvars`) define um id de lote; `auto_report` usa esse id como `trace.id`
   para todas as chamadas do escopo → o backend agrupa (upsert por
   `(projectId, externalId)`).
-- **Nome do trace**: com session, vem de `session(name=...)`. Sem session (ou
-  session sem nome), `auto_report` cai para o método (`complete`/`parse`/... — o
-  mesmo `name` da observation) para não exibir "(sem nome)" no dashboard. O nome
-  da session, quando presente, prevalece.
+- **Nome do trace** (precedência): (1) `session(name=...)` explícito; (2) sem
+  session, o **script de entrada** via `_entry_script_name()` (basename de
+  `sys.argv[0]` sem extensão; descarta `__main__`/`python`/`pytest`/`-c`/`-m` em
+  `_GENERIC_ENTRYPOINTS`); (3) na falta dele, o **método** (`complete`/`parse`/…).
+  Nunca "(sem nome)". Ver `_default_trace_name`.
+- **Tool calls/results no input**: `_summarize_input` (client.py) serializa
+  `tool_call` com nome **e args** e `tool_result` com o **conteúdo** (marca `erro`
+  se `is_error`), via `_compact` (teto `_TOOL_PART_MAX=2000` por parte, além do
+  `_INPUT_MAX=20000` global). Antes eram só marcadores vazios — agora dá para
+  auditar de onde veio cada número afirmado pelo modelo.
 - Capacidades: `detect_capabilities(...)` nos métodos públicos
   (`complete`/`acomplete`/`parse`/`aparse`) + normalização/derivação de "tools"
   em `_build_observation`.

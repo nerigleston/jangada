@@ -30,6 +30,19 @@ def _as_audio(audio) -> AudioPart:
 
 
 _INPUT_MAX = 20_000  # corta conteúdos enormes (docs extraídos) antes de enviar
+_TOOL_PART_MAX = 2_000  # teto por args/resultado de ferramenta (dado pode ser grande)
+
+
+def _compact(obj: Any, limit: int = _TOOL_PART_MAX) -> str:
+    """Serializa args/resultado de ferramenta em texto curto p/ a observabilidade."""
+    if not isinstance(obj, str):
+        try:
+            import json
+
+            obj = json.dumps(obj, ensure_ascii=False, default=str)
+        except Exception:
+            obj = str(obj)
+    return obj if len(obj) <= limit else obj[:limit] + "…"
 
 
 def _summarize_input(messages) -> list[dict[str, str]] | None:
@@ -50,9 +63,15 @@ def _summarize_input(messages) -> list[dict[str, str]] | None:
                     elif kind == "image":
                         parts.append("[imagem]")
                     elif kind == "tool_call":
-                        parts.append(f"[tool_call {getattr(p, 'name', '')}]")
+                        name = getattr(p, "name", "")
+                        args = getattr(p, "args", None)
+                        parts.append(
+                            f"[tool_call {name} {_compact(args)}]" if args else f"[tool_call {name}]"
+                        )
                     elif kind == "tool_result":
-                        parts.append("[tool_result]")
+                        err = " erro" if getattr(p, "is_error", False) else ""
+                        res = getattr(p, "content", "")
+                        parts.append(f"[tool_result{err}] {_compact(res)}" if res != "" else f"[tool_result{err}]")
                 text = "\n".join(parts)
             if len(text) > _INPUT_MAX:
                 text = text[:_INPUT_MAX] + "…(truncado)"

@@ -38,6 +38,7 @@ from __future__ import annotations
 import atexit
 import json
 import os
+import sys
 import threading
 import time
 import urllib.error
@@ -170,6 +171,30 @@ class _Reporter:
 
 
 _TRUTHY = {"1", "true", "yes", "on", "sim"}
+
+# Entrypoints genéricos que não dizem nada sobre o que rodou — não viram nome.
+_GENERIC_ENTRYPOINTS = {"__main__", "python", "python3", "pytest", "py.test", "-c", "-m"}
+
+
+def _entry_script_name() -> str | None:
+    """Nome do script de entrada (basename sem extensão), ou ``None``.
+
+    Serve de nome-padrão do trace quando não há `observability_session`: em
+    scripts/demos, `python examples/02_multi.py` vira `02_multi` no dashboard, em
+    vez de uma parede de traces `complete` indistinguíveis. Cai para ``None`` em
+    REPL, `-c`, `-m` e runners genéricos (aí o nome recua para o método).
+    """
+    argv0 = sys.argv[0] if sys.argv else ""
+    base = os.path.basename(argv0)
+    stem = base.rsplit(".", 1)[0] if "." in base else base
+    if not stem or stem.lower() in _GENERIC_ENTRYPOINTS:
+        return None
+    return stem
+
+
+def _default_trace_name(method: str | None) -> str | None:
+    """Nome de trace sem session: script de entrada, senão o método (complete/…)."""
+    return _entry_script_name() or method
 
 
 def auto_observability() -> _Reporter | None:
@@ -331,11 +356,11 @@ def auto_report(
 
     Não faz nada se o modo automático estiver desligado. Se houver um
     `observability_session` ativo, a observation entra no lote daquele escopo
-    (mesmo trace id); senão, vira um trace próprio — cujo nome cai para o método
-    (`complete`/`parse`/...) para não aparecer "(sem nome)" no dashboard. Nunca
-    bloqueia nem propaga erro — o envio roda numa thread daemon. Um handler
-    `atexit` (ver `flush`) espera os envios pendentes no encerramento para não
-    perder o último trace.
+    (mesmo trace id); senão, vira um trace próprio — nomeado pelo script de
+    entrada (ex.: `02_multi`) e, na falta dele, pelo método (`complete`/`parse`/…),
+    para nunca aparecer "(sem nome)" no dashboard. Nunca bloqueia nem propaga
+    erro — o envio roda numa thread daemon. Um handler `atexit` (ver `flush`)
+    espera os envios pendentes no encerramento para não perder o último trace.
     """
     global _atexit_registered
     client = auto_observability()
@@ -352,10 +377,13 @@ def auto_report(
             if group.get(src):
                 trace[dst] = group[src]
 
-    # Sem session (ou session sem nome): usa o método (complete/parse/...) como
-    # nome do trace, para não aparecer "(sem nome)" no dashboard.
-    if not trace.get("name") and name:
-        trace["name"] = name
+    # Sem session (ou session sem nome): nomeia o trace pelo script de entrada
+    # (distingue script 02 de 04 no dashboard) e, na falta dele, pelo método
+    # (complete/parse/...) — nunca cai em "(sem nome)".
+    if not trace.get("name"):
+        default = _default_trace_name(name)
+        if default:
+            trace["name"] = default
 
     payload = {
         "trace": trace,
