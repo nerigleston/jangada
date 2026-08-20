@@ -264,10 +264,58 @@ Pendências (NÃO alteradas — confirmar na fonte oficial / decisão humana):
 - **`ministral-14b`** 0.2/0.2 — não achei no catálogo oficial Mistral; possível entrada
   espúria, confirmar em docs.mistral.ai/models/overview.
 - **`claude-sonnet-5`** 2/10 é introdutório até 31/08/2026 → depois 3/15 (reverificar set/2026).
+  → **RESOLVIDO em 2026-08-20 (ver seção abaixo): 2/10 virou PERMANENTE, NÃO reverter para 3/15.**
+- **Tiers de contexto longo** seguem não modelados (single-tier subfatura).
+
+## Verificação 2026-08-20 (manutenção diária)
+
+**Dia SEM alteração de valor no `prices.json`** e **SEM mudança de código.** A única
+descoberta acionável é documental (esta nota), fechando a pendência do Sonnet 5.
+
+- ⭐ **`claude-sonnet-5` 2/10 é PERMANENTE — pendência ENCERRADA.** A Anthropic
+  cancelou (anúncio de 10–11/08/2026) o aumento para 3/15 que estava agendado para
+  01/09/2026; o preço introdutório US$2/US$10 virou o preço padrão. **Confirmado na
+  fonte oficial** (nota `claude-sonnet-5-introductory-pricing` na página de pricing):
+  *"The $2/$10 … pricing for Claude Sonnet 5 … is now the standard price. The
+  previously scheduled increase to $3/$15 … on September 1, 2026 will not occur."*
+  O catálogo já está em `2.0/10.0` → **nada a editar no `prices.json`**; só NÃO
+  propor o aumento em setembro. [platform.claude.com/docs/en/about-claude/pricing]
+- **`claude-opus-5`** GA (24/07/2026) a **US$5/US$25** — idêntico ao Opus 4.8 e já
+  coberto pelo pattern genérico `claude-opus` (5/25). Nenhuma entrada nova necessária.
+  Fable 5 (10/50), Mythos 5 (10/50, limited availability), Haiku 4.5 (1/5), Sonnet 4.6
+  (3/15) reconfirmados na página oficial. [platform.claude.com/docs/en/about-claude/pricing]
+
+Preços recentes de OUTROS providers do dia **já estão em PRs de preço pendentes** na
+`jangada-lp` (não reproposto): Gemini 3.6/3.7 Flash (#25/#24), Grok 4.6 (#24), corte
+GPT-5.6 Luna/Terra (#18), Qwen3.7-Flash (#21)/3.8-Max (#19), Ling 3.0 Flash (#20),
+GPT-5.6-Cyber + Muse Glimmer (#23), Gemini 3.5 Flash (#22). GLM-5.2 (1.4/4.4) e a
+família Mistral (Small 4 0.15/0.60, Medium 3.5 1.5/7.5, Large 3 0.5/1.5) reconfirmados
+e já batem com o catálogo.
+
+Verificação de shape de SDK (Context7) — **tudo atual, nenhuma mudança de código**:
+header beta MCP da Anthropic segue `anthropic-beta: mcp-client-2025-11-20`; embedding
+Gemini segue `gemini-embedding-001`; shapes de `audio.transcriptions`, `embeddings`/
+`embed_content` e `box_2d` `[ymin,xmin,ymax,xmax]` 0–1000 confirmados. Context7:
+`/anthropics/anthropic-sdk-python`, `/openai/openai-python`, `/googleapis/python-genai`,
+`/groq/groq-python`, `/modelcontextprotocol/python-sdk`.
+
+Pendências (NÃO alteradas — confirmar na fonte oficial / decisão humana):
+- **DeepSeek** anunciou "aumento significativo" nos preços de API, **sem data nem
+  números** — não alterar até haver valores oficiais datados.
+- **`gpt-5.2` aposentado** segue na tabela (1.75/14), inócuo; candidato a remoção.
+- **Oportunidades de doc (não urgentes):** `TranscriptionVerbose.usage` (OpenAI) como
+  fonte de duração/custo; `defer_loading` nas tool-config options e handshake MCP
+  `2025-11-25`; id do embedding multimodal Gemini aparece como `gemini-embedding-2-preview`.
 - **Tiers de contexto longo** seguem não modelados (single-tier subfatura).
 
 ---
-_Última verificação: 2026-07-09 (busca web + Context7). Aplicada no `prices.json`
+_Última verificação: 2026-08-20 (busca web + Context7). NENHUMA alteração no `prices.json`
+(preços existentes reconfirmados; recentes de terceiros já em PRs pendentes #18–25) e
+NENHUMA mudança de código (shapes de SDK todos atuais). Único item aplicado: esta nota,
+encerrando a pendência do Sonnet 5 (2/10 permanente — NÃO reverter para 3/15). Reverifique
+modelos, preços, endpoints, headers e versões de SDK na próxima manutenção — ver CLAUDE.md._
+
+_Verificação anterior: 2026-07-09 (busca web + Context7). Aplicada no `prices.json`
 da LP: `nova-premier` 2.5/12.5 (única correção). `mistral-small` mantido em 0.15/0.60
 (latest = Small 4; NÃO baixar para 0.10/0.30 = Small 3 antigo). Snapshot embutido
 ressincronizado no release de código v1.3.0. Preços existentes reconfirmados sem
