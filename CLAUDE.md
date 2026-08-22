@@ -219,9 +219,10 @@ failover padrão (é erro de config, não falha transitória).
 
 ## Embeddings e RAG
 
-`embed`/`aembed` são **capacidade opcional** (como áudio): só **OpenAI**
-(`embeddings.create`) e **Gemini** (`embed_content`, `task`→`task_type`)
-implementam; Anthropic/Groq levantam `UnsupportedError`. `LLM.embed` aceita str
+`embed`/`aembed` são **capacidade opcional** (como áudio): **OpenAI**
+(`embeddings.create`), **Gemini** (`embed_content`, `task`→`task_type`) e **Mistral**
+(`mistral-embed`) implementam — além dos compatíveis **Azure/OpenRouter**;
+Anthropic/Groq levantam `UnsupportedError`. `LLM.embed` aceita str
 (devolve um vetor) ou lista (devolve lista de vetores). O módulo `rag/` é extra
 opcional (`jangada[rag]`): `chunk_text`, `vector_store(url)` (detecta
 pgvector/Mongo pela string de conexão), busca por modo `vector`/`text`/`hybrid`

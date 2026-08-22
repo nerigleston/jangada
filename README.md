@@ -356,7 +356,7 @@ rag.add_document("manual.pdf")
 print(rag.ask("Como faço backup?", mode="hybrid").text)   # vetorial + texto (RRF)
 ```
 
-`embed()` está em OpenAI/Gemini (Anthropic/Groq não têm). O vector store é
+`embed()` está em OpenAI/Gemini/Mistral (Anthropic/Groq não têm). O vector store é
 escolhido pela **string de conexão** (pgvector ou Mongo) e cria tabelas/índices
 sozinho. Veja [docs/rag.md](https://github.com/nerigleston/jangada-docs/blob/main/docs/rag.md).
 

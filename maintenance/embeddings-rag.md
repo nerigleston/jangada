@@ -5,7 +5,9 @@
 
 ## Pesquisar periodicamente
 
-- [ ] **Quem faz embedding** (hoje OpenAI + Gemini; Anthropic/Groq NÃO):
+- [ ] **Quem faz embedding** (hoje OpenAI, Gemini e Mistral — além dos compatíveis
+  Azure/OpenRouter; Anthropic/Groq NÃO):
+  - Mistral: `embeddings.create(model="mistral-embed", inputs=...)` (`providers/mistral.py`).
   - OpenAI: `embeddings.create(input, model, dimensions)` → `data[i].embedding`.
     Modelos `text-embedding-3-small/large`. https://platform.openai.com/docs/guides/embeddings
   - Gemini: `embed_content(model, contents, config{task_type, output_dimensionality})`
@@ -54,7 +56,10 @@
 `tests/test_embed.py` e `tests/test_rag.py` (chunk, RRF, filtro, min_score, k, store em memória).
 
 ---
-_Última verificação: 2026-07-18 (docs oficiais Google, OpenAI e Mistral; web).
+_Última verificação: 2026-08-22 (Context7 + web). Correção de doc: os embedders são
+**OpenAI, Gemini e Mistral** (+ compatíveis Azure/OpenRouter), não "só OpenAI e Gemini"
+— a prosa do RAG contradizia a matriz de capacidades e o código (`MistralProvider.embed`,
+`mistral-embed`). Modelos/shapes de SDK sem mudança. Verificação anterior 2026-07-18:
 `gemini-embedding-2` adicionado ao catálogo por US$ 0,20/1M tokens de texto;
 `gemini-embedding-001`, `text-embedding-3-*` e `mistral-embed` sem mudança._
 
