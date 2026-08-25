@@ -10,6 +10,11 @@
   - Anthropic: https://docs.claude.com/en/docs/about-claude/models
   - Gemini: https://ai.google.dev/gemini-api/docs/models
   - Groq: https://console.groq.com/docs/models
+  - DeepSeek: https://api-docs.deepseek.com/quick_start/pricing (modelos +
+    preço na mesma página). Confirmado em ago/2026: `deepseek-v4-flash`,
+    `deepseek-v4-pro`, `deepseek-v4-flash-vision-exp` (experimental). Preço tem
+    variação por horário (pico/fora de pico, UTC) e cache hit/miss — a tabela
+    embutida (`prices.json`) usa um valor único aproximado, não modela isso.
 - [ ] **Novos params de geração** comuns (e se algum vira canônico) — `COMMON_PARAMS` no `client.py`.
 - [ ] **Versão mínima dos SDKs** no `pyproject.toml` (extras `anthropic/openai/groq/gemini`).
   - ⚠️ A **Responses API** (`client.responses.create`, usada no MCP) só existe em

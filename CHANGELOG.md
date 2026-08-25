@@ -8,6 +8,34 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.7.0] — 2026-08-24
+
+### Added
+- **Provider DeepSeek** (`provider="deepseek"`, extra `[openai]`): reusa o
+  adapter `_OpenAICompatible` com `base_url` próprio — mesma receita do
+  OpenRouter (só o SDK `openai` apontando pra outra URL/chave). Modelos
+  `deepseek-v4-flash` (rápido/barato), `deepseek-v4-pro` (raciocínio) e
+  `deepseek-v4-flash-vision-exp` (vision). Modo `thinking` (raciocínio) via
+  `extra=` — o adapter empacota em `extra_body` automaticamente, já que o
+  campo não faz parte do schema típado do SDK oficial da OpenAI. Sem JSON
+  Schema estrito (a API não tem modo baseado em schema — `parse`/`aparse` vão
+  direto pro JSON Object mode), sem MCP server-side (Responses API do
+  DeepSeek só tem `function`/`web_search`) e sem transcrição de áudio — os
+  três levantam `UnsupportedError` em vez de falhar silenciosamente. Doc
+  (`docs/llm-deepseek.md`), exemplo (`examples/deepseek_example.py`) e smoke
+  test de integração (`tests/integration/test_live_new_providers.py`).
+
+## [1.6.4] — 2026-08-21
+
+### Fixed
+- **Extra `[mcp]` pinado em `mcp<2`.** `mcp = ["mcp>=1.0"]` não tinha teto —
+  o `mcp` 2.0 removeu `Server.list_tools`, usado em
+  `jangada_ai/mcp_server.py:build_mcp_server`, e quebrava `build_mcp_app` no
+  handshake com `AttributeError`. Servidores hospedados que resolviam a
+  versão mais recente do `mcp` na hora do build (ex.: imagem Docker sem
+  requirements.txt travado) paravam de funcionar sem nenhuma mudança de
+  código do usuário.
+
 ## [1.6.0] — 2026-07-19
 
 Robustez e observabilidade na orquestração multi-agente (fruto de uma POC de

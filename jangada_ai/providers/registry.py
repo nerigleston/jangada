@@ -79,6 +79,12 @@ def _mistral() -> type[Provider]:
     return MistralProvider
 
 
+def _deepseek() -> type[Provider]:
+    from .openai_compat import DeepSeekProvider
+
+    return DeepSeekProvider
+
+
 register("anthropic", _anthropic)
 register("openai", _openai)
 register("groq", _groq)
@@ -88,3 +94,4 @@ register("azure", _azure)        # Azure OpenAI (deployment como model)
 register("bedrock", _bedrock)    # AWS Bedrock (Converse API)
 register("vertex", _vertex)      # Vertex AI (Gemini no Google Cloud)
 register("mistral", _mistral)    # Mistral (SDK oficial mistralai)
+register("deepseek", _deepseek)  # DeepSeek (chat.completions compatível, base_url próprio)

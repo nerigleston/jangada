@@ -92,18 +92,21 @@ def live_stt(provider: str):
 
 # --- providers novos (config distinta: deployment/model id/projeto) ---
 # Guardados por env próprias; cada um pula se faltar credencial/SDK/config.
-NEW_PROVIDERS = ["azure", "bedrock", "vertex"]
+NEW_PROVIDERS = ["azure", "bedrock", "vertex", "deepseek"]
 
 
 def live_new_llm(provider: str):
-    """LLM real dos providers novos (azure/bedrock/vertex). Pula (skip) quando
-    falta SDK ou a config mínima de cada um — nunca falha por credencial ausente.
+    """LLM real dos providers novos (azure/bedrock/vertex/deepseek). Pula (skip)
+    quando falta SDK ou a config mínima de cada um — nunca falha por credencial
+    ausente.
 
     - azure: `AZURE_OPENAI_API_KEY` + `AZURE_OPENAI_ENDPOINT`; model = `AZURE_MODEL`
       (nome do deployment).
     - bedrock: credenciais AWS na cadeia padrão do boto3 + `BEDROCK_MODEL`
       (id do modelo/inference profile).
     - vertex: ADC + `GOOGLE_CLOUD_PROJECT`; model = `VERTEX_MODEL`.
+    - deepseek: `DEEPSEEK_API_KEY`; model = `DEEPSEEK_MODEL` (default
+      `deepseek-v4-flash`).
     """
     import importlib
 
@@ -142,6 +145,16 @@ def live_new_llm(provider: str):
             pytest.skip("SDK ausente: pip install 'jangada-ai[gemini]'")
         model = os.environ.get("VERTEX_MODEL", "gemini-2.5-flash")
         return LLM("vertex", model)
+
+    if provider == "deepseek":
+        if not os.environ.get("DEEPSEEK_API_KEY"):
+            pytest.skip("defina DEEPSEEK_API_KEY")
+        try:
+            importlib.import_module("openai")
+        except ImportError:
+            pytest.skip("SDK ausente: pip install 'jangada-ai[openai]'")
+        model = os.environ.get("DEEPSEEK_MODEL", "deepseek-v4-flash")
+        return LLM("deepseek", model)
 
     pytest.skip(f"provider novo desconhecido: {provider}")
 

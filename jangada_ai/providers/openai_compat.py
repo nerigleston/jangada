@@ -625,3 +625,101 @@ class AzureOpenAIProvider(_OpenAICompatible):
         tokens = getattr(u, "prompt_tokens", None) or getattr(u, "total_tokens", None)
         usage = {"input_tokens": tokens} if tokens is not None else None
         return EmbeddingResult([d.embedding for d in resp.data], usage=usage, raw=resp)
+
+
+class DeepSeekProvider(_OpenAICompatible):
+    """DeepSeek (https://api-docs.deepseek.com): fala o dialeto ``chat.completions``
+    da OpenAI num ``base_url`` próprio — mesma receita do OpenRouter, reusa o SDK
+    ``openai`` (só troca a URL e a chave).
+
+    Modelos atuais: ``deepseek-v4-flash``, ``deepseek-v4-pro`` (raciocínio) e
+    ``deepseek-v4-flash-vision-exp`` (vision — usa o mesmo caminho de
+    ``ImagePart`` do resto do `_OpenAICompatible`, nada especial aqui).
+
+    Quirks tratadas:
+
+    - **Sem JSON Schema estrito** (a doc diz que não há modo baseado em schema):
+      `parse`/`aparse` vão direto pro JSON Object mode — mesmo path do fallback
+      do Groq, sem tentar `json_schema` primeiro.
+    - **Sem Responses API com MCP remoto** (só ``function``/``web_search`` — a
+      doc lista ``mcp`` entre os tipos de tool ignorados): bloqueado como no
+      OpenRouter.
+    - **Sem endpoint de transcrição** (não documentado): bloqueado.
+    - **Modo `thinking`** (`deepseek-v4-pro`/`-flash`) é campo fora do schema
+      típado do SDK oficial da OpenAI — o SDK exige `extra_body` pra ele passar.
+      Passe `extra={"thinking": {"type": "enabled", "reasoning_effort": "high"}}`
+      (`reasoning_effort`: ``low``/``high``/``max``, aninhado em `thinking` na
+      referência oficial da API) — o adapter empacota em `extra_body` sozinho.
+      Nesse modo a API rejeita `temperature`/`top_p`/`presence_penalty`/
+      `frequency_penalty` — não passe esses params junto.
+    """
+    name = "deepseek"
+    env_key = "DEEPSEEK_API_KEY"
+    sdk_module = "openai"
+    sync_class = "OpenAI"
+    async_class = "AsyncOpenAI"
+    install_hint = 'pip install "jangada-ai[openai]"'
+    supports_parse_helper = False
+
+    BASE_URL = "https://api.deepseek.com"
+
+    def _build_client(self) -> Any:
+        kwargs = {"base_url": self.BASE_URL, **self.client_kwargs}
+        return self._import(self.sync_class)(api_key=self._resolve_api_key(), **kwargs)
+
+    def _build_async_client(self) -> Any:
+        kwargs = {"base_url": self.BASE_URL, **self.client_kwargs}
+        return self._import(self.async_class)(api_key=self._resolve_api_key(), **kwargs)
+
+    # `thinking` não faz parte do schema típado do SDK oficial da OpenAI — sem
+    # isto, `client.chat.completions.create(thinking=...)` levanta TypeError.
+    # O usuário só passa `extra={"thinking": {...}}` normalmente; reembalamos.
+    def _kwargs(self, messages, params) -> dict[str, Any]:
+        kw = super()._kwargs(messages, params)
+        thinking = kw.pop("thinking", None)
+        if thinking is not None:
+            kw["extra_body"] = {**kw.get("extra_body", {}), "thinking": thinking}
+        return kw
+
+    # A doc do Responses API do DeepSeek lista "mcp" entre os tipos de tool
+    # IGNORADOS (só function/web_search são suportados) — sem MCP server-side.
+    def _responses_client(self) -> Any:
+        raise UnsupportedError(
+            "DeepSeek não tem Responses API com MCP remoto (só function/web_search).",
+            provider=self.name,
+        )
+
+    _aresponses_client = _responses_client
+
+    # Sem endpoint de transcrição documentado.
+    def transcribe(self, audio: AudioPart, **opts) -> Completion:
+        raise UnsupportedError("DeepSeek não tem endpoint de transcrição.", provider=self.name)
+
+    async def atranscribe(self, audio: AudioPart, **opts) -> Completion:
+        raise UnsupportedError("DeepSeek não tem endpoint de transcrição.", provider=self.name)
+
+    # Sem JSON Schema estrito (a doc é explícita: "does not offer a schema-based
+    # mode") — vai direto pro JSON Object mode, sem tentar json_schema primeiro
+    # (evita um round-trip de erro que o fallback do Groq faz por precisar
+    # detectar "não suportado" na mensagem de erro).
+    def parse(self, messages, schema, **params) -> Completion:
+        kw = self._json_object_kwargs(messages, schema, params)
+        try:
+            resp = self.client.chat.completions.create(**kw)
+        except Exception as e:
+            raise classify(e, self.name) from e
+        comp = self._completion(resp)
+        self._check_truncation(comp, self.name)
+        comp.parsed = schema.model_validate_json(comp.text)
+        return comp
+
+    async def aparse(self, messages, schema, **params) -> Completion:
+        kw = self._json_object_kwargs(messages, schema, params)
+        try:
+            resp = await self.aclient.chat.completions.create(**kw)
+        except Exception as e:
+            raise classify(e, self.name) from e
+        comp = self._completion(resp)
+        self._check_truncation(comp, self.name)
+        comp.parsed = schema.model_validate_json(comp.text)
+        return comp
