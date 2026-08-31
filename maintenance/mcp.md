@@ -17,6 +17,16 @@
 - [ ] **Pacote `mcp`** (oficial): `ClientSession`, `streamablehttp_client`,
   `stdio_client`/`StdioServerParameters`; `list_tools().tools`, `call_tool().content`.
   https://github.com/modelcontextprotocol/python-sdk
+  - ⚠️ **`mcp` 2.0.0 virou GA em 2026-07-28.** O `pyproject.toml` pina `mcp>=1.0,<2`
+    (proposital — a série 1.x é a suportada). **Não destravar o pin sem reescrever
+    o `MCPClient`**: por relatos da migração, na v2 o `ClientSession` é construído
+    só com `(read_stream, write_stream)` e os callbacks
+    (`sampling_callback`/`list_roots_callback`/`elicitation_callback`/`logging_callback`)
+    saíram do construtor; import paths (`mcp.client.streamable_http`,
+    `mcp.client.stdio`) também podem ter mudado. Hoje a jangada passa esses callbacks
+    **no `ClientSession.__init__`** (`mcp.py`) — funciona na 1.x, quebraria na v2.
+    Reconfirmar as assinaturas exatas via Context7 antes de qualquer migração.
+    Fonte: py.sdk.modelcontextprotocol.io/whats-new (v2 GA 2026-07-28).
 
 ### Primitivos completos no `MCPClient` (verificado na API instalada)
 O `MCPClient` cobre todos os primitivos, não só tools:
@@ -79,7 +89,12 @@ MCPToolset + migration guide). O caminho OpenAI (Responses API) usa `allowed_too
 que **é** campo válido lá — não afetado.
 
 ---
-_Última verificação: 2026-07-02. Header beta MCP da Anthropic **reconfirmado** em
+_Última verificação: 2026-08-31 (WebFetch platform.claude.com +
+py.sdk.modelcontextprotocol.io; **Context7 indisponível** nesta sessão). Header beta
+MCP da Anthropic **reconfirmado sem mudança** (`mcp-client-2025-11-20`). Novidade:
+`mcp` 2.0.0 GA em 2026-07-28 — pin `<2` mantido de propósito (ver aviso na seção
+"Pesquisar SEMPRE"). Verificação anterior 2026-07-02. Header beta MCP da Anthropic
+**reconfirmado** em
 `anthropic-beta: mcp-client-2025-11-20` (ativo; o `2025-04-04` está deprecado) —
 fonte: platform.claude.com/docs/en/agents-and-tools/mcp-connector. **Bug corrigido**:
 allowlist do `mcp_toolset` migrada de `allowed_tools` (shape antigo) para
