@@ -39,10 +39,21 @@
   - Campos da observation: provider, model, **input** (mensagens serializadas),
     output, **tools**, **capabilities**, promptTokens/completionTokens, costUsd,
     latencyMs, status, error, **startedAt**.
+  - Campos adicionais já emitidos por `_build_observation` (observability.py):
+    **`finishReason`** (motivo de parada), **`usageSource`**/**`usageEstimated`**
+    (origem do usage e se foi estimado) e — quando dentro de um `use_prompt(...)` —
+    **`promptName`**/**`promptVersion`** (ver abaixo). Ao mexer, casar com o backend.
   - Em embeddings, `output` contém o lote completo de vetores (`list[list[float]]`).
   - O `input` é montado no client (`_summarize_input`) a partir das `messages`
     (lista {role, content} em texto; trunca em ~20k chars). Passado ao
     `auto_report(..., input=...)`.
+- [ ] **Prompt registry ligado ao trace**: `use_prompt(name, version)` (context
+  manager, `contextvars`) marca o escopo; `_build_observation` grava
+  `promptName`/`promptVersion` na observation ("qual prompt gerou isso"). É o que
+  `PromptVersion.use()` (prompts.py) usa. Ver `maintenance/prompts.md`.
+- [ ] **Feedback**: `feedback(trace_id, name, value, comment=None)` faz
+  `POST {endpoint}/v1/feedback` `{traceId, name, value, comment?}` (best-effort,
+  não levanta). Manter o shape em sincronia com o backend.
 - [ ] Ao adicionar campo na observation: atualizar **os dois** (SDK
   `_build_observation` + backend `observationSchema` + Prisma + migration).
 
@@ -69,4 +80,7 @@
 `observability_session`). Backend: `npm run typecheck` + teste de ingestão e2e.
 
 ---
-_Última verificação: jun/2026. Reverifique modelos, preços, endpoints, headers e versões de SDK na próxima manutenção — ver CLAUDE.md._
+_Última verificação: 2026-09-05 — guia sincronizado com o código (adicionados
+`finishReason`/`usageSource`/`usageEstimated`, prompt registry `use_prompt`→
+`promptName`/`promptVersion`, e `feedback()`). Reverifique modelos, endpoints,
+headers e versões de SDK na próxima manutenção — ver CLAUDE.md._

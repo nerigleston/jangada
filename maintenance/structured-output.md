@@ -6,6 +6,14 @@
 
 - [ ] **OpenAI**: helper `chat.completions.parse(response_format=Modelo)` ainda é
   o caminho? (vs. `response_format` json_schema). https://platform.openai.com/docs/guides/structured-outputs
+  - ✅ **Reconfirmado 2026-09-05 (WebFetch — Context7 indisponível):** o helper
+    `chat.completions.parse(..., response_format=Modelo)` → `ParsedChatCompletion`
+    **continua existindo** no SDK atual; o caminho de `openai_compat.py` está intacto.
+  - **Oportunidade (não aplicada — decisão humana):** as docs da OpenAI passaram a
+    **recomendar a Responses API** `client.responses.parse(text_format=Modelo)` →
+    `response.output_parsed` como caminho preferido de structured output (simétrico à
+    nota GA da Anthropic abaixo). Não quebra nada — o helper de `chat.completions`
+    segue suportado. Avaliar migração no futuro. https://developers.openai.com/api/docs/guides/structured-outputs
 - [ ] **Groq**: `response_format={"type":"json_schema",...}` — formato e suporte.
   https://console.groq.com/docs/structured-outputs
 - [ ] **Gemini**: `config.response_schema=Modelo` + `response_mime_type` → `resp.parsed`.
@@ -54,3 +62,7 @@ saiu de beta para **GA** (`messages.parse(output_format=)`, sem header beta); s�
 texto do guia, sem mudança de código (tool-forcing segue o caminho-padrão).
 Reverifique modelos, preços, endpoints, headers e versões de SDK na próxima
 manutenção — ver CLAUDE.md._
+
+_Nota 2026-09-05 (WebFetch; Context7 indisponível na sessão): OpenAI
+`chat.completions.parse` reconfirmado; acrescentada a oportunidade de doc da
+Responses API `responses.parse(text_format=)` no checkbox OpenAI. Sem mudança de código._
