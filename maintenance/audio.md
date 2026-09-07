@@ -7,7 +7,9 @@
 - [ ] **Quem suporta** (hoje: OpenAI, Groq, Gemini; **Anthropic NÃO**). Reconfirmar
   se a Anthropic passou a aceitar áudio.
 - [ ] **Modelos**:
-  - OpenAI: `gpt-4o-transcribe`, `gpt-4o-mini-transcribe`, `whisper-1`. https://platform.openai.com/docs/guides/speech-to-text
+  - OpenAI: `gpt-transcribe` (novo default, 2026-08-05), `gpt-live-transcribe`
+    (streaming/realtime), `gpt-4o-transcribe`, `gpt-4o-mini-transcribe`, `whisper-1`.
+    https://developers.openai.com/api/docs/guides/speech-to-text
   - Groq: `whisper-large-v3`, `whisper-large-v3-turbo`. https://console.groq.com/docs/speech-to-text
   - Gemini: multimodal via `generateContent`. https://ai.google.dev/gemini-api/docs/audio
 - [ ] **Endpoint** OpenAI/Groq: `audio.transcriptions.create` (file = name,bytes,mime).
@@ -43,12 +45,36 @@ informado pelo usuário — sem ela, `cost=None`. O código já é robusto a iss
 para `AudioPart.duration`/`cost=None`), então é só nuance de documentação, sem
 mudança de código.
 
+## ⭐ Novos modelos OpenAI STT (2026-08-05) — `gpt-transcribe` / `gpt-live-transcribe`
+
+Verificado 2026-08-31 (WebFetch developers.openai.com; Context7 indisponível nesta
+rodada). A OpenAI lançou dois modelos de transcrição:
+
+- **`gpt-transcribe`**: novo **default recomendado** no lugar do `whisper-1`
+  (WER Common Voice 22 idiomas: 40,37% → 19,27%). Custa **$0.0045/min**. Usa o
+  mesmo endpoint `audio.transcriptions.create` — **nenhuma mudança de código de
+  adapter** (o `model` vem do usuário e os `**opts` passam direto). Só faltava o
+  preço: caía em `cost=None` porque o pattern é **disjunto** de `gpt-4o-transcribe`.
+  → **Adicionado ao `prices.json` da LP** (seção `audio`, `gpt-transcribe`
+  `0.0045/min`; PR na `jangada-lp`, 2026-08-31). Reconfirmar `response_format`
+  aceito (json vs verbose_json) para saber se traz `duration` — sem duração, o
+  custo depende do `AudioPart.duration` (código já robusto).
+- **`gpt-live-transcribe`**: STT **streaming/realtime** (deltas de baixa latência).
+  Tarifação de tempo real (por token de áudio) difere do per-minute → **NÃO**
+  adicionado ao catálogo (fica em `cost=None` até confirmar o preço oficial).
+  Casa bem com a oportunidade já anotada de expor `stream=True` na transcrição.
+  Fonte: openai.com/index/introducing-gpt-live.
+
 ## Como validar
 
 `tests/test_audio.py`.
 
 ---
-_Última verificação: 2026-07-09 (Context7 `/openai/openai-python`; WebSearch Groq).
+_Última verificação: 2026-08-31 (WebFetch developers.openai.com; **Context7
+indisponível** nesta sessão — reconfirmar shapes de SDK na próxima rodada).
+Novidade: `gpt-transcribe` (novo default, $0.0045/min → adicionado ao `prices.json`
+da LP) e `gpt-live-transcribe` (realtime, sem preço no catálogo). Verificação
+anterior 2026-07-09 (Context7 `/openai/openai-python`; WebSearch Groq).
 Shapes e modelos reconfirmados sem mudança: `audio.transcriptions.create`,
 `verbose_json` só no `whisper-1` (gpt-4o-* só `json`), Groq `whisper-large-v3`/
 `-turbo`. Sem alteração de código. Pendência de doc (não verificada na fonte oficial

@@ -308,7 +308,52 @@ Pendências (NÃO alteradas — confirmar na fonte oficial / decisão humana):
   `2025-11-25`; id do embedding multimodal Gemini aparece como `gemini-embedding-2-preview`.
 - **Tiers de contexto longo** seguem não modelados (single-tier subfatura).
 
+## Verificação 2026-08-31 (manutenção diária)
+
+Janela verificada 2026-07-27 → 2026-08-31. **Context7 indisponível nesta sessão**
+(ferramentas não expostas) → verificação via WebSearch/WebFetch das páginas oficiais
++ espelhos (developers.openai.com, platform.claude.com, deepseek.ai/pricing,
+benchlm.ai, openrouter, cloudzero, aipricing.guru). Baseline `prices.json` da LP em
+`updated_at 2026-07-27` (o `master` está atrás; o efetivo depende do backlog de PRs
+de preço abertos #18–#30).
+
+Mudança aplicada (SÓ no `prices.json` da LP — preço puro, PR na `jangada-lp`):
+- **NOVO `gpt-transcribe` `0.0045/min`** (seção `audio`). Novo default de transcrição
+  da OpenAI (lançado 2026-08-05, recomendado no lugar do whisper-1). Caía em
+  `cost=None` (pattern disjunto de `gpt-4o-transcribe`). `updated_at` → 2026-08-31.
+  Validado: `audio_price_for('gpt-transcribe')=0.0045`, `gpt-4o-transcribe` segue
+  `0.006` (sem sombreamento). [developers.openai.com/api/docs/models/gpt-transcribe]
+
+Já cobertos por PRs abertos na LP (NÃO reduplicados hoje):
+- `gpt-5.6-terra` 2.5/15 → 2/12 e `gpt-5.6-luna` 1/6 → 0.20/1.20 (corte 2026-07-30) → **PR #18**.
+- NOVO `grok-4.6` 2/6 e `gemini-3.7-flash` (GA ago/2026) → **PR #24**. (grok-4.6 é
+  importante: sem entrada, o genérico `grok-4` 3/15 cobraria errado.)
+
+Pendências RESOLVIDAS (confirmadas na fonte oficial, sem mudança de valor):
+- **`claude-sonnet-5` = 2/10 é PERMANENTE.** A Anthropic oficializou que o aumento
+  para 3/15 previsto para 01/09/2026 **não vai acontecer** — o introdutório virou
+  padrão. Encerra o item "reverificar set/2026". [platform.claude.com/docs/en/about-claude/pricing]
+- **`gpt-5.2` NÃO foi aposentado** — segue ativo e listado oficialmente em `1.75/14`
+  (= valor da tabela). Manter. [developers.openai.com/api/docs/pricing]
+
+Pendências (NÃO alteradas — confirmar / decisão humana):
+- **`gpt-live-transcribe`** (STT realtime, 2026-08-05): tarifação por token de áudio
+  ≠ per-minute → fora do catálogo (fica em `cost=None`) até confirmar preço oficial.
+- **`gpt-5.6` Sol**: página oficial exibe `4/20` (promo garantida até 21/11/2026);
+  lista = `5/30` (valor da tabela). Manter `5/30` e reavaliar após 21/11.
+- **`glm-5.3` `1.4/4.4`** (API desde 18/08/2026): preço confirmado, mas
+  disponibilidade limitada (não claramente GA público) — adicionar quando virar GA.
+  Colide com o genérico `glm-5` se entrar. [venturebeat, openrouter/z-ai]
+- **`qwen-max`** output 7.5 defasado (Qwen3-Max ~0.78/3.90); **Nemotron 3.5 Lightning**
+  ~0.05/0.20 fora da tabela; **tiers de contexto longo** seguem não modelados.
+
 ---
+_Última verificação: 2026-08-31 (WebSearch/WebFetch; **Context7 indisponível** —
+reconfirmar shapes de SDK na próxima rodada). Aplicada no `prices.json` da LP:
+NOVO `gpt-transcribe` 0.0045/min (única mudança de preço nova; demais mudanças de
+agosto já cobertas pelos PRs #18/#24 abertos). Pendências resolvidas: sonnet-5 2/10
+permanente; gpt-5.2 ativo. Verificação anterior abaixo._
+
 _Última verificação: 2026-08-20 (busca web + Context7). NENHUMA alteração no `prices.json`
 (preços existentes reconfirmados; recentes de terceiros já em PRs pendentes #18–25) e
 NENHUMA mudança de código (shapes de SDK todos atuais). Único item aplicado: esta nota,
