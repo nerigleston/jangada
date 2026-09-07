@@ -8,6 +8,20 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.8.0] — 2026-09-07
+
+### Added
+- **`jangada_ai.prebuilt.br`**: conectores de serviços brasileiros para
+  `tools=[...]`, **dep-free e sem chave** (nenhuma env, nenhum cadastro).
+  Validação de CPF/CNPJ (`validar_cpf`/`validar_cnpj`/`validar_documento`,
+  `cpf_valido`/`cnpj_valido`, `formatar_cpf`/`formatar_cnpj` — algoritmo puro de
+  dígito verificador, sem rede) e dados públicos via
+  [BrasilAPI](https://brasilapi.com.br) (sem autenticação): `consultar_cep`,
+  `consultar_cnpj` (cadastro na Receita), `consultar_banco`, `feriados_nacionais`,
+  `consultar_ddd`, `taxas_juros` (SELIC/CDI/IPCA). Reexportado no topo de
+  `jangada_ai.prebuilt`. Shapes de resposta da BrasilAPI validados ao vivo
+  (`cep/v2`, `cnpj/v1`, `banks/v1`, `feriados/v1`, `ddd/v1`, `taxas/v1`).
+
 ## [1.7.0] — 2026-08-24
 
 ### Added
