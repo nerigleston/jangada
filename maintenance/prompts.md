@@ -28,9 +28,17 @@ Se mudar o shape no backend, atualizar `prompts.py` na mesma leva.
   do mesmo nome (garantido no app, não no schema).
 - `render` usa `Template` (motor `{{ }}`), então é compatível com o resto da lib.
 
+## Ligação prompt ↔ trace (IMPLEMENTADO)
+- `PromptVersion.use()` (`prompts.py`) é um context manager que chama
+  `observability.use_prompt(name, version)`; toda chamada de LLM dentro do `with`
+  entra no trace com `promptName`/`promptVersion` (injetados em `_build_observation`,
+  `observability.py`) — responde "qual prompt gerou isso?".
+- Backend: os campos `promptName`/`promptVersion` da observation precisam existir no
+  `observationSchema` (+ Prisma/migration). Ao mudar o shape, atualize os dois lados.
+
 ## Possível evolução
-- Linkar `promptVersionId` ao trace/observation ("qual prompt gerou isso?") —
-  exige threadar o id pela chamada (`complete`/`parse`) até a observation.
+- Expor `promptVersionId` (id imutável) além de `name`/`version` na observation, se o
+  painel precisar linkar direto à versão canônica no registry.
 
 ## Testes
 - `tests/test_prompts.py` — render + pull/push com urlopen mockado (sem rede).

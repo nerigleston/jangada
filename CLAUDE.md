@@ -47,7 +47,7 @@ jangada_ai/
   agents.py             # Agent/Squad (orquestração multi-agente) + RAGMemory + plan — compõe run_agent/Graph/RAG
   guardrails.py         # ScopeGuard/Guardrail: escopo (blocklist + judge LLM), input/output, recusa via Completion
   rag/                  # RAG opcional (jangada[rag]): chunk, embed, vector_store(pgvector/mongo), híbrido (BM25+vetorial+RRF, alpha)
-  observability.py      # Observability/Trace: envia lotes de chamadas p/ plataforma
+  observability.py      # auto-report por chamada (sessão/flush) + use_prompt/feedback
   template.py           # motor {{ }} (regex, acesso por ponto, strict)
   errors.py             # hierarquia de erro normalizada + classify()
   client.py             # LLM: API pública (complete/parse/stream + async + retry + fallback + debug)
