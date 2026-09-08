@@ -8,6 +8,19 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.8.1] — 2026-09-07
+
+### Changed
+- **Metadados do pacote**: `Homepage` passa a apontar para
+  [jangada.dev.br](https://jangada.dev.br) em vez do repositório, que já era o
+  `Repository`, e entra `Documentation` para
+  [docs.jangada.dev.br](https://docs.jangada.dev.br). Também entra um link
+  `Maintainer`. São os links que o PyPI exibe na lateral da página do pacote.
+- **README**: crédito de manutenção no rodapé.
+
+Release apenas de metadados e documentação: nenhuma mudança de código, API ou
+comportamento.
+
 ## [1.8.0] — 2026-09-07
 
 ### Added
