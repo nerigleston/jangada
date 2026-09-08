@@ -221,6 +221,28 @@ def test_anthropic_split_system_e_max_tokens_default():
     assert "seed" not in kw                             # Anthropic não tem seed
 
 
+def test_anthropic_sampling_vai_por_extra_body():
+    # anthropic>=1.0 removeu temperature/top_p/top_k da assinatura de
+    # messages.create() (TypeError). Devem sair por extra_body, nunca top-level.
+    prov = AnthropicProvider(model="claude-opus-4-8")
+    prov._client, m = _anthropic_client(_anthropic_resp([_Obj(type="text", text="oi")]))
+    prov.complete(MSGS, temperature=0.2, top_p=0.9, top_k=40)
+    kw = m.calls[-1]
+    assert "temperature" not in kw and "top_p" not in kw and "top_k" not in kw
+    assert kw["extra_body"] == {"temperature": 0.2, "top_p": 0.9, "top_k": 40}
+
+
+def test_anthropic_sampling_extra_body_convive_com_parse():
+    # No structured output (tool-forcing) o sampling também roteia por extra_body.
+    prov = AnthropicProvider(model="claude-opus-4-8")
+    blocks = [_Obj(type="tool_use", input={"nome": "Ana"})]
+    prov._client, m = _anthropic_client(_anthropic_resp(blocks))
+    prov.parse(MSGS, P, temperature=0.0)
+    kw = m.calls[-1]
+    assert "temperature" not in kw
+    assert kw["extra_body"] == {"temperature": 0.0}
+
+
 def test_anthropic_vision_vira_bloco_base64():
     prov = AnthropicProvider(model="claude-opus-4-8")
     prov._client, m = _anthropic_client(_anthropic_resp([_Obj(type="text", text="x")]))

@@ -77,6 +77,12 @@ verificar na web/context7 → alterar código → rodar `tests/test_<feature>.py
   beta** `anthropic-beta: mcp-client-2025-11-20` (⚠️ MUDOU de `2025-04-04` —
   reconfirmar sempre). Mandamos via `extra_headers`/`extra_body` (robusto a versão).
 - Sem `seed`. `max_tokens` obrigatório.
+- ⚠️ **`anthropic>=1.0.0` removeu `temperature`/`top_p`/`top_k`** da assinatura de
+  `messages.create()`/`.stream()`/`.parse()` (passá-los como kwarg = `TypeError`;
+  a API ainda os aceita no corpo). O `_kwargs` do adapter os move p/ `extra_body`
+  desde v1.8.2 (funciona também em `<1.0`). Confirmado no MIGRATION.md oficial:
+  *"no longer accepted by the generated methods ... pass them through extra_body"*.
+  [github.com/anthropics/anthropic-sdk-python/blob/main/MIGRATION.md]
 
 ### Capacidades por provider (reconfirmar)
 - **Embeddings**: só OpenAI e Gemini. Anthropic/Groq **não** (Anthropic recomenda Voyage).

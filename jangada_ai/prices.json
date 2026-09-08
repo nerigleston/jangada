@@ -1,423 +1,185 @@
 {
   "version": 1,
   "token": [
-    {
-      "pattern": "llama-3\\.1-8b",
-      "input": 0.05,
-      "output": 0.08
-    },
-    {
-      "pattern": "llama-3\\.3-70b",
-      "input": 0.59,
-      "output": 0.79
-    },
-    {
-      "pattern": "gpt-oss-20b",
-      "input": 0.075,
-      "output": 0.3
-    },
-    {
-      "pattern": "gpt-oss-120b",
-      "input": 0.15,
-      "output": 0.6
-    },
-    {
-      "pattern": "claude-haiku",
-      "input": 1.0,
-      "output": 5.0
-    },
-    {
-      "pattern": "claude-sonnet",
-      "input": 3.0,
-      "output": 15.0
-    },
-    {
-      "pattern": "claude-sonnet-5",
-      "input": 2.0,
-      "output": 10.0
-    },
-    {
-      "pattern": "claude-opus",
-      "input": 5.0,
-      "output": 25.0
-    },
-    {
-      "pattern": "claude-fable-5",
-      "input": 10.0,
-      "output": 50.0
-    },
-    {
-      "pattern": "gemini-2\\.5-flash",
-      "input": 0.3,
-      "output": 2.5
-    },
-    {
-      "pattern": "gemini-2\\.5-flash-lite",
-      "input": 0.1,
-      "output": 0.4
-    },
-    {
-      "pattern": "gemini-2\\.5-pro",
-      "input": 1.25,
-      "output": 10.0
-    },
-    {
-      "pattern": "gemini-3-flash",
-      "input": 0.5,
-      "output": 3.0
-    },
-    {
-      "pattern": "gemini-3\\.1-pro",
-      "input": 2.0,
-      "output": 12.0
-    },
-    {
-      "pattern": "gemini-3\\.1-flash-lite",
-      "input": 0.25,
-      "output": 1.5
-    },
-    {
-      "pattern": "gemini-3\\.5-flash",
-      "input": 1.5,
-      "output": 9.0
-    },
-    {
-      "pattern": "gpt-4o",
-      "input": 2.5,
-      "output": 10.0
-    },
-    {
-      "pattern": "gpt-4o-mini",
-      "input": 0.15,
-      "output": 0.6
-    },
-    {
-      "pattern": "gpt-4\\.1",
-      "input": 2.0,
-      "output": 8.0
-    },
-    {
-      "pattern": "gpt-4\\.1-mini",
-      "input": 0.4,
-      "output": 1.6
-    },
-    {
-      "pattern": "gpt-4\\.1-nano",
-      "input": 0.1,
-      "output": 0.4
-    },
-    {
-      "pattern": "gpt-5",
-      "input": 1.25,
-      "output": 10.0
-    },
-    {
-      "pattern": "gpt-5\\.2",
-      "input": 1.75,
-      "output": 14.0
-    },
-    {
-      "pattern": "gpt-5\\.4",
-      "input": 2.5,
-      "output": 15.0
-    },
-    {
-      "pattern": "gpt-5\\.4-mini",
-      "input": 0.75,
-      "output": 4.5
-    },
-    {
-      "pattern": "gpt-5\\.4-nano",
-      "input": 0.2,
-      "output": 1.25
-    },
-    {
-      "pattern": "gpt-5\\.5",
-      "input": 5.0,
-      "output": 30.0
-    },
-    {
-      "pattern": "text-embedding-3-small",
-      "input": 0.02,
-      "output": 0.0
-    },
-    {
-      "pattern": "text-embedding-3-large",
-      "input": 0.13,
-      "output": 0.0
-    },
-    {
-      "pattern": "text-embedding-ada-002",
-      "input": 0.1,
-      "output": 0.0
-    },
-    {
-      "pattern": "gemini-embedding",
-      "input": 0.15,
-      "output": 0.0
-    },
-    {
-      "pattern": "gemini-embedding-2",
-      "input": 0.2,
-      "output": 0.0
-    },
-    {
-      "pattern": "mistral-medium-3",
-      "input": 0.4,
-      "output": 2.0
-    },
-    {
-      "pattern": "mistral-medium-3\\.5",
-      "input": 1.5,
-      "output": 7.5
-    },
-    {
-      "pattern": "mistral-large",
-      "input": 0.5,
-      "output": 1.5
-    },
-    {
-      "pattern": "mistral-small",
-      "input": 0.15,
-      "output": 0.6
-    },
-    {
-      "pattern": "ministral-8b",
-      "input": 0.15,
-      "output": 0.15
-    },
-    {
-      "pattern": "ministral-3b",
-      "input": 0.04,
-      "output": 0.04
-    },
-    {
-      "pattern": "codestral",
-      "input": 0.3,
-      "output": 0.9
-    },
-    {
-      "pattern": "mistral-embed",
-      "input": 0.1,
-      "output": 0.0
-    },
-    {
-      "pattern": "glm-5",
-      "input": 0.6,
-      "output": 1.92
-    },
-    {
-      "pattern": "glm-5\\.1",
-      "input": 0.966,
-      "output": 3.04
-    },
-    {
-      "pattern": "minimax-m3",
-      "input": 0.3,
-      "output": 1.2
-    },
-    {
-      "pattern": "claude-opus-4-1",
-      "input": 15.0,
-      "output": 75.0
-    },
-    {
-      "pattern": "qwen3\\.6-27b",
-      "input": 0.6,
-      "output": 3.0
-    },
-    {
-      "pattern": "magistral-medium",
-      "input": 2.0,
-      "output": 5.0
-    },
-    {
-      "pattern": "ministral-14b",
-      "input": 0.2,
-      "output": 0.2
-    },
-    {
-      "pattern": "glm-5\\.2",
-      "input": 1.4,
-      "output": 4.4
-    },
-    {
-      "pattern": "deepseek-v4-flash",
-      "input": 0.14,
-      "output": 0.28
-    },
-    {
-      "pattern": "deepseek-v4-pro",
-      "input": 0.435,
-      "output": 0.87
-    },
-    {
-      "pattern": "grok-4",
-      "input": 3.0,
-      "output": 15.0
-    },
-    {
-      "pattern": "grok-4\\.3",
-      "input": 1.25,
-      "output": 2.5
-    },
-    {
-      "pattern": "grok-4\\.20",
-      "input": 2.0,
-      "output": 6.0
-    },
-    {
-      "pattern": "grok-4\\.1-fast",
-      "input": 0.2,
-      "output": 0.5
-    },
-    {
-      "pattern": "grok-4\\.5",
-      "input": 2.0,
-      "output": 6.0
-    },
-    {
-      "pattern": "qwen-plus",
-      "input": 0.4,
-      "output": 1.2
-    },
-    {
-      "pattern": "qwen3-32b",
-      "input": 0.29,
-      "output": 0.59
-    },
-    {
-      "pattern": "qwen-max",
-      "input": 2.5,
-      "output": 7.5
-    },
-    {
-      "pattern": "kimi-k2",
-      "input": 0.95,
-      "output": 4.0
-    },
-    {
-      "pattern": "kimi-k2\\.5",
-      "input": 0.6,
-      "output": 3.0
-    },
-    {
-      "pattern": "kimi-k3",
-      "input": 3.0,
-      "output": 15.0
-    },
-    {
-      "pattern": "llama-4-scout",
-      "input": 0.11,
-      "output": 0.34
-    },
-    {
-      "pattern": "o3",
-      "input": 2.0,
-      "output": 8.0
-    },
-    {
-      "pattern": "o4-mini",
-      "input": 1.1,
-      "output": 4.4
-    },
-    {
-      "pattern": "gpt-5-mini",
-      "input": 0.25,
-      "output": 2.0
-    },
-    {
-      "pattern": "gpt-5-nano",
-      "input": 0.05,
-      "output": 0.4
-    },
-    {
-      "pattern": "nova-premier",
-      "input": 2.5,
-      "output": 12.5
-    },
-    {
-      "pattern": "nova-pro",
-      "input": 0.8,
-      "output": 3.2
-    },
-    {
-      "pattern": "nova-lite",
-      "input": 0.06,
-      "output": 0.24
-    },
-    {
-      "pattern": "nova-micro",
-      "input": 0.035,
-      "output": 0.14
-    },
-    {
-      "pattern": "titan-text-express",
-      "input": 0.8,
-      "output": 1.6
-    },
-    {
-      "pattern": "titan-text-lite",
-      "input": 0.3,
-      "output": 0.4
-    },
-    {
-      "pattern": "command-r",
-      "input": 0.15,
-      "output": 0.6
-    },
-    {
-      "pattern": "command-r-plus",
-      "input": 2.5,
-      "output": 10.0
-    },
-    {
-      "pattern": "command-r7b",
-      "input": 0.0375,
-      "output": 0.15
-    },
-    {
-      "pattern": "cohere-embed",
-      "input": 0.1,
-      "output": 0.0
-    },
-    {
-      "pattern": "gpt-5\\.6",
-      "input": 5.0,
-      "output": 30.0
-    },
-    {
-      "pattern": "gpt-5\\.6-terra",
-      "input": 2.5,
-      "output": 15.0
-    },
-    {
-      "pattern": "gpt-5\\.6-luna",
-      "input": 1.0,
-      "output": 6.0
-    }
+    { "pattern": "llama-4-scout", "input": 0.11, "output": 0.34 },
+    { "pattern": "llama-3\\.3-70b", "input": 0.59, "output": 0.79 },
+    { "pattern": "llama-3\\.1-8b", "input": 0.05, "output": 0.08 },
+
+    { "pattern": "gpt-oss-20b", "input": 0.075, "output": 0.3 },
+    { "pattern": "gpt-oss-120b", "input": 0.15, "output": 0.6 },
+    { "pattern": "gpt-oss-safeguard-20b", "input": 0.075, "output": 0.3 },
+    { "pattern": "gpt-oss-safeguard-120b", "input": 0.15, "output": 0.6 },
+
+    { "pattern": "claude-haiku", "input": 1.0, "output": 5.0 },
+    { "pattern": "claude-fable-5", "input": 10.0, "output": 50.0 },
+    { "pattern": "claude-sonnet", "input": 3.0, "output": 15.0 },
+    { "pattern": "claude-sonnet-5", "input": 2.0, "output": 10.0 },
+    { "pattern": "claude-opus", "input": 5.0, "output": 25.0 },
+    { "pattern": "claude-opus-4-1", "input": 15.0, "output": 75.0 },
+    { "pattern": "claude-mythos-5", "input": 10.0, "output": 50.0 },
+
+    { "pattern": "gemini-embedding", "input": 0.15, "output": 0.0 },
+    { "pattern": "gemini-embedding-2", "input": 0.2, "output": 0.0 },
+    { "pattern": "gemini-3-flash", "input": 0.5, "output": 3.0 },
+    { "pattern": "gemini-3-pro", "input": 2.0, "output": 12.0 },
+    { "pattern": "gemini-3\\.1-pro", "input": 2.0, "output": 12.0 },
+    { "pattern": "gemini-3\\.1-flash-lite", "input": 0.25, "output": 1.5 },
+    { "pattern": "gemini-3\\.5-flash", "input": 1.5, "output": 9.0 },
+    { "pattern": "gemini-3\\.5-flash-lite", "input": 0.3, "output": 2.5 },
+    { "pattern": "gemini-3\\.6-flash", "input": 1.5, "output": 7.5 },
+    { "pattern": "gemini-3\\.7-flash", "input": 0.75, "output": 3.75 },
+    { "pattern": "gemini-3\\.8-flash", "input": 0.75, "output": 3.75 },
+    { "pattern": "gemini-2\\.5-pro", "input": 1.25, "output": 10.0 },
+    { "pattern": "gemini-2\\.5-flash", "input": 0.3, "output": 2.5 },
+    { "pattern": "gemini-2\\.5-flash-lite", "input": 0.1, "output": 0.4 },
+
+    { "pattern": "gpt-4\\.1", "input": 2.0, "output": 8.0 },
+    { "pattern": "gpt-4\\.1-mini", "input": 0.4, "output": 1.6 },
+    { "pattern": "gpt-4\\.1-nano", "input": 0.1, "output": 0.4 },
+    { "pattern": "gpt-4o", "input": 2.5, "output": 10.0 },
+    { "pattern": "gpt-4o-mini", "input": 0.15, "output": 0.6 },
+    { "pattern": "gpt-4-turbo", "input": 10.0, "output": 30.0 },
+
+    { "pattern": "gpt-5", "input": 1.25, "output": 10.0 },
+    { "pattern": "gpt-5-nano", "input": 0.05, "output": 0.4 },
+    { "pattern": "gpt-5-mini", "input": 0.25, "output": 2.0 },
+    { "pattern": "gpt-5-pro", "input": 15.0, "output": 120.0 },
+    { "pattern": "gpt-5\\.2", "input": 1.75, "output": 14.0 },
+    { "pattern": "gpt-5\\.2-instant", "input": 1.5, "output": 6.0 },
+    { "pattern": "gpt-5\\.2-pro", "input": 21.0, "output": 168.0 },
+    { "pattern": "gpt-5\\.3", "input": 1.75, "output": 14.0 },
+    { "pattern": "gpt-5\\.4", "input": 2.5, "output": 15.0 },
+    { "pattern": "gpt-5\\.4-nano", "input": 0.2, "output": 1.25 },
+    { "pattern": "gpt-5\\.4-mini", "input": 0.75, "output": 4.5 },
+    { "pattern": "gpt-5\\.4-pro", "input": 30.0, "output": 180.0 },
+    { "pattern": "gpt-5\\.5", "input": 5.0, "output": 30.0 },
+    { "pattern": "gpt-5\\.5-pro", "input": 30.0, "output": 180.0 },
+    { "pattern": "gpt-5\\.6", "input": 4.0, "output": 20.0 },
+    { "pattern": "gpt-5\\.6-luna", "input": 0.2, "output": 1.2 },
+    { "pattern": "gpt-5\\.6-terra", "input": 2.0, "output": 12.0 },
+    { "pattern": "gpt-5\\.6-cyber", "input": 12.5, "output": 75.0 },
+
+    { "pattern": "gpt-6-astra", "input": 10.0, "output": 50.0 },
+
+    { "pattern": "o3", "input": 2.0, "output": 8.0 },
+    { "pattern": "o3-mini", "input": 1.1, "output": 4.4 },
+    { "pattern": "o3-pro", "input": 20.0, "output": 80.0 },
+    { "pattern": "o4-mini", "input": 1.1, "output": 4.4 },
+    { "pattern": "o1", "input": 15.0, "output": 60.0 },
+    { "pattern": "o1-pro", "input": 150.0, "output": 600.0 },
+
+    { "pattern": "text-embedding-ada-002", "input": 0.1, "output": 0.0 },
+    { "pattern": "text-embedding-3-small", "input": 0.02, "output": 0.0 },
+    { "pattern": "text-embedding-3-large", "input": 0.13, "output": 0.0 },
+
+    { "pattern": "voxtral-mini", "input": 0.04, "output": 0.04 },
+    { "pattern": "voxtral-small", "input": 0.1, "output": 0.3 },
+    { "pattern": "devstral-2", "input": 0.4, "output": 2.0 },
+    { "pattern": "mistral-embed", "input": 0.1, "output": 0.0 },
+    { "pattern": "codestral", "input": 0.3, "output": 0.9 },
+    { "pattern": "ministral-(3-)?3b", "input": 0.04, "output": 0.04 },
+    { "pattern": "ministral-(3-)?8b", "input": 0.15, "output": 0.15 },
+    { "pattern": "ministral-(3-)?14b", "input": 0.2, "output": 0.2 },
+    { "pattern": "magistral-small", "input": 0.5, "output": 1.5 },
+    { "pattern": "magistral-medium", "input": 2.0, "output": 5.0 },
+    { "pattern": "mistral-small", "input": 0.15, "output": 0.6 },
+    { "pattern": "mistral-large", "input": 0.5, "output": 1.5 },
+    { "pattern": "mistral-medium-3", "input": 0.4, "output": 2.0 },
+    { "pattern": "mistral-medium-3\\.5", "input": 1.5, "output": 7.5 },
+
+    { "pattern": "glm-4\\.7", "input": 0.6, "output": 2.2 },
+    { "pattern": "glm-4\\.7-flash", "input": 0.07, "output": 0.4 },
+    { "pattern": "glm-4\\.5", "input": 0.6, "output": 2.2 },
+    { "pattern": "glm-4\\.5-air", "input": 0.2, "output": 1.1 },
+    { "pattern": "glm-5", "input": 0.6, "output": 1.92 },
+    { "pattern": "glm-5\\.1", "input": 0.966, "output": 3.04 },
+    { "pattern": "glm-5\\.2", "input": 1.4, "output": 4.4 },
+    { "pattern": "glm-5\\.3", "input": 1.4, "output": 4.4 },
+    { "pattern": "glm-5\\.3-flash", "input": 0.15, "output": 0.5 },
+    { "pattern": "glm-5-turbo", "input": 1.2, "output": 4.0 },
+    { "pattern": "glm-5v-turbo", "input": 1.2, "output": 4.0 },
+
+    { "pattern": "minimax-m2", "input": 0.3, "output": 1.2 },
+    { "pattern": "minimax-m2\\.1", "input": 0.3, "output": 1.2 },
+    { "pattern": "minimax-m2\\.5", "input": 0.3, "output": 1.2 },
+    { "pattern": "minimax-m3", "input": 0.3, "output": 1.2 },
+
+    { "pattern": "deepseek[-.]v3", "input": 0.27, "output": 1.1 },
+    { "pattern": "deepseek[-.]v3\\.1", "input": 0.58, "output": 1.68 },
+    { "pattern": "deepseek[-.]v3\\.2", "input": 0.62, "output": 1.85 },
+    { "pattern": "deepseek[-.]v4-flash", "input": 0.22, "output": 0.66 },
+    { "pattern": "deepseek[-.]v4-pro", "input": 0.66, "output": 1.98 },
+    { "pattern": "deepseek[-.]r1", "input": 0.55, "output": 2.19 },
+
+    { "pattern": "grok-4", "input": 3.0, "output": 15.0 },
+    { "pattern": "grok-4\\.1-fast", "input": 0.2, "output": 0.5 },
+    { "pattern": "grok-4\\.20", "input": 1.25, "output": 2.5 },
+    { "pattern": "grok-4\\.3", "input": 1.25, "output": 2.5 },
+    { "pattern": "grok-4\\.5", "input": 2.0, "output": 6.0 },
+    { "pattern": "grok-4\\.6", "input": 2.0, "output": 6.0 },
+    { "pattern": "grok-3-mini", "input": 0.3, "output": 0.5 },
+    { "pattern": "grok-code-fast", "input": 0.2, "output": 1.5 },
+    { "pattern": "grok-build", "input": 1.0, "output": 2.0 },
+
+    { "pattern": "qwen-plus", "input": 0.4, "output": 1.2 },
+    { "pattern": "qwen-max", "input": 2.5, "output": 7.5 },
+    { "pattern": "qwen3\\.8-max", "input": 2.0, "output": 6.0 },
+    { "pattern": "qwen3-32b", "input": 0.29, "output": 0.59 },
+    { "pattern": "qwen3\\.6-27b", "input": 0.6, "output": 3.0 },
+    { "pattern": "qwen3-235b", "input": 0.22, "output": 0.88 },
+    { "pattern": "qwen3-vl-235b", "input": 0.53, "output": 2.66 },
+    { "pattern": "qwen3-next-80b", "input": 0.15, "output": 1.2 },
+    { "pattern": "qwen3-coder-30b", "input": 0.15, "output": 0.6 },
+    { "pattern": "qwen3-coder-480b", "input": 0.45, "output": 1.8 },
+    { "pattern": "qwen3-coder-next", "input": 0.5, "output": 1.2 },
+    { "pattern": "qwen3\\.5-flash", "input": 0.1, "output": 0.4 },
+    { "pattern": "qwen3\\.5-plus", "input": 0.4, "output": 2.4 },
+    { "pattern": "qwen3\\.5-397b", "input": 0.6, "output": 3.6 },
+    { "pattern": "qwen3\\.7-flash", "input": 0.03, "output": 0.13 },
+    { "pattern": "qwen3\\.8-flash", "input": 0.15, "output": 0.47 },
+
+    { "pattern": "kimi-k2", "input": 0.95, "output": 4.0 },
+    { "pattern": "kimi-k2\\.5", "input": 0.6, "output": 3.0 },
+    { "pattern": "kimi-k2-thinking", "input": 0.6, "output": 2.5 },
+    { "pattern": "kimi-k3", "input": 3.0, "output": 15.0 },
+
+    { "pattern": "ling-3\\.0-flash", "input": 0.075, "output": 0.22 },
+    { "pattern": "muse-glimmer-30b", "input": 0.3, "output": 1.2 },
+
+    { "pattern": "cohere-embed", "input": 0.1, "output": 0.0 },
+    { "pattern": "command-r", "input": 0.15, "output": 0.6 },
+    { "pattern": "command-r7b", "input": 0.0375, "output": 0.15 },
+    { "pattern": "command-r-plus", "input": 2.5, "output": 10.0 },
+    { "pattern": "command-a", "input": 2.5, "output": 10.0 },
+    { "pattern": "titan-text-lite", "input": 0.3, "output": 0.4 },
+    { "pattern": "titan-text-express", "input": 0.8, "output": 1.6 },
+    { "pattern": "nova-micro", "input": 0.035, "output": 0.14 },
+    { "pattern": "nova-lite", "input": 0.06, "output": 0.24 },
+    { "pattern": "nova-pro", "input": 0.8, "output": 3.2 },
+    { "pattern": "nova-premier", "input": 2.5, "output": 12.5 },
+
+    { "pattern": "nemotron-nano-9b-v2", "input": 0.06, "output": 0.23 },
+    { "pattern": "nemotron-nano-12b-v2-vl", "input": 0.2, "output": 0.6 },
+    { "pattern": "nemotron-nano-3-30b", "input": 0.06, "output": 0.24 },
+    { "pattern": "nemotron-3-super-120b", "input": 0.15, "output": 0.65 },
+
+    { "pattern": "gemma-3-4b", "input": 0.04, "output": 0.08 },
+    { "pattern": "gemma-3-12b", "input": 0.09, "output": 0.29 },
+    { "pattern": "gemma-3-27b", "input": 0.23, "output": 0.38 },
+    { "pattern": "gemma-4-26b", "input": 0.13, "output": 0.4 },
+    { "pattern": "gemma-4-31b", "input": 0.14, "output": 0.4 },
+    { "pattern": "gemma-4-e2b", "input": 0.04, "output": 0.08 },
+
+    { "pattern": "palmyra-vision", "input": 0.15, "output": 0.6 }
   ],
   "audio": [
-    {
-      "pattern": "whisper-1",
-      "per_minute": 0.006
-    },
-    {
-      "pattern": "gpt-4o-transcribe",
-      "per_minute": 0.006
-    },
-    {
-      "pattern": "gpt-4o-mini-transcribe",
-      "per_minute": 0.003
-    },
-    {
-      "pattern": "whisper-large-v3",
-      "per_minute": 0.00185
-    },
-    {
-      "pattern": "whisper-large-v3-turbo",
-      "per_minute": 0.0006666666666666666
-    }
+    { "pattern": "whisper-1", "per_minute": 0.006 },
+    { "pattern": "gpt-4o-transcribe", "per_minute": 0.006 },
+    { "pattern": "gpt-4o-mini-transcribe", "per_minute": 0.003 },
+    { "pattern": "gpt-transcribe", "per_minute": 0.0045 },
+    { "pattern": "gpt-live-transcribe", "per_minute": 0.017 },
+    { "pattern": "whisper-large-v3", "per_minute": 0.00185 },
+    { "pattern": "whisper-large-v3-turbo", "per_minute": 0.0006666666666666666 }
   ],
-  "updated_at": "2026-07-18"
+  "updated_at": "2026-09-08"
 }

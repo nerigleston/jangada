@@ -8,6 +8,23 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.8.2] — 2026-09-08
+
+### Fixed
+- **Anthropic — `temperature`/`top_p`/`top_k` agora vão por `extra_body`.** O
+  `anthropic-sdk-python` **v1.0.0** removeu esses parâmetros da assinatura de
+  `messages.create()`/`.stream()`/`.parse()` — passá-los como kwargs vira
+  `TypeError`. A API continua aceitando-os no corpo, então o adapter Claude
+  passou a roteá-los por `extra_body` (funciona também em `anthropic<1.0`, que
+  faz merge do corpo as-is). Sem isso, definir `temperature` num `LLM` Anthropic
+  quebrava com o SDK ≥1.0. Comportamento visível inalterado. Cobre
+  `complete`/`parse`/`stream` (sync e async). [anthropic MIGRATION.md v1.0.0]
+
+### Changed
+- **Snapshot de preços embutido ressincronizado** (`jangada_ai/prices.json`) a
+  partir do canônico servido (`jangada.dev.br/prices.json`). É só o fallback
+  offline — o auto-refresh já sobrepõe o servido em runtime.
+
 ## [1.8.1] — 2026-09-07
 
 ### Changed

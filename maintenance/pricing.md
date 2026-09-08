@@ -347,7 +347,50 @@ Pendências (NÃO alteradas — confirmar / decisão humana):
 - **`qwen-max`** output 7.5 defasado (Qwen3-Max ~0.78/3.90); **Nemotron 3.5 Lightning**
   ~0.05/0.20 fora da tabela; **tiers de contexto longo** seguem não modelados.
 
+## Verificação 2026-09-08 (manutenção diária)
+
+Janela 2026-09-06 → 2026-09-08. **Context7 indisponível** nesta sessão →
+verificação de shape de SDK via changelogs oficiais (WebFetch), preços via
+WebSearch/WebFetch + ledgers datados (BenchLM set/2026, devtk, cloudzero,
+benchlm, deepseek.ai, docs.z.ai). Baseline `prices.json` da LP em `updated_at
+2026-09-06` (18 PRs de preço já consolidados em master, #19–#36).
+
+**Correção de PREÇO aplicada (PR na `jangada-lp`; snapshot embutido ressincronizado
+no release de código v1.8.2):**
+- ⭐ **`gemini-3.5-flash` `0.75/4.5` → `1.5/9.0`** e **`gemini-3.6-flash`
+  `0.75/3.75` → `1.5/7.5`.** Erro introduzido na consolidação dos 18 PRs: os
+  modelos Flash **mais antigos** (3.5/3.6, mais caros) ficaram com o preço
+  **introdutório** dos mais novos (3.7/3.8 = 0.75/3.75). O teste
+  `test_pricing.py` já assertava `gemini-3.5-flash = 1.5/9.0` (valor correto) e
+  passou a falhar quando o snapshot embutido foi ressincronizado — confirmando o
+  erro do catálogo. Três sinais independentes convergem em `1.5/9.0` (3.5) e
+  `1.5/7.5` (3.6): o teste interno, devtk.ai (preço de lançamento mai/2026) e
+  **BenchLM set/2026** (atual). 3.7/3.8-flash `0.75/3.75` seguem corretos
+  (introdutório; 3.8 sobe p/ `1.5/7.5` em 01/01/2027). [benchlm.ai/google/api-pricing,
+  devtk.ai/en/models/gemini-3-5-flash]
+
+**Reconfirmados sem mudança na janela** (batem com o catálogo): OpenAI (GPT-6 Astra
+10/50, GPT-5.6 Sol 4/20, família 5.x); Anthropic (Fable 5.1 GA = Fable 5 10/50,
+Sonnet 5 2/10 permanente, Opus 5/25); Gemini 3.8-flash 0.75/3.75; Grok 4.6 2/6;
+Groq (llama/gpt-oss); Mistral (Small 4/Medium 3.5/Large 3); DeepSeek V4; Qwen
+3.8-flash 0.15/0.47 (taxa-base oficial); GLM 5.3-flash 0.15/0.50 (preço de lista
+pós-promo, correto); Kimi K3; Nova/Cohere/Nemotron.
+
+Pendências (NÃO alteradas — fora de escopo / não-GA / não confirmado):
+- **DeepSeek** sinalizou aumento geral de preços de API, **sem taxas nem data** —
+  monitorar; não alterar até valores oficiais datados.
+- Variantes não-GA/gated: Gemini 3.8-flash-cyber, GPT-5.6 gated, Ling 3.0 Flash Fin,
+  Nemotron 3.5 Content Safety, Muse Spark 1.3 — preço não publicado, ignorar até GA.
+- **`gpt-live-transcribe`** por token de áudio (≠ per-minute) segue fora do catálogo.
+- **Tiers de contexto longo** seguem não modelados (single-tier subfatura).
+
 ---
+_Última verificação: 2026-09-08 (WebSearch/WebFetch; **Context7 indisponível** —
+reconfirmar shapes de SDK na próxima rodada). Preço: corrigidos `gemini-3.5-flash`
+1.5/9.0 e `gemini-3.6-flash` 1.5/7.5 (estavam com o introdutório do 3.7/3.8; erro da
+consolidação de PRs — confirmado por teste interno + BenchLM). Snapshot embutido
+ressincronizado no release de código v1.8.2. Verificação anterior abaixo._
+
 _Última verificação: 2026-08-31 (WebSearch/WebFetch; **Context7 indisponível** —
 reconfirmar shapes de SDK na próxima rodada). Aplicada no `prices.json` da LP:
 NOVO `gpt-transcribe` 0.0045/min (única mudança de preço nova; demais mudanças de

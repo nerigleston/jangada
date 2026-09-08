@@ -137,7 +137,16 @@ class AnthropicProvider(Provider):
         native = self._translate(params)
         native, _ = apply_profile(self.name, self.model, native)
         native.setdefault("max_tokens", 8192)  # obrigatório na Anthropic
+        # anthropic>=1.0 removeu temperature/top_p/top_k da assinatura de
+        # messages.create()/stream()/parse() (passá-los como kwargs vira
+        # TypeError). A API ainda os aceita no corpo, então roteamos por
+        # extra_body — que também funciona em <1.0 (merge no JSON as-is).
+        # [anthropic-sdk-python MIGRATION.md v1.0.0]
+        sampling = {k: native.pop(k) for k in ("temperature", "top_p", "top_k")
+                    if k in native}
         kw: dict[str, Any] = {"model": self.model, "messages": convo, **native}
+        if sampling:
+            kw["extra_body"] = {**kw.get("extra_body", {}), **sampling}
         if system:
             kw["system"] = system
         if params.get("tools"):

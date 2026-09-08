@@ -28,6 +28,12 @@
   regra em `profiles.py` (ver `profiles.md`).
 - Anthropic exige `max_tokens`; Gemini usa `max_output_tokens`/`stop_sequences`;
   OpenAI/Groq não têm `top_k`; Anthropic não tem `seed`. Reconfirmar a cada major.
+- ⚠️ **Anthropic ≥1.0.0 removeu `temperature`/`top_p`/`top_k` da assinatura** de
+  `messages.create()`/`.stream()`/`.parse()` (passá-los como kwarg = `TypeError`;
+  a API ainda os aceita no corpo). O adapter os roteia por `extra_body` desde
+  v1.8.2 — funciona também em `<1.0`. Ao subir o floor do SDK ou tocar
+  `_kwargs`/`_translate` do `anthropic.py`, preserve esse roteamento.
+  [anthropic-sdk-python MIGRATION.md v1.0.0]
 
 ## Como validar
 
@@ -35,4 +41,11 @@
   mensagens e classify por provider. Rode após bump de SDK.
 
 ---
-_Última verificação: jun/2026 (busca web/context7). Reverifique modelos, preços, endpoints, headers e versões de SDK na próxima manutenção — ver CLAUDE.md._
+_Última verificação: 2026-09-08 (WebSearch/WebFetch; **Context7 indisponível**
+nesta sessão). Achado aplicado: Anthropic ≥1.0.0 dropou `temperature`/`top_p`/
+`top_k` da assinatura de `messages.create()` → adapter passou a roteá-los por
+`extra_body` (v1.8.2). Header beta MCP `mcp-client-2025-11-20`, `gemini-embedding-001`
+e nomes de modelo em uso reconfirmados sem mudança. Reverifique modelos, preços,
+endpoints, headers e versões de SDK na próxima manutenção — ver CLAUDE.md._
+
+_Verificação anterior: jun/2026 (busca web/context7)._
