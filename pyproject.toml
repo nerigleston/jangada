@@ -22,9 +22,11 @@ classifiers = [
 dependencies = ["pydantic>=2.0"]
 
 [project.urls]
-Homepage = "https://github.com/nerigleston/jangada"
+Homepage = "https://jangada.dev.br"
+Documentation = "https://docs.jangada.dev.br"
 Repository = "https://github.com/nerigleston/jangada"
 Issues = "https://github.com/nerigleston/jangada/issues"
+Maintainer = "https://nerifilho.com.br"
 
 [project.optional-dependencies]
 anthropic = ["anthropic>=0.79"]

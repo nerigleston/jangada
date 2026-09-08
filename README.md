@@ -722,4 +722,7 @@ Dúvidas rápidas? Abra uma issue — é o canal mais rápido de resposta.
 
 Feito com 🛶 em PT-BR · [jangada.dev.br](https://jangada.dev.br) · [MIT License](LICENSE)
 
+Mantido por [Neri Filho](https://nerifilho.com.br), que trabalha com IA em produção,
+sistemas sob medida e consultoria técnica.
+
 </div>
