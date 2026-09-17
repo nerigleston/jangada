@@ -164,15 +164,25 @@ estourava 400 `INVALID_ARGUMENT` em modelos com validação estrita
 tratamento do Anthropic). Reportado por um usuário da lib — ver `tests/test_tools.py::TestGeminiTools::test_tool_result_vira_role_user_nao_tool`.
 
 **Cliente próprio + agente** (`MCPClient`/`run_agent`, extra `[mcp]` = pacote
-oficial `mcp`): conecta por URL (streamable-http) ou stdio e cobre **todos os
-primitivos** — tools (`list_tools`/`call_tool`), **resources** (`list_resources`/
-`read_resource`/`resource_text`), **prompts** (`list_prompts`/`get_prompt`/
-`prompt_messages`→`list[Message]`) e os **recursos de cliente** (o server chama de
-volta) via callbacks do `ClientSession`: **roots** (`roots=[...]`), **sampling**
-(`sampling_llm=LLM(...)` — o server pede geração ao SEU LLM), **elicitation** e
-**logging**. `run_agent(llm, prompt, client=mcp)` roda o loop de tool calling
-(provider-agnóstico, usa `acomplete(None, history=..., tools=...)`). Para `parse`/
-`complete` continuarem só do histórico, `prompt=None` não injeta msg vazia.
+oficial `mcp`): conecta por URL (streamable-http **ou SSE**, detectado por
+`/sse` na URL ou `transport=`) ou stdio e cobre **todos os primitivos** — tools
+(`list_tools`/`call_tool`), **resources** (`list_resources`/`read_resource`/
+`resource_text`), **prompts** (`list_prompts`/`get_prompt`/`prompt_messages`→
+`list[Message]`) e os **recursos de cliente** (o server chama de volta) via
+callbacks do `ClientSession`: **roots** (`roots=[...]`), **sampling**
+(`sampling_llm=LLM(...)` — o server pede geração ao SEU LLM, com
+`temperature`/`stopSequences`/imagem honrados), **elicitation** e **logging**.
+`auth_token=`/`timeout=` no construtor; `connect()`/`aclose()`/`reconnect()`
+para conexão de vida longa fora do `async with`, ou `keep_alive=True` (conecta
+sozinho, reconecta 1x em erro que PARECE conexão caída). `run_agent(llm,
+prompt, client=mcp, history=, allowed_tools=, on_tool_call=, on_tool_result=)`
+roda o loop de tool calling (provider-agnóstico, usa `acomplete(None,
+history=..., tools=...)`) e devolve um `Completion` enriquecido
+(`tool_trace`/`iterations`/`stopped_by_limit`/`usage_total`/`cost_total`). Para
+`parse`/`complete` continuarem só do histórico, `prompt=None` não injeta msg
+vazia. No Gemini, `MCPServer(url=...)` também funciona (só em `acomplete`): a
+jangada abre um `MCPClient` próprio por baixo, escopado à chamada — client-side
+é o único jeito que o SDK dele suporta.
 
 ## Agentes e times (agents.py)
 

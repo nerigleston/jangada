@@ -88,6 +88,9 @@ class AgentResult:
     # ainda pendentes — `text`/`messages` NÃO são a resposta final do modelo,
     # são o último passo do loop. Sem este campo isso passava em silêncio.
     stopped_by_limit: bool = False
+    # {"call", "result", "is_error"} de TODAS as tool calls do turno (function
+    # tools e MCP), na ordem — útil para observabilidade/auditoria.
+    tool_trace: list[dict] = field(default_factory=list)
 
 
 @dataclass
@@ -129,6 +132,9 @@ class Agent:
 
     `tools` são **callables** (a função é executada localmente). Para um servidor
     MCP, passe `mcp_client=MCPClient(...)` — disponível só no `arun` (async).
+    `mcp_allowed_tools` restringe quais tools do MCP ficam visíveis. `on_tool_call`/
+    `on_tool_result` (sync ou async no `arun`; só sync no `run`) rodam a cada tool
+    call (function ou MCP) — se `on_tool_call` devolver `False`, a chamada é vetada.
     """
 
     def __init__(
@@ -140,6 +146,9 @@ class Agent:
         backstory: str | None = None,
         tools: list[Callable[..., Any]] | None = None,
         mcp_client: Any = None,
+        mcp_allowed_tools: list[str] | None = None,
+        on_tool_call: Callable[..., Any] | None = None,
+        on_tool_result: Callable[..., Any] | None = None,
         memory: Any = None,
         max_iterations: int = 8,
     ) -> None:
@@ -148,6 +157,9 @@ class Agent:
         self.goal = goal
         self.backstory = backstory
         self.mcp_client = mcp_client
+        self.mcp_allowed_tools = mcp_allowed_tools
+        self.on_tool_call = on_tool_call
+        self.on_tool_result = on_tool_result
         self.memory = memory
         self.max_iterations = max_iterations
         # function tools: guarda o schema (Tool) e o callable por nome
@@ -229,6 +241,7 @@ class Agent:
         usage: dict[str, int] = {}
         cost = 0.0
         cost_known = True
+        trace: list[dict] = []
         comp = None
         i = 0
         for i in range(1, self.max_iterations + 1):
@@ -241,31 +254,53 @@ class Agent:
             if not comp.tool_calls:
                 break
             history.append(comp.assistant_message())
-            history.append(Message.tool_results(*[self._exec_sync(c) for c in comp.tool_calls]))
+            results = []
+            for c in comp.tool_calls:
+                r = self._exec_sync(c)
+                trace.append({"call": c, "result": r.content, "is_error": r.is_error})
+                results.append(r)
+            history.append(Message.tool_results(*results))
         else:
             comp = _warn_limit(comp, self.max_iterations)
         texto = comp.text if comp else ""
         self._remember(task, texto)
         return AgentResult(text=texto, messages=history, usage=usage, cost=cost,
                            cost_complete=cost_known, iterations=i,
-                           stopped_by_limit=bool(comp and comp.tool_calls))
+                           stopped_by_limit=bool(comp and comp.tool_calls),
+                           tool_trace=trace)
 
     def _exec_sync(self, call: Any) -> Any:
+        if self.on_tool_call is not None:
+            veto = self.on_tool_call(call)
+            if inspect.isawaitable(veto):  # callback async não roda no loop sync
+                if inspect.iscoroutine(veto):
+                    veto.close()
+                return call.result("on_tool_call é assíncrono: use Agent.arun (não run)", is_error=True)
+            if veto is False:
+                result = call.result("chamada de tool vetada por on_tool_call", is_error=True)
+                if self.on_tool_result is not None:
+                    self.on_tool_result(call, result)
+                return result
         fn = self._fns.get(call.name)
         if fn is None:
-            return call.result(f"tool desconhecida: {call.name}", is_error=True)
-        try:
-            saida = fn(**call.args)
-            if inspect.isawaitable(saida):  # tool async não roda no loop sync
-                if inspect.iscoroutine(saida):
-                    saida.close()
-                return call.result(
-                    f"tool {call.name} é assíncrona: use Agent.arun (não run)",
-                    is_error=True,
-                )
-            return call.result(str(saida))
-        except Exception as e:  # erro vira tool_result p/ o modelo reagir
-            return call.result(f"erro ao executar {call.name}: {e}", is_error=True)
+            result = call.result(f"tool desconhecida: {call.name}", is_error=True)
+        else:
+            try:
+                saida = fn(**call.args)
+                if inspect.isawaitable(saida):  # tool async não roda no loop sync
+                    if inspect.iscoroutine(saida):
+                        saida.close()
+                    result = call.result(
+                        f"tool {call.name} é assíncrona: use Agent.arun (não run)",
+                        is_error=True,
+                    )
+                else:
+                    result = call.result(str(saida))
+            except Exception as e:  # erro vira tool_result p/ o modelo reagir
+                result = call.result(f"erro ao executar {call.name}: {e}", is_error=True)
+        if self.on_tool_result is not None:
+            self.on_tool_result(call, result)
+        return result
 
     # --- execução async (function tools + MCP) ---
     async def arun(
@@ -275,11 +310,12 @@ class Agent:
         tools = list(self._tools)
         if self.mcp_client is not None:
             from .mcp import mcp_tools
-            tools += await mcp_tools(self.mcp_client)
+            tools += await mcp_tools(self.mcp_client, allowed_tools=self.mcp_allowed_tools)
         history = self._initial_history(task, context, history)
         usage: dict[str, int] = {}
         cost = 0.0
         cost_known = True
+        trace: list[dict] = []
         comp = None
         i = 0
         for i in range(1, self.max_iterations + 1):
@@ -292,7 +328,11 @@ class Agent:
             if not comp.tool_calls:
                 break
             history.append(comp.assistant_message())
-            results = [await self._exec_async(c) for c in comp.tool_calls]
+            results = []
+            for c in comp.tool_calls:
+                r = await self._exec_async(c)
+                trace.append({"call": c, "result": r.content, "is_error": r.is_error})
+                results.append(r)
             history.append(Message.tool_results(*results))
         else:
             comp = _warn_limit(comp, self.max_iterations)
@@ -300,27 +340,41 @@ class Agent:
         self._remember(task, texto)
         return AgentResult(text=texto, messages=history, usage=usage, cost=cost,
                            cost_complete=cost_known, iterations=i,
-                           stopped_by_limit=bool(comp and comp.tool_calls))
+                           stopped_by_limit=bool(comp and comp.tool_calls),
+                           tool_trace=trace)
 
     async def _exec_async(self, call: Any) -> Any:
+        if self.on_tool_call is not None:
+            from .mcp import _maybe_await
+            veto = await _maybe_await(self.on_tool_call, call)
+            if veto is False:
+                result = call.result("chamada de tool vetada por on_tool_call", is_error=True)
+                if self.on_tool_result is not None:
+                    await _maybe_await(self.on_tool_result, call, result)
+                return result
         if call.name in self._fns:
             try:
                 saida = self._fns[call.name](**call.args)
                 if inspect.isawaitable(saida):  # tool async: aguarda a corrotina
                     saida = await saida
-                return call.result(str(saida))
+                result = call.result(str(saida))
             except Exception as e:
-                return call.result(f"erro ao executar {call.name}: {e}", is_error=True)
-        if self.mcp_client is not None:
-            from .mcp import _result_text
+                result = call.result(f"erro ao executar {call.name}: {e}", is_error=True)
+        elif self.mcp_client is not None:
+            from .mcp import tool_result_text
             try:
                 res = await self.mcp_client.call_tool(call.name, call.args)
                 # isError=True é uma chamada MCP bem-sucedida que a tool
                 # reportou como falha — sem isso o modelo não sabe que deu erro.
-                return call.result(_result_text(res), is_error=bool(getattr(res, "isError", False)))
+                result = call.result(tool_result_text(res), is_error=bool(getattr(res, "isError", False)))
             except Exception as e:
-                return call.result(f"erro na tool MCP {call.name}: {e}", is_error=True)
-        return call.result(f"tool desconhecida: {call.name}", is_error=True)
+                result = call.result(f"erro na tool MCP {call.name}: {e}", is_error=True)
+        else:
+            result = call.result(f"tool desconhecida: {call.name}", is_error=True)
+        if self.on_tool_result is not None:
+            from .mcp import _maybe_await
+            await _maybe_await(self.on_tool_result, call, result)
+        return result
 
     # --- streaming (resposta final token-a-token) ---
     async def astream(
@@ -338,7 +392,7 @@ class Agent:
         tools = list(self._tools)
         if self.mcp_client is not None:
             from .mcp import mcp_tools
-            tools += await mcp_tools(self.mcp_client)
+            tools += await mcp_tools(self.mcp_client, allowed_tools=self.mcp_allowed_tools)
         hist = self._initial_history(task, context, history)
         if tools:  # resolve as tool-calls antes de streamar a resposta final
             for _ in range(1, self.max_iterations + 1):

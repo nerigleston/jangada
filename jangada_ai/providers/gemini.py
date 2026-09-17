@@ -157,8 +157,10 @@ class GeminiProvider(Provider):
             remote, sessions = split_mcp(params["mcp_servers"])
             if remote:
                 raise UnsupportedError(
-                    "Gemini usa MCP client-side: passe um ClientSession (pacote mcp). "
-                    "Para MCP remoto por URL use Anthropic, OpenAI ou Groq.", provider=self.name)
+                    "Gemini usa MCP client-side (sessão assíncrona) — no complete() "
+                    "(sync) passe um ClientSession manual (pacote mcp), ou use acomplete() "
+                    "(a jangada abre o MCPServer(url=...) sozinha). Para MCP remoto sem "
+                    "async, use Anthropic, OpenAI ou Groq.", provider=self.name)
             # o SDK do Gemini chama as tools do MCP automaticamente (function calling)
             cfg["tools"] = [*cfg.get("tools", []), *sessions]
         cfg, _ = apply_profile(self.name, self.model, cfg)
@@ -269,16 +271,62 @@ class GeminiProvider(Provider):
             raise classify(e, self.name) from e
         return self._completion(resp)
 
+    async def _open_remote_mcp(self, remote: list[Any], stack: Any) -> list[Any]:
+        """Abre um `MCPClient` (cliente próprio da jangada) por `MCPServer(url=...)`
+        e devolve as sessões brutas (`ClientSession`) prontas para o
+        `automatic_function_calling` do Gemini — client-side é o único jeito do
+        SDK dele, então a jangada abre a conexão sozinha em vez de exigir uma
+        sessão manual do usuário (que só o Gemini precisaria montar à mão).
+        `stack` é o `AsyncExitStack` do `acomplete()`: a conexão dura só a
+        chamada.
+
+        `allowed_tools`/`require_approval` do `MCPServer` viram `UnsupportedError`
+        em vez de serem ignorados em silêncio: no Anthropic/OpenAI/Groq eles
+        realmente filtram/gateiam, e ignorar em silêncio no Gemini quebraria a
+        promessa de trocar de provider sem mudar o código (o mesmo `MCPServer`
+        se comportaria diferente dependendo de quem executa a chamada). O SDK do
+        Gemini lista as tools e executa sozinho (`session.list_tools()` direto,
+        sem hook de filtro) — ainda não dá pra filtrar por esse caminho; use
+        `MCPClient`/`run_agent` (que têm `allowed_tools=`) se precisar restringir."""
+        from ..mcp import MCPClient
+
+        sessoes = []
+        for srv in remote:
+            if srv.allowed_tools:
+                raise UnsupportedError(
+                    f"MCPServer(url=..., allowed_tools=...) ainda não é filtrado "
+                    f"no Gemini (servidor '{srv.name}') — use MCPClient/run_agent "
+                    "(que têm allowed_tools=) ou remova allowed_tools.",
+                    provider=self.name)
+            if srv.require_approval != "never":
+                raise UnsupportedError(
+                    f"MCPServer(url=..., require_approval={srv.require_approval!r}) "
+                    f"não é suportado no Gemini (servidor '{srv.name}') — o "
+                    "client-side sempre executa direto, sem aprovação manual.",
+                    provider=self.name)
+            client = MCPClient(url=srv.url, auth_token=srv.authorization_token)
+            await stack.enter_async_context(client)
+            sessoes.append(client._session)
+        return sessoes
+
     async def acomplete(self, messages, **params) -> Completion:
-        try:
-            resp = await self.aclient.models.generate_content(
-                model=self.model,
-                contents=self._contents(messages),
-                config=self._config(messages, params),
-            )
-        except Exception as e:
-            raise classify(e, self.name) from e
-        return self._completion(resp)
+        from contextlib import AsyncExitStack
+
+        async with AsyncExitStack() as stack:
+            if params.get("mcp_servers"):
+                remote, sessions = split_mcp(params["mcp_servers"])
+                if remote:
+                    extra_sessions = await self._open_remote_mcp(remote, stack)
+                    params = {**params, "mcp_servers": [*sessions, *extra_sessions]}
+            try:
+                resp = await self.aclient.models.generate_content(
+                    model=self.model,
+                    contents=self._contents(messages),
+                    config=self._config(messages, params),
+                )
+            except Exception as e:
+                raise classify(e, self.name) from e
+            return self._completion(resp)
 
     # --- structured ---
     def parse(self, messages, schema, **params) -> Completion:

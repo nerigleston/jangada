@@ -330,6 +330,60 @@ def test_agent_run_aceita_history():
     assert "e antes disso?" in str(llm.last_history[-1].content)
 
 
+# ----------------------------- callbacks/allowed_tools/tool_trace (backlog 7/11) -----------------------------
+
+def test_agent_run_on_tool_call_veta_com_false():
+    chamadas, resultados = [], []
+
+    def vetar(call):
+        chamadas.append(call.name)
+        return False
+
+    def registrar(call, result):
+        resultados.append((call.name, result.is_error))
+
+    llm = FakeLLM(answer="final", tool=("apagar", {}))
+    res = Agent(llm, role="X", tools=[_f], on_tool_call=vetar, on_tool_result=registrar).run("vai")
+    assert chamadas == ["apagar"]
+    assert resultados == [("apagar", True)]
+    assert len(res.tool_trace) == 1
+    assert res.tool_trace[0]["is_error"] is True
+    assert "vetada" in res.tool_trace[0]["result"]
+
+
+async def test_agent_arun_on_tool_call_veta_com_false_async():
+    async def vetar(call):
+        return False
+
+    llm = FakeLLM(answer="final", tool=("apagar", {}))
+    res = await Agent(llm, role="X", tools=[_f], on_tool_call=vetar).arun("vai")
+    assert res.tool_trace[0]["is_error"] is True
+    assert "vetada" in res.tool_trace[0]["result"]
+
+
+def test_agent_run_tool_trace_registra_chamadas_normais():
+    llm = FakeLLM(answer="final", tool=("_f", {}))
+    res = Agent(llm, role="X", tools=[_f]).run("vai")
+    assert len(res.tool_trace) == 1
+    assert res.tool_trace[0]["call"].name == "_f"
+    assert res.tool_trace[0]["is_error"] is False
+
+
+async def test_agent_arun_mcp_allowed_tools_filtra():
+    class _MultiToolMCP:
+        async def list_tools(self):
+            from jangada_ai.mcp import mcp_tools  # noqa: F401 (garante import ok)
+            return [type("T", (), {"name": "ler", "description": "", "inputSchema": {}})(),
+                    type("T", (), {"name": "apagar", "description": "", "inputSchema": {}})()]
+
+        async def call_tool(self, name, args):
+            return type("R", (), {"content": [type("C", (), {"text": "ok"})()], "isError": False})()
+
+    llm = FakeLLM(answer="pronto")
+    await Agent(llm, role="X", mcp_client=_MultiToolMCP(), mcp_allowed_tools=["ler"]).arun("vai")
+    assert [t.name for t in llm.seen_tools] == ["ler"]
+
+
 async def test_agent_arun_aceita_history():
     from jangada_ai.message import Message
 

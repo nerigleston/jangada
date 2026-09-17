@@ -8,6 +8,62 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.8.4] — 2026-09-17
+
+### Fixed
+- **`MCPClient.__aenter__`: a conversão de erro de conexão da 1.8.3 não
+  cobria o caso relatado originalmente.** Num servidor que recusa a conexão
+  HTTP (400/403) via streamable-http, a causa real (`HTTPStatusError`) só
+  aparece ao FECHAR o task group do transporte — dentro do próprio
+  `await self._stack.aclose()`, chamado dentro do `except`. Sem `try/except`
+  nesse `aclose()`, a exceção que ELE levantava escapava crua (pulava a
+  conversão), e o `exc` original era só um `CancelledError` "puro" das tasks
+  irmãs — a 1.8.3 só cobria o caso em que a causa real já vinha agrupada no
+  `exc` ORIGINAL (via SSE). Agora, se o `aclose()` levantar, é a exceção QUE
+  ELE levantou que decide a conversão. Reportado pelo mesmo usuário que
+  reportou os 4 bugs da 1.8.3, ao validar a correção.
+- **`allowed_tools`/`require_approval` do `MCPServer` eram ignorados em
+  silêncio no caminho novo do Gemini** (abaixo) — no Anthropic/OpenAI/Groq
+  esses campos realmente filtram/gateiam; ignorá-los em silêncio faria o
+  MESMO `MCPServer` se comportar diferente por provider. Agora levanta
+  `UnsupportedError` em vez de seguir calado.
+- **`MCPClient._paginated`: cursor repetido não era o único jeito de travar** —
+  um servidor que sempre devolve um cursor DIFERENTE (nunca repete, nunca
+  esgota) ainda rodaria pra sempre. Adicionado limite defensivo de páginas
+  (`_MAX_PAGINAS_MCP = 10_000`), além da checagem de cursor repetido.
+
+### Added
+- **`MCPClient`: transporte SSE** — detecta `/sse` na URL (ou `transport="sse"`
+  explícito) e usa `mcp.client.sse.sse_client` (comum em servidores FastMCP).
+- **`MCPClient(auth_token=, timeout=)`** — `auth_token` vira header
+  `Authorization: Bearer ...` (sem sobrescrever um header explícito);
+  `timeout` é repassado ao transporte HTTP.
+- **`MCPClient`: conexão reaproveitável** — `connect()`/`aclose()`/`reconnect()`
+  explícitos (fora do `async with`) e `keep_alive=True` (conecta sozinho na 1ª
+  chamada; reconecta UMA vez se uma chamada falhar com algo que parece conexão
+  caída — não repete em erro de lógica da tool). `ping()` para health check.
+- **`allowed_tools`** em `mcp_tools()`/`run_agent()`/`Agent(mcp_allowed_tools=)`
+  — filtra as tools do MCP pelo nome antes do modelo vê-las.
+- **`run_agent`/`Agent.run`/`Agent.arun`**: `history=` (turnos anteriores,
+  `prompt=None` continua só do histórico); `on_tool_call`/`on_tool_result`
+  (sync ou async; `on_tool_call` devolvendo `False` veta a chamada);
+  `Completion`/`AgentResult` devolvidos ganham `tool_trace`, `iterations`
+  (já existia em `AgentResult`), `stopped_by_limit` (idem), e em `run_agent`
+  também `usage_total`/`cost_total`/`cost_complete` agregados do loop inteiro.
+- **Gemini + `MCPServer(url=...)` no `acomplete`** — em vez de levantar
+  `UnsupportedError` sempre, abre um `MCPClient` próprio (escopado à chamada) e
+  entrega a sessão ao `automatic_function_calling` do SDK. Precisa do extra
+  `[mcp]`. Se o `MCPServer` tiver `allowed_tools`/`require_approval` (que o SDK
+  do Gemini não tem como honrar nesse caminho), levanta `UnsupportedError` em
+  vez de ignorar em silêncio. No `complete()` (sync) continua `UnsupportedError`.
+- **`make_sampling_callback`**: agora honra `temperature`/`stopSequences` do
+  pedido de sampling, e mensagens com imagem (`ImageContent` → `ImagePart`),
+  não só texto.
+- **`tool_result_text`** (renomeado de `_result_text`, agora público) e
+  **`mcp_tools`** exportados em `jangada_ai.__init__`.
+- **`MCPClient._paginated`**: para se o servidor repetir o mesmo `nextCursor`
+  (bug do servidor), em vez de travar num loop infinito.
+
 ## [1.8.3] — 2026-09-17
 
 ### Fixed

@@ -36,7 +36,7 @@ from .message import (
 )
 from .agents import Agent, AgentResult, Squad, SquadResult, SquadStep, RAGMemory, plan
 from .guardrails import Guardrail, GuardResult, ScopeGuard
-from .mcp import MCPClient, MCPServer, run_agent
+from .mcp import MCPClient, MCPServer, mcp_tools, run_agent, tool_result_text
 from .mcp_server import build_mcp_app, build_mcp_server, serve_mcp
 from .observability import feedback, observability_session
 from .observability import flush as flush_observability
@@ -112,6 +112,8 @@ __all__ = [
     "MCPServer",
     "MCPClient",
     "run_agent",
+    "mcp_tools",
+    "tool_result_text",
     "build_mcp_server",
     "serve_mcp",
     "build_mcp_app",

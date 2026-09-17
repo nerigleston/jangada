@@ -15,8 +15,12 @@
 ## Pesquisar SEMPRE antes de mexer (muda rápido, é beta)
 
 - [ ] **Pacote `mcp`** (oficial): `ClientSession`, `streamablehttp_client`,
-  `stdio_client`/`StdioServerParameters`; `list_tools().tools`, `call_tool().content`.
-  https://github.com/modelcontextprotocol/python-sdk
+  `sse_client` (transporte legado, `mcp.client.sse`), `stdio_client`/
+  `StdioServerParameters`; `list_tools().tools`, `call_tool().content`,
+  `ClientSession.send_ping()`. Confirmado na API instalada (1.x):
+  `sse_client(url, headers=None, timeout=5, sse_read_timeout=300, ...)` → 2-tupla
+  `(read, write)`; `streamablehttp_client(url, headers=None, timeout=30, ...)` →
+  3-tupla. https://github.com/modelcontextprotocol/python-sdk
   - ⚠️ **`mcp` 2.0.0 virou GA em 2026-07-28.** O `pyproject.toml` pina `mcp>=1.0,<2`
     (proposital — a série 1.x é a suportada). **Não destravar o pin sem reescrever
     o `MCPClient`**: por relatos da migração, na v2 o `ClientSession` é construído
@@ -118,8 +122,83 @@ escapava crua (violava o invariante "nunca deixe erro nativo escapar" do
 `CLAUDE.md` — já visto derrubando o startup de um FastAPI). Agora converte pra
 `APIConnectionError` com a causa real, e repropaga um `CancelledError` "puro"
 (sem grupo) sem alteração. v1.8.3 — testes em `tests/test_mcp.py`/
-`tests/test_agents.py`. Ainda faltam (backlog, não corrigidos nesta passada):
-transporte SSE, `auth_token=`/`timeout=`/`ping()` no `MCPClient`, conexão
-reaproveitável, `allowed_tools` no `mcp_tools`, `MCPServer(url=)` no Gemini
-convertido automaticamente pro cliente próprio, callback de sampling completo
-(temperature/stopSequences/imagem)._
+`tests/test_agents.py`._
+
+_Correção 2026-09-17b (bug real na correção (4) acima, reportado pelo MESMO
+usuário ao validar a 1.8.3 — lição: um fix de erro-de-conexão precisa de teste
+que force a falha aparecer no FECHAMENTO, não só na abertura): num servidor que
+recusa a conexão HTTP (ex.: 400/403) via streamable-http, a causa real
+(`HTTPStatusError`) só aparecia ao FECHAR o task group do transporte — dentro
+do próprio `await self._stack.aclose()`, chamado dentro do `except`. Como esse
+`aclose()` não tinha `try/except`, a exceção QUE ELE levantava escapava crua
+(pulava o `if isinstance(exc, Exception)...` de conversão por baixo), e o
+`exc` original capturado no `except` era só um `CancelledError` "puro" das
+tasks irmãs — o teste da 1.8.3 só cobria o caso em que a causa real já vinha
+agrupada no `exc` ORIGINAL (via SSE), não esse. Corrigido envolvendo o
+`aclose()` num `try/except BaseException` próprio: se ele levantar, é a
+exceção QUE ELE levantou (não a original) que decide a conversão. v1.8.4 —
+teste `test_aenter_converte_erro_que_so_aparece_no_aclose` (verificado falhando
+contra o código da 1.8.3 antes do fix, via monkeypatch simulando exatamente
+esse sintoma)._
+
+_Backlog anterior implementado na v1.8.4 (9 itens, review de código-fonte pedida
+pelo usuário sobre a 1.8.2/1.8.3):_
+- _**Transporte SSE**: `MCPClient` detecta `/sse` na URL (ou `transport="sse"`
+  explícito) e usa `mcp.client.sse.sse_client` em vez de
+  `streamablehttp_client`. Confirmado na API instalada:
+  `sse_client(url, headers=None, timeout=5, sse_read_timeout=300, ...)` — 2-tupla
+  `(read, write)` (streamable-http devolve 3-tupla)._
+- _**`auth_token=`/`timeout=`/`ping()`**: `auth_token` vira
+  `headers["Authorization"] = f"Bearer {token}"` (não sobrescreve um header
+  explícito); `timeout` é repassado ao transporte HTTP (`streamablehttp_client`/
+  `sse_client` têm parâmetro `timeout`); `ping()` chama `ClientSession.send_ping()`
+  (confirmado existir na API instalada)._
+- _**Conexão reaproveitável**: `connect()`/`aclose()`/`reconnect()` explícitos
+  (fora do `async with`) + `keep_alive=True` (conecta sozinho na 1ª chamada;
+  reconecta UMA vez se a chamada falhar com algo que PARECE conexão caída —
+  heurística por nome de classe de exceção, não por `isinstance` exaustivo,
+  pra nunca repetir uma `call_tool` que falhou por lógica de negócio — dobraria
+  um efeito colateral de verdade)._
+- _**`allowed_tools`** em `mcp_tools()`/`run_agent()`/`Agent(mcp_allowed_tools=)`:
+  filtra pelo nome antes do modelo ver as tools._
+- _**`_result_text` renomeado para `tool_result_text`** (público, exportado em
+  `jangada_ai.__init__`), junto de `mcp_tools`._
+- _**`run_agent`/`Agent.run`/`arun`**: `history=` (turnos anteriores),
+  `on_tool_call`/`on_tool_result` (veto via `False`), retorno enriquecido
+  (`tool_trace`/`iterations`/`stopped_by_limit`/`usage_total`/`cost_total`/
+  `cost_complete` como atributos extras no `Completion`/`AgentResult`)._
+- _**Gemini + `MCPServer(url=...)` no `acomplete`**: em vez de levantar
+  `UnsupportedError`, abre um `MCPClient` próprio (escopado à chamada, via
+  `AsyncExitStack`) e entrega a sessão bruta ao `automatic_function_calling`
+  do SDK. No sync (`complete`) continua `UnsupportedError` (não tem como abrir
+  sessão assíncrona fora do `acomplete`)._
+- _**Sampling callback completo**: `make_sampling_callback` agora honra
+  `temperature`/`stopSequences` (passados só se presentes, pra não quebrar
+  callbacks/fakes de LLM que não declaram esses kwargs) e mensagens com
+  imagem (`ImageContent` → `Image.from_base64` → `ImagePart`)._
+- _**Paginação — cursor repetido não trava**: `_paginated` para se o
+  `nextCursor` repetir (servidor com bug), em vez de loop infinito._
+
+_Todos os 9 itens têm teste em `tests/test_mcp.py`/`tests/test_agents.py`._
+
+_Correção 2026-09-17c (review adicional do MESMO usuário, na mensagem que
+trouxe o backlog dos 9 itens — 2 achados reais, corrigidos antes de publicar):_
+- _**`allowed_tools`/`require_approval` do `MCPServer` eram ignorados em
+  SILÊNCIO no caminho novo do Gemini** (item acima): no Anthropic/OpenAI/Groq
+  esses campos REALMENTE filtram/gateiam a chamada; ignorá-los em silêncio no
+  Gemini faria o MESMO `MCPServer` se comportar diferente dependendo de qual
+  provider executa — quebra a promessa de trocar provider sem mudar código
+  (pior ainda no `require_approval`, que é uma trava de segurança). Corrigido
+  levantando `UnsupportedError` (nomeando o campo e o servidor) em vez de
+  seguir calado — falha alto e claro é sempre melhor que divergência
+  silenciosa entre providers. O SDK do Gemini ainda não dá hook de
+  filtro/aprovação nesse caminho (limitação real, não contornada)._
+- _**Paginação sem limite de páginas**: o guard de "cursor repetido" não pega
+  um servidor mal-comportado que sempre devolve um cursor DIFERENTE (nunca
+  repete, nunca esgota) — ficaria em loop pra sempre do mesmo jeito. Corrigido
+  com um limite defensivo de páginas (`_MAX_PAGINAS_MCP = 10_000`), além (não
+  em vez) da checagem de cursor repetido._
+- _Aproveitado também: `_sampling_content` trocou o `base64.b64decode` manual
+  pela fábrica pública `Image.from_base64` (idêntico hoje, mas evita duplicar a
+  lógica se a fábrica mudar); `_result_text` (nome privado usado até a 1.8.3)
+  ficou como alias de `tool_result_text`, pra não quebrar quem já importava._
