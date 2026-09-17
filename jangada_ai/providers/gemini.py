@@ -9,7 +9,7 @@ import os
 from collections.abc import AsyncIterator, Iterator
 from typing import Any
 
-from ..errors import UnsupportedError, classify
+from ..errors import ServerError, UnsupportedError, classify
 from ..mcp import split_mcp
 from ..message import (
     AudioPart,
@@ -249,6 +249,29 @@ class GeminiProvider(Provider):
             parsed=parsed, tool_calls=tool_calls, finish_reason=finish,
         )
 
+    def _guard_resposta_vazia(self, comp: Completion) -> None:
+        """O Gemini às vezes devolve uma resposta sem texto E sem tool_calls
+        (`parts=None`, `finish_reason=STOP`, 0 tokens de saída) — confirmado por
+        um usuário: ~8% das chamadas com tools, sem relação com o código da
+        jangada. Não é uma resposta válida (um sucesso de verdade sempre tem
+        texto OU tool_calls); sem essa proteção, o `Completion` vazio passava
+        como se fosse a resposta final. Levanta `ServerError` — já entra no
+        retry-com-backoff e no fallback existentes (está em `TRANSIENT`/
+        `DEFAULT_FAILOVER`). `finish_reason` fora de STOP/None (ex.: bloqueio
+        por SAFETY) não é esse caso — fica de fora de propósito."""
+        if comp.tool_calls or comp.text:
+            return
+        if comp.finish_reason not in (None, "STOP", "stop"):
+            return
+        if (comp.usage or {}).get("output_tokens"):
+            return
+        raise ServerError(
+            "Gemini devolveu resposta vazia (sem texto nem tool_calls, "
+            f"finish_reason={comp.finish_reason!r}) — provável falha transitória "
+            "do provider.",
+            provider=self.name,
+        )
+
     def _guard_mcp_sync(self, params) -> None:
         """MCP por sessão no Gemini exige o cliente async (a sessão é assíncrona)."""
         if params.get("mcp_servers"):
@@ -269,7 +292,9 @@ class GeminiProvider(Provider):
             )
         except Exception as e:
             raise classify(e, self.name) from e
-        return self._completion(resp)
+        comp = self._completion(resp)
+        self._guard_resposta_vazia(comp)
+        return comp
 
     async def _open_remote_mcp(self, remote: list[Any], stack: Any) -> list[Any]:
         """Abre um `MCPClient` (cliente próprio da jangada) por `MCPServer(url=...)`
@@ -326,7 +351,9 @@ class GeminiProvider(Provider):
                 )
             except Exception as e:
                 raise classify(e, self.name) from e
-            return self._completion(resp)
+            comp = self._completion(resp)
+            self._guard_resposta_vazia(comp)
+            return comp
 
     # --- structured ---
     def parse(self, messages, schema, **params) -> Completion:

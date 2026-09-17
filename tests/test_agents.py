@@ -388,6 +388,25 @@ async def test_agent_arun_mcp_tools_cache_pula_list_tools():
     assert [t.name for t in llm.seen_tools] == ["ler"]
 
 
+async def test_agent_arun_mcp_allowed_tools_ainda_filtra_com_cache():
+    # Regressão real: mcp_allowed_tools não podia ser ignorado em silêncio só
+    # porque mcp_tools_cache também veio.
+    class _ClientSemListTools:
+        async def list_tools(self):
+            raise AssertionError("não devia chamar list_tools com mcp_tools_cache=")
+
+    from jangada_ai.tools import Tool
+    cache = [
+        Tool(name="ler", description="", parameters={"type": "object", "properties": {}}),
+        Tool(name="apagar", description="", parameters={"type": "object", "properties": {}}),
+    ]
+
+    llm = FakeLLM(answer="pronto")
+    await Agent(llm, role="X", mcp_client=_ClientSemListTools(),
+               mcp_tools_cache=cache, mcp_allowed_tools=["ler"]).arun("vai")
+    assert [t.name for t in llm.seen_tools] == ["ler"]
+
+
 async def test_agent_arun_mcp_allowed_tools_filtra():
     class _MultiToolMCP:
         async def list_tools(self):

@@ -228,8 +228,10 @@ _Uma pergunta de design (não é bug, comportamento de propósito, sem mudança)
   do loop) — mas cada NOVA chamada (ex.: chatbot por mensagem) relistava do
   zero; `keep_alive=True` evita reabrir a CONEXÃO, mas não o round-trip do
   `list_tools()`. Corrigido com `run_agent(..., tools=)` e
-  `Agent(..., mcp_tools_cache=)`: lista uma vez fora e reusa; `allowed_tools=`
-  é ignorado quando `tools=`/`mcp_tools_cache=` já vêm preenchidos._
+  `Agent(..., mcp_tools_cache=)`: lista uma vez fora e reusa (`allowed_tools=`/
+  `mcp_allowed_tools=` continuam filtrando por cima — ver correção abaixo,
+  a nota original aqui dizia que eram ignorados e isso foi corrigido na
+  1.8.6)._
 - _**(corrigido) `keep_alive=True`: reconexão concorrente sem lock**. Várias
   chamadas na mesma instância de `MCPClient` percebendo a queda ao mesmo tempo
   disparavam N `reconnect()` concorrentes (fechando/reabrindo por cima uma da
@@ -242,3 +244,42 @@ _Uma pergunta de design (não é bug, comportamento de propósito, sem mudança)
   `test_run_agent_tools_pre_listadas_pula_list_tools`,
   `test_agent_arun_mcp_tools_cache_pula_list_tools`,
   `test_keep_alive_reconecta_so_uma_vez_com_chamadas_concorrentes`._
+
+_Correção 2026-09-17e (mesmo usuário, aplicou a 1.8.5 em produção e reportou 4
+problemas reais — 3 na jangada, 1 confirmado como comportamento do próprio
+Gemini, não bug):_
+- _**O double-check do lock (1.8.5) comparava com a sessão ERRADA**:
+  `sessao_antes = self._session` era lido DENTRO do `except`, depois da
+  chamada falhar — não antes dela. Se outra chamada concorrente já tivesse
+  reconectado nesse meio-tempo (ex.: numa chamada lenta que só falha depois
+  de um `await` real), a comparação lia o `self._session` JÁ TROCADO e
+  concluía (trivialmente, comparando a mesma leitura com ela mesma) que
+  "ninguém reconectou ainda" — reconectando de novo por cima de uma sessão
+  já boa. Corrigido: a sessão usada por ESSA chamada agora é capturada ANTES
+  do `try`, e é essa referência (não um novo `self._session` lido depois)
+  que entra na comparação. Teste:
+  `test_keep_alive_double_check_nao_reconecta_se_sessao_ja_foi_trocada`
+  (repro determinístico com `asyncio.Event`, sem depender de timing de
+  `gather`)._
+- _**Reconexão em fila quando o servidor está genuinamente fora do ar**: sem
+  nenhuma proteção além do lock, cada chamada que esperava a vez tentava
+  `connect()`/`reconnect()` de novo, e cada tentativa esperava o timeout
+  completo do transporte — com 5 chamadas e 30s de timeout, a 5ª esperava
+  ~150s pra receber o erro. Corrigido com um cooldown curto
+  (`_RECONEXAO_COOLDOWN_S = 5.0`, `MCPClient._conectar_com_cooldown`): se uma
+  tentativa falhou há menos de 5s, a próxima chamada que pegar o lock
+  repropaga o MESMO erro em vez de tentar de novo (e o cooldown expira
+  sozinho — uma chamada mais tarde tenta de novo, não fica travado pra
+  sempre). Testes `test_reconexao_usa_cooldown_para_nao_reconectar_em_fila`,
+  `test_reconexao_tenta_de_novo_apos_cooldown_expirar`._
+- _**`allowed_tools=`/`mcp_allowed_tools=` eram ignorados em silêncio quando
+  `tools=`/`mcp_tools_cache=` também vinham preenchidos** — o mesmo tipo de
+  bug corrigido no caminho do Gemini (ver acima), só que aqui o filtro É
+  possível de aplicar (a lista já pronta é só percorrida e filtrada por
+  nome), então a correção certa é APLICAR o filtro, não levantar erro.
+  Testes `test_run_agent_allowed_tools_ainda_filtra_com_tools_pre_listadas`,
+  `test_agent_arun_mcp_allowed_tools_ainda_filtra_com_cache`._
+- _**(não é bug — confirmado)** resposta vazia intermitente do Gemini com
+  tools — ver `maintenance/CLAUDE.md`, seção Gemini. Corrigida com
+  `ServerError` (entra no retry/fallback já existentes) em vez de devolver
+  o `Completion` vazio como se fosse resposta final. v1.8.6._

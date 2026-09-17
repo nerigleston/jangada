@@ -107,6 +107,8 @@ def _connection_error(exc: BaseException) -> "APIConnectionError":  # noqa: F821
 
 _MAX_PAGINAS_MCP = 10_000  # limite defensivo em _paginated (ver docstring lá)
 
+_RECONEXAO_COOLDOWN_S = 5.0  # ver MCPClient._conectar_com_cooldown
+
 
 _NOMES_ERRO_DE_CONEXAO = {
     "ConnectionError", "BrokenResourceError", "ClosedResourceError",
@@ -212,6 +214,10 @@ class MCPClient:
         # mesmo tempo disparariam N reconnects concorrentes (cada um fechando/
         # reabrindo a stack por baixo dos outros).
         self._lock = asyncio.Lock()
+        # (timestamp, erro) da última falha de connect/reconnect -- enquanto
+        # dentro do cooldown, chamadas que só estavam esperando a vez no lock
+        # reusam esse erro em vez de tentar de novo (ver `_conectar_com_cooldown`).
+        self._ultimo_erro_conexao: tuple[float, BaseException] | None = None
 
     def _session_callbacks(self) -> dict[str, Any]:
         """Monta os callbacks de cliente (sampling/roots/elicitation/logging)
@@ -303,13 +309,35 @@ class MCPClient:
         conexão de vida longa."""
         return await self._call("send_ping")
 
+    async def _conectar_com_cooldown(self, fn: Callable[[], Any]) -> None:
+        """Chamado JÁ DENTRO do `self._lock`. Se uma tentativa recente (dentro
+        de `_RECONEXAO_COOLDOWN_S`) falhou, repropaga o MESMO erro em vez de
+        tentar `fn()` (que é `connect`/`reconnect`) de novo — sem isso, N
+        chamadas concorrentes que esperaram a vez no lock empilhariam N
+        tentativas de timeout completo, uma depois da outra (caso real visto
+        com 5 chamadas e timeout de 30s: a 5ª esperava ~150s pra falhar)."""
+        agora = asyncio.get_running_loop().time()
+        if self._ultimo_erro_conexao is not None:
+            quando, erro = self._ultimo_erro_conexao
+            if agora - quando < _RECONEXAO_COOLDOWN_S:
+                raise erro
+        try:
+            await fn()
+            self._ultimo_erro_conexao = None
+        except Exception as exc:
+            self._ultimo_erro_conexao = (agora, exc)
+            raise
+
     async def _call(self, metodo: str, *args: Any, **kwargs: Any) -> Any:
         """Executa um método da sessão. Com `keep_alive=True`: conecta sozinho
         na 1ª chamada; se a chamada falhar com algo que parece conexão caída,
         reconecta UMA vez (não em loop) e tenta de novo. Se várias chamadas
         concorrentes perceberem a queda ao mesmo tempo, só UMA reconecta de
-        verdade (via lock + double-check: quem esperou o lock reaproveita a
-        sessão nova, em vez de reconectar de novo por cima)."""
+        verdade — as demais, ao pegar a vez no lock, reaproveitam a sessão
+        nova (double-check por identidade, comparando com a sessão que ELAS
+        MESMAS usaram, capturada ANTES da chamada falhar — não com o que
+        `self._session` for nesse instante, que pode já ter mudado por
+        outra chamada) ou, se a reconexão falhou, o mesmo erro (via cooldown)."""
         if self._session is None:
             if not self.keep_alive:
                 raise RuntimeError(
@@ -318,16 +346,16 @@ class MCPClient:
                 )
             async with self._lock:
                 if self._session is None:   # outra chamada pode ter conectado enquanto esperávamos
-                    await self.connect()
+                    await self._conectar_com_cooldown(self.connect)
+        sessao = self._session
         try:
-            return await getattr(self._session, metodo)(*args, **kwargs)
+            return await getattr(sessao, metodo)(*args, **kwargs)
         except Exception as exc:
             if not self.keep_alive or not _parece_erro_de_conexao(exc):
                 raise
-            sessao_antes = self._session
             async with self._lock:
-                if self._session is sessao_antes:   # ninguém reconectou ainda
-                    await self.reconnect()
+                if self._session is sessao:   # ninguém reconectou ainda (a partir DESSA sessão)
+                    await self._conectar_com_cooldown(self.reconnect)
             return await getattr(self._session, metodo)(*args, **kwargs)
 
     async def _paginated(self, metodo: str, attr: str) -> list[Any]:
@@ -568,9 +596,9 @@ async def run_agent(
     `tools=` pula o `client.list_tools()` (e o round-trip que ele faz) e usa a
     lista já pronta — útil pra evitar relistar as tools em toda chamada (ex.:
     um chatbot que chama `run_agent` a cada mensagem). Liste uma vez com
-    `await mcp_tools(client, allowed_tools=...)` e reuse; `allowed_tools=` é
-    ignorado quando `tools=` já é passado (a lista já veio filtrada por quem
-    chamou).
+    `await mcp_tools(client)` e reuse; `allowed_tools=` continua sendo
+    aplicado por cima de `tools=` (filtra a lista já pronta), então dá pra
+    listar sem filtro e restringir por chamada.
 
         from jangada_ai import LLM
         from jangada_ai.mcp import MCPClient, mcp_tools, run_agent
@@ -589,6 +617,12 @@ async def run_agent(
 
     if tools is None:
         tools = await mcp_tools(client, allowed_tools=allowed_tools)
+    elif allowed_tools is not None:
+        # tools= já veio pronta, mas allowed_tools= ainda tem que valer — do
+        # contrário o mesmo bug de "filtro ignorado em silêncio" corrigido no
+        # Gemini reapareceria aqui.
+        permitidas = set(allowed_tools)
+        tools = [t for t in tools if t.name in permitidas]
     msgs: list[Message] = list(history) if history else []
     if prompt is not None:
         msgs.append(Message("user", prompt))

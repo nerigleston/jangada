@@ -139,6 +139,9 @@ class Agent:
     vez que `arun`/`astream` roda — liste uma vez com `await mcp_tools(mcp_client)`
     e passe aqui; sem isso, cada chamada relista as tools do zero (mesmo com
     `keep_alive=True` no `MCPClient`, que só evita reabrir a CONEXÃO).
+    `mcp_allowed_tools` continua sendo aplicado por cima de `mcp_tools_cache`
+    (filtra a lista já pronta), então dá pra listar sem filtro e restringir
+    por instância.
     """
 
     def __init__(
@@ -242,7 +245,14 @@ class Agent:
         if self.mcp_client is None:
             return []
         if self.mcp_tools_cache is not None:
-            return self.mcp_tools_cache
+            tools = self.mcp_tools_cache
+            if self.mcp_allowed_tools is not None:
+                # mcp_tools_cache= já vem pronta, mas mcp_allowed_tools= ainda
+                # tem que valer — do contrário seria o mesmo bug de "filtro
+                # ignorado em silêncio" corrigido no Gemini.
+                permitidas = set(self.mcp_allowed_tools)
+                tools = [t for t in tools if t.name in permitidas]
+            return tools
         from .mcp import mcp_tools
         return await mcp_tools(self.mcp_client, allowed_tools=self.mcp_allowed_tools)
 

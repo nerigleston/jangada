@@ -689,6 +689,115 @@ async def test_keep_alive_reconecta_so_uma_vez_com_chamadas_concorrentes():
     assert reconectou == 1
 
 
+async def test_keep_alive_double_check_nao_reconecta_se_sessao_ja_foi_trocada():
+    # Regressão real (reportada por um usuário): o double-check tinha que
+    # comparar com a sessão que ESSA chamada usou (capturada ANTES da chamada
+    # falhar) -- comparando com self._session no momento em que cai no
+    # except (depois de outra coisa já ter trocado a sessão nesse meio
+    # tempo), a comparação seria trivialmente verdadeira (lê e compara a
+    # mesma variável) e reconectaria de novo por cima de uma sessão já boa.
+    from jangada_ai.mcp import MCPClient
+
+    liberar = asyncio.Event()
+    reconexoes = []
+
+    class _SessaoLentaQuebrada:
+        async def call_tool(self, name, args):
+            await liberar.wait()
+            raise ConnectionError("caiu")
+
+    class _SessaoOk:
+        async def call_tool(self, name, args):
+            return "ok"
+
+    mcp = MCPClient("https://x", keep_alive=True)
+    mcp._session = _SessaoLentaQuebrada()
+
+    async def _reconnect():
+        reconexoes.append(1)
+        mcp._session = _SessaoOk()
+        return mcp
+
+    mcp.reconnect = _reconnect
+
+    tarefa = asyncio.ensure_future(mcp.call_tool("f", {}))
+    await asyncio.sleep(0)   # deixa a tarefa entrar no call_tool e travar no wait()
+
+    # simula: outra chamada já resolveu a troca de sessão enquanto essa
+    # continuava travada na chamada antiga
+    mcp._session = _SessaoOk()
+
+    liberar.set()   # agora a chamada travada finalmente falha
+    resultado = await tarefa
+
+    assert resultado == "ok"
+    assert reconexoes == []   # não reconectou de novo por cima da sessão já boa
+
+
+async def test_reconexao_usa_cooldown_para_nao_reconectar_em_fila(monkeypatch):
+    # Regressão real: sem cooldown, cada chamada que esperava a vez no lock
+    # tentava reconectar de novo (e esperar o timeout completo de connect)
+    # mesmo sabendo que a tentativa mais recente tinha acabado de falhar --
+    # com 5 chamadas e timeout de 30s, a 5ª esperava ~150s pra falhar.
+    import jangada_ai.mcp as mcp_mod
+
+    monkeypatch.setattr(mcp_mod, "_RECONEXAO_COOLDOWN_S", 10.0)
+
+    tentativas = []
+
+    class _SessaoQuebrada:
+        async def call_tool(self, name, args):
+            raise ConnectionError("caiu")
+
+    mcp = mcp_mod.MCPClient("https://x", keep_alive=True)
+    mcp._session = _SessaoQuebrada()
+
+    async def _reconnect_falha():
+        tentativas.append(1)
+        raise RuntimeError("servidor fora do ar")
+
+    mcp.reconnect = _reconnect_falha
+
+    with pytest.raises(RuntimeError):
+        await mcp.call_tool("f", {})
+    assert len(tentativas) == 1
+
+    with pytest.raises(RuntimeError):
+        await mcp.call_tool("f", {})
+    assert len(tentativas) == 1   # ainda no cooldown -- não tentou de novo
+
+
+async def test_reconexao_tenta_de_novo_apos_cooldown_expirar(monkeypatch):
+    import jangada_ai.mcp as mcp_mod
+
+    monkeypatch.setattr(mcp_mod, "_RECONEXAO_COOLDOWN_S", 0.01)
+
+    tentativas = []
+
+    class _SessaoQuebrada:
+        async def call_tool(self, name, args):
+            raise ConnectionError("caiu")
+
+    mcp = mcp_mod.MCPClient("https://x", keep_alive=True)
+    mcp._session = _SessaoQuebrada()
+
+    async def _reconnect_falha():
+        tentativas.append(1)
+        raise RuntimeError("servidor fora do ar")
+
+    mcp.reconnect = _reconnect_falha
+
+    with pytest.raises(RuntimeError):
+        await mcp.call_tool("f", {})
+    assert len(tentativas) == 1
+
+    await asyncio.sleep(0.02)   # espera o cooldown expirar
+
+    with pytest.raises(RuntimeError):
+        await mcp.call_tool("f", {})
+    assert len(tentativas) == 2   # cooldown expirou -- tentou de novo
+
+
 async def test_keep_alive_nao_reconecta_em_erro_de_logica_da_tool():
     # Erro de LÓGICA da tool (não de transporte) não pode disparar reconexão —
     # isso dobraria uma chamada com efeito colateral de verdade.
@@ -968,6 +1077,30 @@ async def test_run_agent_tools_pre_listadas_pula_list_tools():
     comp = await run_agent(llm, "role uns dados", client=_ClientSemListTools(), tools=tools_prontas)
     assert comp.text == "rolei e deu 4"
     assert [t.name for t in llm.seen_tools] == ["roll_dice"]
+
+
+async def test_run_agent_allowed_tools_ainda_filtra_com_tools_pre_listadas():
+    # Regressão real: allowed_tools= não podia ser ignorado em silêncio só
+    # porque tools= também veio -- é o mesmo tipo de bug corrigido no Gemini
+    # (allowed_tools sendo ignorado sem aviso nenhum).
+    from jangada_ai.mcp import run_agent
+    from jangada_ai.tools import Tool
+
+    class _LLMSemToolCall:
+        def __init__(self):
+            self.seen_tools = None
+
+        async def acomplete(self, prompt, *, history=None, system=None, tools=None):
+            self.seen_tools = tools
+            return Completion(text="ok", model="m", provider="fake")
+
+    tools_prontas = [
+        Tool(name="ler", description="", parameters={"type": "object", "properties": {}}),
+        Tool(name="apagar", description="", parameters={"type": "object", "properties": {}}),
+    ]
+    llm = _LLMSemToolCall()
+    await run_agent(llm, "oi", client=_FakeMCP(), tools=tools_prontas, allowed_tools=["ler"])
+    assert [t.name for t in llm.seen_tools] == ["ler"]
 
 
 async def test_run_agent_allowed_tools_filtra_antes_do_modelo_ver():

@@ -8,6 +8,32 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.8.6] — 2026-09-17
+
+### Fixed
+- **`MCPClient` com `keep_alive=True`: double-check do lock comparava com a
+  sessão errada.** A referência da sessão que falhou era lida DENTRO do
+  `except` (depois da falha), não antes da chamada — se outra chamada
+  concorrente já tivesse reconectado nesse meio-tempo, a comparação lia o
+  `self._session` já trocado e concluía errado que "ninguém reconectou
+  ainda", reconectando de novo por cima de uma sessão já boa. Agora a sessão
+  usada é capturada ANTES do `try`.
+- **`MCPClient` com `keep_alive=True`: reconexão em fila quando o servidor
+  está fora do ar.** Cada chamada esperando a vez no lock tentava reconectar
+  de novo, cada uma esperando o timeout completo (5 chamadas × 30s = ~150s
+  pra 5ª falhar). Agora tem um cooldown curto (5s): dentro dele, a próxima
+  chamada repropaga o MESMO erro em vez de tentar de novo.
+- **`run_agent(tools=, allowed_tools=)`/`Agent(mcp_tools_cache=,
+  mcp_allowed_tools=)` ignoravam o filtro em silêncio** quando a lista de
+  tools já vinha pronta — mesma classe de bug corrigida no caminho do Gemini
+  (1.8.4), mas aqui a correção é aplicar o filtro (é possível), não levantar
+  erro.
+- **Gemini: resposta vazia intermitente com tools tratada como resposta
+  final.** Confirmado por um usuário (não é bug da jangada, é o próprio
+  Gemini: ~8% das chamadas com tools devolvem `parts=None`/`finish_reason=
+  STOP`/0 tokens de saída). Agora levanta `ServerError`, que já entra no
+  retry-com-backoff e no fallback existentes.
+
 ## [1.8.5] — 2026-09-17
 
 ### Fixed

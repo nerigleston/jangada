@@ -59,6 +59,14 @@ verificar na web/context7 → alterar código → rodar `tests/test_<feature>.py
   `async with ClientSession`. Sync levanta `UnsupportedError`.
 - Detecção: `box_2d` `[ymin,xmin,ymax,xmax]` normalizado 0–1000 (formato do Gemini).
 - `stop` → `stop_sequences` precisa ser **lista** (o config valida).
+- ⚠️ **Resposta vazia intermitente com tools** (confirmado por um usuário: ~8%
+  das chamadas com `tools=`, não é bug da jangada nem regressão de código —
+  o Gemini genuinamente devolve isso às vezes): `parts=None`, `finish_reason=
+  STOP`, 0 tokens de saída. `_guard_resposta_vazia` (`complete`/`acomplete`,
+  1.8.6) detecta esse padrão exato (sem texto, sem tool_calls, finish_reason
+  em `STOP`/`None`, 0 output_tokens) e levanta `ServerError` — cai no
+  retry-com-backoff/fallback já existentes. `finish_reason` de bloqueio (ex.:
+  `SAFETY`) fica de fora de propósito (repetir não ajuda, é política).
 
 ### OpenAI / Groq (`providers/openai_compat.py`)
 - **MCP só na Responses API** (`client.responses.create`, `tools=[{type:"mcp"}]`),

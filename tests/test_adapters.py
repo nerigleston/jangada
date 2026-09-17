@@ -338,6 +338,39 @@ class TestGemini:
         # áudio entra como Part inline + instrução (2 partes)
         assert len(m.calls[-1]["contents"]) == 2
 
+    def test_resposta_vazia_com_tools_vira_servererror(self):
+        # Regressão real (reportada por um usuário, ~8% das chamadas com
+        # tools): o Gemini às vezes devolve parts=None/finish_reason=STOP/0
+        # tokens de saída -- sem essa proteção, isso passava como se fosse a
+        # resposta final (texto vazio). Com ServerError, o retry-com-backoff
+        # e o with_fallback já existentes cuidam do caso sozinhos.
+        from jangada_ai.errors import ServerError
+        from jangada_ai.providers.gemini import GeminiProvider
+        prov = GeminiProvider(model="gemini-2.5-flash")
+        resp_vazia = _Obj(
+            text=None, parsed=None,
+            usage_metadata=_Obj(prompt_token_count=5, candidates_token_count=0),
+            candidates=[_Obj(finish_reason=_Obj(name="STOP"), content=_Obj(parts=None))],
+            function_calls=None,
+        )
+        prov._client, _ = self._client(resp_vazia)
+        with pytest.raises(ServerError, match="resposta vazia"):
+            prov.complete(MSGS)
+
+    def test_resposta_vazia_por_bloqueio_de_seguranca_nao_e_erro_transitorio(self):
+        # finish_reason fora de STOP/None (ex.: SAFETY) não é o mesmo caso --
+        # repetir não ajuda, é bloqueio de política, não falha transitória.
+        from jangada_ai.providers.gemini import GeminiProvider
+        prov = GeminiProvider(model="gemini-2.5-flash")
+        resp = _Obj(
+            text=None, parsed=None, usage_metadata=None,
+            candidates=[_Obj(finish_reason=_Obj(name="SAFETY"), content=_Obj(parts=None))],
+            function_calls=None,
+        )
+        prov._client, _ = self._client(resp)
+        comp = prov.complete(MSGS)   # não levanta
+        assert comp.text == ""
+
 
 # ================================ Profiles ================================
 
