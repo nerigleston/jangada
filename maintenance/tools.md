@@ -10,14 +10,18 @@
   - Anthropic: blocos `tool_use`/`tool_result`; results numa msg `user`.
     https://docs.claude.com/en/docs/build-with-claude/tool-use
   - Gemini: `function_declarations`/`function_call`; **`function_response` em
-    `Content(role="tool")`** (convenção ATUAL do google-genai — NÃO `role="function"`).
+    `Content(role="user")`** — a API do Gemini NÃO tem role nativo pra tool
+    result (nem `"tool"` nem `"function"`; só `user`/`model` existem). Bug real
+    corrigido em 1.8.2: mandávamos `role="tool"` por engano.
     https://github.com/googleapis/python-genai (seção function calling)
 - [ ] Gemini sem `id` de tool call → usamos o **nome como id**. Reconfirmar.
 - [ ] `tool_choice`: valores aceitos (`auto`/`none`/`required`/nome).
 
 ## Pontos sensíveis
 
-- ⚠️ **role da function_response no Gemini = `tool`** (mudou de `function`).
+- ⚠️ **role da function_response no Gemini = `user`** (NÃO `tool`, NÃO
+  `function` — a API só aceita `user`/`model`; `role="tool"` estourava 400
+  `INVALID_ARGUMENT` em modelos com validação estrita, ex. `gemini-3.8-flash`).
   Se quebrar multi-turn no Gemini, é o primeiro lugar a olhar.
 - Schema de função: keyword-only (após `*`) NÃO entra no schema do modelo.
 - ✅ **Gemini rejeita** `additionalProperties`/`$schema`/`title` no
@@ -37,3 +41,11 @@ Schema (antes caía em `string` livre; os valores permitidos não chegavam ao
 modelo). Cobre literais de string e int homogêneos —
 `tests/test_tools.py::test_literal_vira_enum_no_schema`. Reverifique modelos,
 endpoints, headers e versões de SDK na próxima manutenção — ver CLAUDE.md._
+
+_Correção 2026-09-16 (bug real reportado por usuário, gemini-3.8-flash): o role
+da function_response do Gemini estava documentado (e implementado) como
+`"tool"` — errado desde sempre, nunca existiu esse role na API do Gemini (só
+`user`/`model`). Passava despercebido em modelos com validação de role frouxa e
+só estourou 400 `INVALID_ARGUMENT` num modelo com validação estrita. Corrigido
+em `_contents()` (`gemini.py`) para `role="user"` — v1.8.2. Teste de regressão:
+`tests/test_tools.py::TestGeminiTools::test_tool_result_vira_role_user_nao_tool`._

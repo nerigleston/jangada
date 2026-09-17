@@ -155,8 +155,13 @@ por URL) e `split_mcp` (separa URLs de sessões). Dois modelos, conforme o SDK:
 por sessão** (Gemini: `ClientSession` em `config.tools`, **só no async**
 `acomplete` — a sessão é assíncrona). Cada adapter levanta `UnsupportedError`
 para o modelo que não suporta (sessão no Anthropic/OpenAI/Groq; URL no Gemini;
-sessão no Gemini sync). Atenção: function_response do Gemini usa `role="tool"`
-(convenção atual do google-genai), não `role="function"`.
+sessão no Gemini sync). ⚠️ **Bug real corrigido em 1.8.2**: `_contents()` mandava
+`function_response` do Gemini com `role="tool"` — a API do Gemini **nunca** teve
+esse role nativo (só `user`/`model`; era um copy-paste do padrão OpenAI/Anthropic).
+Passava despercebido em modelos com validação frouxa (`gemini-3-flash-preview`) e
+estourava 400 `INVALID_ARGUMENT` em modelos com validação estrita
+(`gemini-3.8-flash`). Resultado de ferramenta vai como `role="user"` (mesmo
+tratamento do Anthropic). Reportado por um usuário da lib — ver `tests/test_tools.py::TestGeminiTools::test_tool_result_vira_role_user_nao_tool`.
 
 **Cliente próprio + agente** (`MCPClient`/`run_agent`, extra `[mcp]` = pacote
 oficial `mcp`): conecta por URL (streamable-http) ou stdio e cobre **todos os

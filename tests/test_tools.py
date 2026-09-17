@@ -172,6 +172,23 @@ class TestGeminiTools:
         cfg = m.calls[-1]["config"]
         assert cfg.tools  # tem function_declarations
 
+    def test_tool_result_vira_role_user_nao_tool(self):
+        # Regressão: a API do Gemini não tem role nativo pra tool_result — só
+        # aceita "user"/"model" em Content. Um role="tool" aqui passa
+        # despercebido em modelos com validação frouxa (gemini-3-flash-preview)
+        # e estoura 400 INVALID_ARGUMENT ("Role 'tool' is not supported") em
+        # modelos com validação estrita (gemini-3.8-flash). Resultado de
+        # ferramenta deve virar role="user" (mesmo tratamento do Anthropic).
+        from jangada_ai.providers.gemini import GeminiProvider
+
+        prov = GeminiProvider(model="gemini-3.8-flash")
+        call = ToolCall(id="buscar_produto", name="buscar_produto", args={})
+        msg = Message.tool_results(call.result("melatonina 5mg"))
+        assert msg.role == "tool"  # normalizado da jangada, não o nativo do provider
+
+        contents = prov._contents([msg])
+        assert contents[0].role == "user"
+
     def test_preserva_thought_signature_no_historico_multiturno(self):
         # Gemini 3.x anexa um thought_signature opaco a cada function call e o
         # exige de volta (sem alteração) quando o histórico é reenviado. A jangada

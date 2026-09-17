@@ -8,6 +8,19 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.8.2] — 2026-09-16
+
+### Fixed
+- **Gemini: `function_response` mandava `role="tool"`, que nunca existiu na API
+  do Gemini** (só aceita `role="user"`/`"model"` em `Content`). Passava
+  despercebido em modelos com validação de role frouxa (`gemini-3-flash-preview`)
+  e estourava `400 INVALID_ARGUMENT` ("Role 'tool' is not supported") em
+  modelos com validação estrita (`gemini-3.8-flash`) — qualquer `Agent`/
+  `MCPClient`/tool calling que fizesse uma segunda rodada quebrava. Corrigido
+  em `_contents()` (`providers/gemini.py`) para `role="user"` (mesmo
+  tratamento que o Anthropic já dava). Reportado por um usuário da lib —
+  obrigado! Teste de regressão em `tests/test_tools.py`.
+
 ## [1.8.1] — 2026-09-07
 
 ### Changed

@@ -41,8 +41,16 @@ verificar na web/context7 → alterar código → rodar `tests/test_<feature>.py
   `maintenance/pricing.md` (seção ARQUITETURA).
 
 ### Gemini (`providers/gemini.py`)
-- **function_response usa `role="tool"`** — convenção ATUAL do google-genai
-  (era `role="function"`, antigo). Confirmado no README oficial do python-genai.
+- ⚠️ **CORRIGIDO em 1.8.2 — a nota anterior aqui estava ERRADA.** function_response
+  do Gemini NÃO tem role nativo `"tool"` (nem `"function"`) — a API só aceita
+  `role="user"`/`"model"` em `Content`. O `_contents()` mandava `role="tool"` por
+  engano (não confirmado de fato contra a API real na época); passava
+  despercebido em modelos com validação frouxa (`gemini-3-flash-preview`) e só
+  deu 400 `INVALID_ARGUMENT` (`Role 'tool' is not supported`) num modelo com
+  validação estrita (`gemini-3.8-flash`) — reportado por um usuário da lib.
+  Resultado de ferramenta vai como `role="user"` (mesmo tratamento do
+  Anthropic). Lição: "confirmado" sem reproduzir contra a API real não é
+  confirmado — reveja a regra nº 1 no topo deste arquivo.
 - **`FunctionDeclaration` PROÍBE `additionalProperties`/`$schema`/`title`** (vêm de
   schema Pydantic) → `GeminiProvider._clean_schema` remove recursivamente.
   Confirmado: litellm#14330, google-genai#1815, ag2#2348. (Google passou a aceitar
@@ -90,8 +98,13 @@ verificar na web/context7 → alterar código → rodar `tests/test_<feature>.py
 ## O que foi VERIFICADO na web nesta base vs. INFERIDO
 
 - ✅ Verificado (com fonte): suporte MCP por provider; APIs de embeddings;
-  `role="tool"` (context7); `additionalProperties` proibido no Gemini; preços
-  principais (gpt-4.1/-5, Opus/Sonnet/Haiku, Gemini 2.5/embedding);
-  **`openai>=1.66`** (Responses API entrou na 1.66.0, 2025-03-11 — CHANGELOG).
+  `additionalProperties` proibido no Gemini; preços principais (gpt-4.1/-5,
+  Opus/Sonnet/Haiku, Gemini 2.5/embedding); **`openai>=1.66`** (Responses API
+  entrou na 1.66.0, 2025-03-11 — CHANGELOG).
 - ⚠️ NÃO verificado (confirmar): preços de modelos "2026" futuristas (gpt-5.2,
   gemini-3.x); preço `llama-3.1-8b`; Groq SDK ter `.responses`.
+- ❌ **Já foi "verificado" errado**: o `role="tool"` do Gemini pra
+  function_response estava marcado como "confirmado (context7)" nesta linha —
+  não era. Era `role="user"`. Só apareceu num relatório de bug real de usuário
+  (gemini-3.8-flash), meses depois. Corrigido em 1.8.2 — ver nota em
+  "Gemini (providers/gemini.py)" acima.

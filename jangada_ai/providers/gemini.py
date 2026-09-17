@@ -55,7 +55,13 @@ class GeminiProvider(Provider):
         for m in messages:
             if m.role == "system":
                 continue
-            role = "model" if m.role == "assistant" else "tool" if m.role == "tool" else "user"
+            # A API do Gemini só aceita role="user"/"model" em Content — não tem
+            # role nativo pra tool_result (diferente de OpenAI/Groq/Mistral).
+            # Resultado de ferramenta vai como role="user" (mesmo tratamento do
+            # Anthropic). Bug real: um role="tool" aqui passava despercebido em
+            # modelos com validação mais frouxa (ex.: gemini-3-flash-preview) e
+            # só estourava 400 em modelos com validação estrita (gemini-3.8-flash).
+            role = "model" if m.role == "assistant" else "user"
             parts = []
             if isinstance(m.content, str):
                 parts.append(types.Part(text=m.content))
