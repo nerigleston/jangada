@@ -16,6 +16,7 @@ from __future__ import annotations
 import inspect
 import re
 import time
+import warnings
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
@@ -57,6 +58,20 @@ def _merge_usage(acc: dict[str, int], usage: dict | None) -> None:
             acc[k] = acc.get(k, 0) + v
 
 
+def _warn_limit(comp: Any, max_iterations: int) -> Any:
+    """Avisa quando o loop parou por bater em max_iterations com tool_calls
+    ainda pendentes — sem isso, o `comp`/`AgentResult` devolvido passa por
+    resposta final em silêncio, quando na verdade é só o último passo do loop."""
+    if comp is not None and comp.tool_calls:
+        warnings.warn(
+            f"agente atingiu max_iterations={max_iterations} com tool_calls "
+            "pendentes; a resposta devolvida não é a final do modelo. Aumente "
+            "max_iterations se a tarefa precisar de mais rodadas.",
+            stacklevel=3,
+        )
+    return comp
+
+
 # ----------------------------- resultados -----------------------------
 
 @dataclass
@@ -69,6 +84,10 @@ class AgentResult:
     # é parcial (soma só o que tinha preço), não um total real.
     cost_complete: bool = True
     iterations: int = 0
+    # True quando o loop parou por bater em max_iterations com tool_calls
+    # ainda pendentes — `text`/`messages` NÃO são a resposta final do modelo,
+    # são o último passo do loop. Sem este campo isso passava em silêncio.
+    stopped_by_limit: bool = False
 
 
 @dataclass
@@ -223,10 +242,13 @@ class Agent:
                 break
             history.append(comp.assistant_message())
             history.append(Message.tool_results(*[self._exec_sync(c) for c in comp.tool_calls]))
+        else:
+            comp = _warn_limit(comp, self.max_iterations)
         texto = comp.text if comp else ""
         self._remember(task, texto)
         return AgentResult(text=texto, messages=history, usage=usage, cost=cost,
-                           cost_complete=cost_known, iterations=i)
+                           cost_complete=cost_known, iterations=i,
+                           stopped_by_limit=bool(comp and comp.tool_calls))
 
     def _exec_sync(self, call: Any) -> Any:
         fn = self._fns.get(call.name)
@@ -272,10 +294,13 @@ class Agent:
             history.append(comp.assistant_message())
             results = [await self._exec_async(c) for c in comp.tool_calls]
             history.append(Message.tool_results(*results))
+        else:
+            comp = _warn_limit(comp, self.max_iterations)
         texto = comp.text if comp else ""
         self._remember(task, texto)
         return AgentResult(text=texto, messages=history, usage=usage, cost=cost,
-                           cost_complete=cost_known, iterations=i)
+                           cost_complete=cost_known, iterations=i,
+                           stopped_by_limit=bool(comp and comp.tool_calls))
 
     async def _exec_async(self, call: Any) -> Any:
         if call.name in self._fns:
@@ -290,7 +315,9 @@ class Agent:
             from .mcp import _result_text
             try:
                 res = await self.mcp_client.call_tool(call.name, call.args)
-                return call.result(_result_text(res))
+                # isError=True é uma chamada MCP bem-sucedida que a tool
+                # reportou como falha — sem isso o modelo não sabe que deu erro.
+                return call.result(_result_text(res), is_error=bool(getattr(res, "isError", False)))
             except Exception as e:
                 return call.result(f"erro na tool MCP {call.name}: {e}", is_error=True)
         return call.result(f"tool desconhecida: {call.name}", is_error=True)

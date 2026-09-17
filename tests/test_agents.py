@@ -230,6 +230,75 @@ async def test_agent_arun_executa_tool_async():
     assert "coroutine" not in str(tool_msg.content)
 
 
+class _Obj:
+    def __init__(self, **kw):
+        self.__dict__.update(kw)
+
+
+class _McpIsErrorClient:
+    """MCPClient fake: call_tool 'sucede' no RPC mas a tool reporta erro
+    (isError=True) — diferente de uma exceção, que já era tratada."""
+    async def list_tools(self):
+        return []  # a tool "existe" só do lado do modelo fake; só o call_tool importa
+
+    async def call_tool(self, name, args):
+        return _Obj(content=[_Obj(text="acesso negado")], isError=True)
+
+
+async def test_agent_arun_mcp_propaga_is_error():
+    # Regressão: isError=True do MCP (chamada bem-sucedida, tool reportou
+    # falha) tem que chegar ao modelo como tool_result de erro — antes virava
+    # sucesso porque `_exec_async` não olhava `res.isError`.
+    llm = FakeLLM(answer="entendido", tool=("apagar_arquivo", {"path": "/x"}))
+    res = await Agent(llm, role="X", mcp_client=_McpIsErrorClient()).arun("apague /x")
+    tool_msg = res.messages[-1]
+    assert tool_msg.content[0].is_error is True
+    assert tool_msg.content[0].content == "acesso negado"
+
+
+class _AlwaysToolLLM:
+    """Nunca para de pedir a mesma tool — força bater em max_iterations."""
+    def __init__(self):
+        self.calls = 0
+
+    def complete(self, prompt, *, system=None, history=None, tools=None, **kw):
+        self.calls += 1
+        return Completion(text="", model="m", provider="fake",
+                          tool_calls=[ToolCall(id=f"c{self.calls}", name="f", args={})])
+
+    async def acomplete(self, *a, **k):
+        return self.complete(*a, **k)
+
+
+def _f(**kw) -> str:
+    return "ok"
+
+
+def test_agent_run_stopped_by_limit_quando_bate_no_limite():
+    # Regressão: bater em max_iterations com tool_calls pendentes passava em
+    # silêncio (sem erro, sem aviso, sem sinal no resultado).
+    llm = _AlwaysToolLLM()
+    with pytest.warns(UserWarning, match="max_iterations=2"):
+        res = Agent(llm, role="X", tools=[_f], max_iterations=2).run("tarefa")
+    assert res.stopped_by_limit is True
+    assert res.iterations == 2
+
+
+async def test_agent_arun_stopped_by_limit_quando_bate_no_limite():
+    llm = _AlwaysToolLLM()
+    with pytest.warns(UserWarning, match="max_iterations=2"):
+        res = await Agent(llm, role="X", tools=[_f], max_iterations=2).arun("tarefa")
+    assert res.stopped_by_limit is True
+
+
+def test_agent_run_stopped_by_limit_false_quando_termina_normal():
+    # Sanity: quando o modelo para de pedir tool por conta própria, o campo
+    # novo não pode acusar limite atingido.
+    llm = FakeLLM(answer="pronto")
+    res = Agent(llm, role="X").run("oi")
+    assert res.stopped_by_limit is False
+
+
 def test_agent_run_sync_rejeita_tool_async():
     """no loop síncrono, tool async vira tool_result de erro claro (não trava)."""
     async def consulta(x: int) -> str:

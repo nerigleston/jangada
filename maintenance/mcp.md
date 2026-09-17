@@ -102,3 +102,24 @@ allowlist do `mcp_toolset` migrada de `allowed_tools` (shape antigo) para
 `read_resource` aceita `str` puro (a lib ainda coage via `AnyUrl`, segue ok).
 Reverifique modelos, endpoints, headers e versões de SDK na próxima manutenção —
 ver CLAUDE.md._
+
+_Correção 2026-09-17 (4 bugs reais reportados por usuário, review manual do
+código-fonte da 1.8.2): **(1)** `run_agent`/`Agent._exec_async` ignoravam
+`res.isError` do `call_tool` — chamada MCP bem-sucedida com a tool reportando
+falha chegava ao modelo como sucesso; agora vira `is_error=True`. **(2)**
+`list_tools`/`list_resources`/`list_prompts` ignoravam `nextCursor` — servidores
+paginados devolviam só a 1ª página; agora seguem o cursor até esgotar. **(3)**
+bater em `max_iterations` com `tool_calls` pendentes passava em silêncio; agora
+emite `UserWarning` (`run_agent`) e marca `AgentResult.stopped_by_limit=True`
+(`Agent.run`/`arun`). **(4)** `MCPClient.__aenter__` não tinha `try/except` —
+uma falha real de conexão (ex.: 403 de token inválido) chega envelopada num
+`ExceptionGroup` do `anyio` ao lado de um `CancelledError` das tasks irmãs, e
+escapava crua (violava o invariante "nunca deixe erro nativo escapar" do
+`CLAUDE.md` — já visto derrubando o startup de um FastAPI). Agora converte pra
+`APIConnectionError` com a causa real, e repropaga um `CancelledError` "puro"
+(sem grupo) sem alteração. v1.8.3 — testes em `tests/test_mcp.py`/
+`tests/test_agents.py`. Ainda faltam (backlog, não corrigidos nesta passada):
+transporte SSE, `auth_token=`/`timeout=`/`ping()` no `MCPClient`, conexão
+reaproveitável, `allowed_tools` no `mcp_tools`, `MCPServer(url=)` no Gemini
+convertido automaticamente pro cliente próprio, callback de sampling completo
+(temperature/stopSequences/imagem)._

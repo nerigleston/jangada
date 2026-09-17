@@ -1,6 +1,9 @@
 """MCP: remoto (URL) em Anthropic/OpenAI/Groq; client-side (sessão) no Gemini."""
 from __future__ import annotations
 
+import asyncio
+import contextlib
+
 import pytest
 
 from jangada_ai import MCPServer
@@ -186,18 +189,67 @@ async def test_run_agent_loop_mcp():
     assert llm.seen_tools[0].name == "roll_dice"   # tools vieram do MCP (list_tools)
 
 
+class _FakeMCPIsError:
+    """call_tool 'sucede' no RPC mas a tool reporta erro (isError=True) —
+    diferente de uma exceção, que já era tratada."""
+    async def list_tools(self):
+        return [_Obj(name="dividir", description="divide",
+                     inputSchema={"type": "object", "properties": {}})]
+
+    async def call_tool(self, name, args):
+        return _Obj(content=[_Obj(text="divisão por zero")], isError=True)
+
+
+class _RecordingAgentLLM:
+    """Sempre pede a tool; grava se o tool_result que voltou veio marcado como erro."""
+    def __init__(self):
+        self.calls = 0
+        self.last_history = None
+
+    async def acomplete(self, prompt, *, history=None, system=None, tools=None):
+        self.calls += 1
+        self.last_history = history
+        return Completion(text="", model="m", provider="fake",
+                          tool_calls=[ToolCall(id="c1", name="dividir", args={})])
+
+
+async def test_run_agent_propaga_is_error_do_mcp():
+    # Regressão: isError=True do MCP (chamada bem-sucedida, tool reportou falha)
+    # tem que chegar ao modelo como tool_result de erro — antes virava sucesso.
+    from jangada_ai.mcp import run_agent
+
+    llm = _RecordingAgentLLM()
+    with pytest.warns(UserWarning, match="max_iterations"):
+        await run_agent(llm, "divida", client=_FakeMCPIsError(), max_iterations=1)
+    tool_result_msg = llm.last_history[-1]
+    assert tool_result_msg.role == "tool"
+    assert tool_result_msg.content[0].is_error is True
+    assert tool_result_msg.content[0].content == "divisão por zero"
+
+
+async def test_run_agent_avisa_no_limite_de_iteracoes():
+    # Regressão: bater em max_iterations com tool_calls pendentes não pode
+    # passar em silêncio.
+    from jangada_ai.mcp import run_agent
+
+    llm = _FakeAgentLLM()  # sempre pede a tool na 1ª chamada; aqui nunca teria a 2ª
+    with pytest.warns(UserWarning, match="max_iterations=1"):
+        comp = await run_agent(llm, "role uns dados", client=_FakeMCP(), max_iterations=1)
+    assert comp.tool_calls  # é o passo do meio do loop, não a resposta final
+
+
 # ----------------- recursos novos do MCPClient (resources/prompts/roots/sampling) -----------------
 
 
 class _FakeSession:
     """Sessão MCP fake: ecoa resources/prompts; sem rede."""
-    async def list_resources(self):
+    async def list_resources(self, cursor=None):
         return _Obj(resources=[_Obj(uri="file:///guia.md", name="guia")])
 
     async def read_resource(self, uri):
         return _Obj(contents=[_Obj(text="conteúdo do "), _Obj(text=str(uri)), _Obj(text="", blob=b"x")])
 
-    async def list_prompts(self):
+    async def list_prompts(self, cursor=None):
         return _Obj(prompts=[_Obj(name="revisar")])
 
     async def get_prompt(self, name, arguments=None):
@@ -222,6 +274,102 @@ async def test_prompt_messages_vira_messages_da_jangada():
     assert [m.role for m in msgs] == ["system", "user"]
     assert msgs[0].content == "seja crítico"
     assert "revisar:" in msgs[1].content
+
+
+# ----------------- paginação (nextCursor) -----------------
+
+class _PaginatedSession:
+    """3 páginas de tools/resources/prompts (2 itens, 2 itens, 1 item) — segue
+    o mesmo shape do SDK real (PaginatedResult.nextCursor)."""
+    PAGES = [["a", "b"], ["c", "d"], ["e"]]
+
+    async def list_tools(self, cursor=None):
+        return self._page(cursor, "tools")
+
+    async def list_resources(self, cursor=None):
+        return self._page(cursor, "resources")
+
+    async def list_prompts(self, cursor=None):
+        return self._page(cursor, "prompts")
+
+    def _page(self, cursor, attr):
+        i = int(cursor) if cursor else 0
+        proximo = str(i + 1) if i + 1 < len(self.PAGES) else None
+        itens = [_Obj(name=n) for n in self.PAGES[i]]
+        return _Obj(**{attr: itens, "nextCursor": proximo})
+
+
+@pytest.mark.parametrize("metodo", ["list_tools", "list_resources", "list_prompts"])
+async def test_paginacao_segue_nextcursor_ate_esgotar(metodo):
+    # Regressão: list_tools/list_resources/list_prompts ignoravam nextCursor e
+    # só devolviam a 1ª página — servidores com muitas tools ficavam incompletos.
+    from jangada_ai.mcp import MCPClient
+    mcp = MCPClient("http://x")
+    mcp._session = _PaginatedSession()
+    itens = await getattr(mcp, metodo)()
+    assert [it.name for it in itens] == ["a", "b", "c", "d", "e"]
+
+
+# ----------------- __aenter__: erro de conexão não pode escapar cru -----------------
+
+class _FakeExceptionGroup(Exception):
+    """Fake de ExceptionGroup: só precisa do atributo `.exceptions` (a lib
+    descasca por duck typing, não por isinstance — funciona no 3.10 sem o
+    ExceptionGroup nativo)."""
+    def __init__(self, exceptions):
+        super().__init__("grupo")
+        self.exceptions = exceptions
+
+
+class _HTTPStatusErrorFake(Exception):
+    def __init__(self, status_code):
+        super().__init__(f"HTTP {status_code}")
+        self.response = _Obj(status_code=status_code)
+
+
+async def test_aenter_converte_exceptiongroup_em_erro_da_lib(monkeypatch):
+    # Regressão: uma falha real (ex.: 403 de token inválido) chega envelopada
+    # num ExceptionGroup ao lado de um CancelledError das tasks irmãs — um
+    # `except Exception` comum não pega isso e o erro cru escapava (já visto
+    # derrubando o startup de um FastAPI).
+    pytest.importorskip("mcp")
+    from jangada_ai.errors import APIConnectionError
+    from jangada_ai.mcp import MCPClient
+
+    grupo = _FakeExceptionGroup([asyncio.CancelledError(), _HTTPStatusErrorFake(403)])
+
+    @contextlib.asynccontextmanager
+    async def _quebra(*a, **kw):
+        raise grupo
+        yield  # pragma: no cover
+
+    monkeypatch.setattr("mcp.client.streamable_http.streamablehttp_client", _quebra)
+
+    mcp_client = MCPClient("https://mcp.exemplo/mcp")
+    with pytest.raises(APIConnectionError, match="HTTP 403") as exc_info:
+        async with mcp_client:
+            pass
+    assert exc_info.value.status_code == 403
+    assert exc_info.value.original is grupo
+
+
+async def test_aenter_repropaga_cancellederror_puro_sem_grupo(monkeypatch):
+    # Um CancelledError "puro" (cancelamento genuíno vindo de fora, sem causa
+    # real agrupada) não deve ser convertido — é cancelamento cooperativo real.
+    pytest.importorskip("mcp")
+    from jangada_ai.mcp import MCPClient
+
+    @contextlib.asynccontextmanager
+    async def _cancela(*a, **kw):
+        raise asyncio.CancelledError()
+        yield  # pragma: no cover
+
+    monkeypatch.setattr("mcp.client.streamable_http.streamablehttp_client", _cancela)
+
+    mcp_client = MCPClient("https://mcp.exemplo/mcp")
+    with pytest.raises(asyncio.CancelledError):
+        async with mcp_client:
+            pass
 
 
 def test_to_root_normaliza_caminho_e_tupla():

@@ -8,6 +8,30 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.8.3] — 2026-09-17
+
+### Fixed
+- **`run_agent`/`Agent` (MCP): 4 bugs reais** encontrados numa revisão externa
+  do código-fonte da 1.8.2 (agradecemos o report detalhado!):
+  - `isError=True` do resultado de uma tool MCP (chamada bem-sucedida, mas a
+    tool reportou falha) era tratado como sucesso — o modelo nunca sabia que
+    a tool falhou. Agora vira `is_error=True` no tool_result, em
+    `run_agent` **e** `Agent._exec_async`.
+  - `MCPClient.list_tools`/`list_resources`/`list_prompts` ignoravam
+    `nextCursor` — servidores com muitas tools/resources/prompts (paginados)
+    devolviam só a 1ª página, em silêncio. Agora seguem o cursor até esgotar.
+  - Bater em `max_iterations` com `tool_calls` ainda pendentes devolvia a
+    resposta parcial sem nenhum sinal de que não era a final. `run_agent`
+    agora emite `UserWarning`; `Agent.run`/`arun` também marcam o novo campo
+    **`AgentResult.stopped_by_limit`**.
+  - `MCPClient.__aenter__` não tinha `try/except` — uma falha real de conexão
+    (ex.: HTTP 403 de token inválido) chega envelopada num `ExceptionGroup` do
+    `anyio` ao lado de um `CancelledError` das tasks irmãs, e escapava crua
+    (já visto derrubando o startup de um FastAPI). Agora converte para
+    `APIConnectionError` com a causa real (`status_code`/mensagem); um
+    `CancelledError` "puro" (cancelamento legítimo, sem causa agrupada)
+    continua sendo repropagado sem alteração.
+
 ## [1.8.2] — 2026-09-16
 
 ### Fixed

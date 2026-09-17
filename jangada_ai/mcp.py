@@ -43,6 +43,38 @@ def split_mcp(mcp_servers: Any) -> tuple[list[MCPServer], list[Any]]:
 # suportado nos 4), diferente do MCP nativo (server-side / sessão).
 
 
+def _connection_error(exc: BaseException) -> "APIConnectionError":  # noqa: F821
+    """Descasca ExceptionGroup (anyio agrupa a falha real com o CancelledError
+    das tasks irmãs) até achar a causa de verdade — geralmente o que carrega o
+    status HTTP real (ex.: 403 de um token inválido) — e devolve um erro claro
+    da própria lib em vez do erro cru do transporte."""
+    from .errors import APIConnectionError
+
+    vistos: set[int] = set()
+    fila: list[BaseException] = [exc]
+    causa: BaseException = exc
+    status: int | None = None
+    while fila:
+        atual = fila.pop()
+        if id(atual) in vistos:
+            continue
+        vistos.add(id(atual))
+        sub = getattr(atual, "exceptions", None)  # ExceptionGroup (3.11+ ou backport)
+        if sub:
+            fila.extend(sub)
+            continue
+        causa = atual
+        resp = getattr(atual, "response", None)
+        status = getattr(resp, "status_code", None) or getattr(atual, "status_code", None)
+        if status is not None:
+            break
+    detalhe = f"HTTP {status}" if status is not None else (str(causa) or type(causa).__name__)
+    return APIConnectionError(
+        f"falha ao conectar no servidor MCP: {detalhe}",
+        provider="mcp", status_code=status, original=exc,
+    )
+
+
 class MCPClient:
     """Cliente MCP da jangada (async). Conecta por URL (streamable-http) ou
     stdio (subprocesso). Em cima do pacote oficial `mcp` — `pip install "jangada-ai[mcp]"`.
@@ -121,17 +153,31 @@ class MCPClient:
             raise ImportError('Instale: pip install "jangada-ai[mcp]"') from exc
 
         self._stack = AsyncExitStack()
-        if self.url:
-            from mcp.client.streamable_http import streamablehttp_client
-            read, write, *_ = await self._stack.enter_async_context(
-                streamablehttp_client(self.url, headers=self.headers))
-        else:
-            from mcp.client.stdio import StdioServerParameters, stdio_client
-            params = StdioServerParameters(command=self.command, args=self.args, env=self.env)
-            read, write = await self._stack.enter_async_context(stdio_client(params))
-        self._session = await self._stack.enter_async_context(
-            ClientSession(read, write, **self._session_callbacks()))
-        await self._session.initialize()
+        try:
+            if self.url:
+                from mcp.client.streamable_http import streamablehttp_client
+                read, write, *_ = await self._stack.enter_async_context(
+                    streamablehttp_client(self.url, headers=self.headers))
+            else:
+                from mcp.client.stdio import StdioServerParameters, stdio_client
+                params = StdioServerParameters(command=self.command, args=self.args, env=self.env)
+                read, write = await self._stack.enter_async_context(stdio_client(params))
+            self._session = await self._stack.enter_async_context(
+                ClientSession(read, write, **self._session_callbacks()))
+            await self._session.initialize()
+        except BaseException as exc:
+            # O transporte (streamable-http/stdio) roda em task groups do anyio:
+            # uma falha real (ex.: 403 de token inválido) chega envelopada num
+            # ExceptionGroup, às vezes ao lado de um CancelledError da própria
+            # anyio cancelando as tasks irmãs — um `except Exception` comum não
+            # pega isso (CancelledError é BaseException) e o erro cru escapava
+            # (já visto derrubando o startup de um FastAPI). Convertemos pra um
+            # erro claro da lib; um CancelledError "puro" (cancelamento vindo de
+            # fora, sem causa real agrupada) é sempre repropagado, intacto.
+            await self._stack.aclose()
+            if isinstance(exc, Exception) or getattr(exc, "exceptions", None):
+                raise _connection_error(exc) from exc
+            raise
         return self
 
     async def __aexit__(self, *exc: Any) -> None:
@@ -139,16 +185,28 @@ class MCPClient:
             await self._stack.aclose()
         self._session = None
 
+    async def _paginated(self, list_fn: Any, attr: str) -> list[Any]:
+        """Segue `nextCursor` até esgotar as páginas — sem isso, servidores com
+        muitas tools/resources/prompts devolvem só a 1ª página em silêncio."""
+        itens: list[Any] = []
+        cursor: str | None = None
+        while True:
+            res = await list_fn(cursor)
+            itens.extend(getattr(res, attr))
+            cursor = getattr(res, "nextCursor", None)
+            if not cursor:
+                return itens
+
     # ---- Tools ----
     async def list_tools(self) -> Any:
-        return (await self._session.list_tools()).tools
+        return await self._paginated(self._session.list_tools, "tools")
 
     async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
         return await self._session.call_tool(name, arguments)
 
     # ---- Resources (dados/contexto que o server expõe) ----
     async def list_resources(self) -> Any:
-        return (await self._session.list_resources()).resources
+        return await self._paginated(self._session.list_resources, "resources")
 
     async def read_resource(self, uri: Any) -> Any:
         return await self._session.read_resource(uri)
@@ -161,7 +219,7 @@ class MCPClient:
 
     # ---- Prompts (templates reutilizáveis que o server expõe) ----
     async def list_prompts(self) -> Any:
-        return (await self._session.list_prompts()).prompts
+        return await self._paginated(self._session.list_prompts, "prompts")
 
     async def get_prompt(self, name: str, arguments: dict[str, str] | None = None) -> Any:
         return await self._session.get_prompt(name, arguments)
@@ -297,6 +355,8 @@ async def run_agent(
             ans = await run_agent(llm, "Role uns dados", client=mcp)
             print(ans.text)
     """
+    import warnings
+
     from .message import Message
 
     tools = await mcp_tools(client)
@@ -310,9 +370,21 @@ async def run_agent(
         for call in comp.tool_calls:
             try:
                 res = await client.call_tool(call.name, call.args)
-                results.append(call.result(_result_text(res)))
+                # isError=True é uma chamada MCP BEM-SUCEDIDA que a tool
+                # reportou como falha — sem isso o modelo recebe o erro como
+                # se fosse resultado normal e não tem como reagir de propósito.
+                results.append(call.result(_result_text(res), is_error=bool(getattr(res, "isError", False))))
             except Exception as e:  # erro vira tool_result p/ o modelo reagir
                 results.append(call.result(f"erro ao executar a tool: {e}", is_error=True))
         history.append(comp.assistant_message())
         history.append(Message.tool_results(*results))
-    return comp  # atingiu o limite de iterações
+    # Atingiu max_iterations com tool_calls ainda pendentes: o `comp` devolvido
+    # não é a resposta final do modelo, é o último passo do loop — sem aviso,
+    # isso passa por resposta normal em silêncio.
+    warnings.warn(
+        f"run_agent atingiu max_iterations={max_iterations} com tool_calls pendentes; "
+        "a resposta devolvida não é necessariamente a final. Aumente max_iterations "
+        "se a tarefa precisar de mais rodadas.",
+        stacklevel=2,
+    )
+    return comp
