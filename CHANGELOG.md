@@ -8,6 +8,19 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.8.8] — 2026-09-17
+
+### Fixed
+- **`MCPClient._conectar_com_cooldown`: 2ª regressão no cooldown — o
+  timestamp cacheado era de ANTES da tentativa, não de quando ela falhou.**
+  Se `connect()`/`reconnect()` demorasse mais que o próprio
+  `_RECONEXAO_COOLDOWN_S` (caso real: tentativa de ~30s vs cooldown de 5s), o
+  cache já nascia "expirado" pro próximo da fila, que tentava de novo (e
+  esperava os mesmos ~30s) em vez de reaproveitar o erro. Reproduzido: 5
+  chamadas simultâneas com tentativa de 0,6s e cooldown de 0,1s geravam 5
+  tentativas em vez de 1. Corrigido: o timestamp agora é capturado depois de
+  `fn()` falhar, não antes de chamá-lo.
+
 ## [1.8.7] — 2026-09-17
 
 ### Fixed

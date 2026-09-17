@@ -304,3 +304,22 @@ vez de tentar usar uma sessão que não existe. v1.8.7 — teste
 (verificado falhando contra a condição da 1.8.6 antes do fix, com
 `asyncio.sleep(0)`/`asyncio.sleep(0.01)` forçando o entrelaçamento real das 5
 chamadas — sem yields de verdade, o cenário nem chega a acontecer)._
+
+_Correção 2026-09-17g (mesmo usuário, achou uma SEGUNDA regressão no próprio
+cooldown, agora na 1.8.7 — lição reforçada: todo fix envolvendo timestamp de
+falha precisa de teste com a tentativa demorando de verdade, não só falhando
+rápido): `_conectar_com_cooldown` guardava `agora = loop.time()` capturado
+ANTES de chamar `fn()` (`connect`/`reconnect`), e usava esse MESMO timestamp
+como "quando a falha aconteceu" no cache. Se `fn()` demorasse mais que o
+próprio cooldown (caso real: tentativa de conexão de ~30s vs cooldown de 5s),
+o cache já nascia "expirado" pro próximo da fila — que então tentava
+`fn()` de novo, esperando os mesmos ~30s, e assim por diante (bug
+reproduzido pelo usuário: 5 chamadas simultâneas, tentativa de 0,6s vs
+cooldown de 0,1s → 5 tentativas de ~0,6s cada, ~3s total, em vez de 1
+tentativa + 4 reaproveitando o cache). Corrigido: o timestamp cacheado agora
+é capturado DEPOIS de `fn()` falhar (`loop.time()` de novo, dentro do
+`except`), não reaproveitado do início da tentativa. v1.8.8 — testes
+`test_reconexao_lenta_ainda_usa_cooldown_com_chamadas_concorrentes` (caminho
+de reconexão) e `test_conexao_inicial_lenta_ainda_usa_cooldown_com_chamadas_concorrentes`
+(caminho da 1ª conexão) — ambos verificados falhando (`5 == 1`) contra o
+código da 1.8.7 antes do fix._

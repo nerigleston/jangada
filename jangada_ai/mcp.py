@@ -316,16 +316,22 @@ class MCPClient:
         chamadas concorrentes que esperaram a vez no lock empilhariam N
         tentativas de timeout completo, uma depois da outra (caso real visto
         com 5 chamadas e timeout de 30s: a 5ª esperava ~150s pra falhar)."""
-        agora = asyncio.get_running_loop().time()
+        loop = asyncio.get_running_loop()
         if self._ultimo_erro_conexao is not None:
             quando, erro = self._ultimo_erro_conexao
-            if agora - quando < _RECONEXAO_COOLDOWN_S:
+            if loop.time() - quando < _RECONEXAO_COOLDOWN_S:
                 raise erro
         try:
             await fn()
             self._ultimo_erro_conexao = None
         except Exception as exc:
-            self._ultimo_erro_conexao = (agora, exc)
+            # o timestamp tem que ser do momento em que fn() FALHOU, não de
+            # antes de chamá-lo — se a tentativa (fn()) demorar mais que o
+            # próprio cooldown, um timestamp "de antes" nasceria expirado, e
+            # cada chamada em fila voltaria a tentar de novo (bug real: 5
+            # chamadas com tentativa de 0,6s e cooldown de 0,1s geravam 5
+            # tentativas de ~0,6s cada, não 1).
+            self._ultimo_erro_conexao = (loop.time(), exc)
             raise
 
     async def _call(self, metodo: str, *args: Any, **kwargs: Any) -> Any:

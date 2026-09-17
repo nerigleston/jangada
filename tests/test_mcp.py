@@ -767,6 +767,65 @@ async def test_reconexao_usa_cooldown_para_nao_reconectar_em_fila(monkeypatch):
     assert len(tentativas) == 1   # ainda no cooldown -- não tentou de novo
 
 
+async def test_reconexao_lenta_ainda_usa_cooldown_com_chamadas_concorrentes(monkeypatch):
+    # Regressão real: o timestamp cacheado era de ANTES de chamar fn()
+    # (connect/reconnect), não do momento em que fn() FALHOU -- se a
+    # tentativa demorasse mais que o próprio cooldown (caso real: timeout de
+    # 30s vs cooldown de 5s), o cache já nascia "expirado" pro próximo da
+    # fila, que tentava reconectar de novo. Aqui: tentativa de 0,6s vs
+    # cooldown de 0,1s (mesma proporção, mais rápido pro teste).
+    import jangada_ai.mcp as mcp_mod
+
+    monkeypatch.setattr(mcp_mod, "_RECONEXAO_COOLDOWN_S", 0.1)
+
+    tentativas = []
+
+    class _SessaoQuebrada:
+        async def call_tool(self, name, args):
+            await asyncio.sleep(0)
+            raise ConnectionError("caiu")
+
+    mcp = mcp_mod.MCPClient("https://x", keep_alive=True)
+    mcp._session = _SessaoQuebrada()
+
+    async def _reconnect_lento_e_falho():
+        tentativas.append(1)
+        await asyncio.sleep(0.6)   # mais lento que o cooldown
+        raise RuntimeError("servidor fora do ar")
+
+    mcp.reconnect = _reconnect_lento_e_falho
+
+    resultados = await asyncio.gather(
+        *[mcp.call_tool("f", {}) for _ in range(5)], return_exceptions=True
+    )
+    assert len(tentativas) == 1   # só 1 tentativa de verdade
+    assert all(isinstance(r, RuntimeError) for r in resultados)
+
+
+async def test_conexao_inicial_lenta_ainda_usa_cooldown_com_chamadas_concorrentes(monkeypatch):
+    # Mesma regressão, mas no caminho da 1ª conexão (self._session nunca
+    # setado), não no de reconexão.
+    import jangada_ai.mcp as mcp_mod
+
+    monkeypatch.setattr(mcp_mod, "_RECONEXAO_COOLDOWN_S", 0.1)
+
+    tentativas = []
+    mcp = mcp_mod.MCPClient("https://x", keep_alive=True)
+
+    async def _connect_lento_e_falho():
+        tentativas.append(1)
+        await asyncio.sleep(0.6)
+        raise RuntimeError("servidor fora do ar")
+
+    mcp.connect = _connect_lento_e_falho
+
+    resultados = await asyncio.gather(
+        *[mcp.list_tools() for _ in range(5)], return_exceptions=True
+    )
+    assert len(tentativas) == 1
+    assert all(isinstance(r, RuntimeError) for r in resultados)
+
+
 async def test_reconexao_tenta_de_novo_apos_cooldown_expirar(monkeypatch):
     import jangada_ai.mcp as mcp_mod
 
