@@ -798,6 +798,44 @@ async def test_reconexao_tenta_de_novo_apos_cooldown_expirar(monkeypatch):
     assert len(tentativas) == 2   # cooldown expirou -- tentou de novo
 
 
+async def test_keep_alive_reconexao_falha_todas_recebem_erro_de_conexao_nao_attributeerror(monkeypatch):
+    # Regressão real: reconnect() chama aclose() (zera self._session) ANTES
+    # de connect() falhar. As chamadas que só esperavam a vez no lock
+    # comparavam self._session (agora None) contra a sessão antiga
+    # (não-None) -- False -- e pulavam o _conectar_com_cooldown direto pro
+    # getattr(None, metodo), estourando AttributeError em vez do erro de
+    # conexão real. Reproduzido: 5 chamadas simultâneas com o servidor fora
+    # do ar geravam 1 APIConnectionError + 4 AttributeError.
+    import jangada_ai.mcp as mcp_mod
+    from jangada_ai.errors import APIConnectionError
+
+    monkeypatch.setattr(mcp_mod, "_RECONEXAO_COOLDOWN_S", 10.0)
+
+    tentativas = []
+
+    class _SessaoQuebrada:
+        async def call_tool(self, name, args):
+            await asyncio.sleep(0)   # yield real -- dá tempo das 5 chamadas tentarem antes de qualquer reconexão terminar
+            raise ConnectionError("caiu")
+
+    mcp = mcp_mod.MCPClient("https://x", keep_alive=True)
+    mcp._session = _SessaoQuebrada()
+
+    async def _reconnect_falha():
+        tentativas.append(1)
+        await asyncio.sleep(0.01)   # simula o tempo real de tentar conectar
+        await mcp.aclose()          # zera self._session ANTES de falhar -- igual o reconnect() real
+        raise APIConnectionError("servidor fora do ar", provider="mcp")
+
+    mcp.reconnect = _reconnect_falha
+
+    resultados = await asyncio.gather(
+        *[mcp.call_tool("f", {}) for _ in range(5)], return_exceptions=True
+    )
+    assert len(tentativas) == 1   # só 1 tentativa de conexão de verdade
+    assert all(isinstance(r, APIConnectionError) for r in resultados)   # nenhum AttributeError
+
+
 async def test_keep_alive_nao_reconecta_em_erro_de_logica_da_tool():
     # Erro de LÓGICA da tool (não de transporte) não pode disparar reconexão —
     # isso dobraria uma chamada com efeito colateral de verdade.

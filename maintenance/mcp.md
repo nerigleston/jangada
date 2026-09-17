@@ -283,3 +283,24 @@ Gemini, não bug):_
   tools — ver `maintenance/CLAUDE.md`, seção Gemini. Corrigida com
   `ServerError` (entra no retry/fallback já existentes) em vez de devolver
   o `Completion` vazio como se fosse resposta final. v1.8.6._
+
+_Correção 2026-09-17f (mesmo usuário, achou uma REGRESSÃO no próprio fix do
+cooldown da 1.8.6 — lição: todo fix de corrida precisa de teste com falha de
+verdade na reconexão, não só sucesso): quando a reconexão falhava de verdade
+(servidor fora do ar), `reconnect()` chama `aclose()` — que zera
+`self._session` — ANTES de `connect()` falhar. As chamadas que só esperavam
+a vez no `_lock` comparavam `self._session` (agora `None`) contra a sessão
+antiga que ELAS usaram (`sessao`, não-`None`) — a comparação dava `False`,
+então elas pulavam o `_conectar_com_cooldown` (que repropagaria o erro
+certo) e caíam direto no `getattr(self._session, metodo)` com `_session =
+None`, estourando `AttributeError` em vez do `APIConnectionError` real.
+Reproduzido: 5 chamadas simultâneas com o servidor fora do ar geravam 1
+`APIConnectionError` + 4 `AttributeError`. Corrigido: a condição agora é
+`self._session is sessao or self._session is None` — o segundo caso cobre
+"a reconexão de outra chamada acabou de falhar e zerou `_session`", levando
+a chamada para o `_conectar_com_cooldown` (que repropaga o erro em cache) em
+vez de tentar usar uma sessão que não existe. v1.8.7 — teste
+`test_keep_alive_reconexao_falha_todas_recebem_erro_de_conexao_nao_attributeerror`
+(verificado falhando contra a condição da 1.8.6 antes do fix, com
+`asyncio.sleep(0)`/`asyncio.sleep(0.01)` forçando o entrelaçamento real das 5
+chamadas — sem yields de verdade, o cenário nem chega a acontecer)._

@@ -8,6 +8,21 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.8.7] — 2026-09-17
+
+### Fixed
+- **`MCPClient(keep_alive=True)`: regressão no fix de cooldown da 1.8.6 —
+  `AttributeError` em vez de `APIConnectionError` quando a reconexão falhava
+  de verdade.** `reconnect()` chama `aclose()` (zera `self._session`) ANTES
+  de `connect()` falhar. As chamadas que só esperavam a vez no lock
+  comparavam `self._session` (agora `None`) contra a sessão antiga que elas
+  mesmas usaram — a comparação dava `False`, então caíam direto no
+  `getattr(self._session, metodo)` com `_session=None` em vez de passar pelo
+  `_conectar_com_cooldown` (que repropagaria o erro certo). Reproduzido: 5
+  chamadas simultâneas com o servidor fora do ar geravam 1
+  `APIConnectionError` + 4 `AttributeError`. Agora a condição também cobre
+  `self._session is None`.
+
 ## [1.8.6] — 2026-09-17
 
 ### Fixed

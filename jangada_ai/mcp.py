@@ -354,7 +354,15 @@ class MCPClient:
             if not self.keep_alive or not _parece_erro_de_conexao(exc):
                 raise
             async with self._lock:
-                if self._session is sessao:   # ninguém reconectou ainda (a partir DESSA sessão)
+                # ninguém reconectou ainda a partir DESSA sessão (`is sessao`)
+                # OU a reconexão de outra chamada acabou de falhar e zerou
+                # `_session` (`is None`, via `aclose()` dentro de `reconnect()`)
+                # -- sem o segundo caso, quem só esperou o lock cairia no
+                # getattr(None, metodo) em vez de repropagar o erro real via
+                # `_conectar_com_cooldown` (regressão real: 5 chamadas com o
+                # servidor fora do ar geravam 1 APIConnectionError + 4
+                # AttributeError em vez de 5 APIConnectionError).
+                if self._session is sessao or self._session is None:
                     await self._conectar_com_cooldown(self.reconnect)
             return await getattr(self._session, metodo)(*args, **kwargs)
 
