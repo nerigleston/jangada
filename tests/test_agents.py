@@ -369,6 +369,25 @@ def test_agent_run_tool_trace_registra_chamadas_normais():
     assert res.tool_trace[0]["is_error"] is False
 
 
+async def test_agent_arun_mcp_tools_cache_pula_list_tools():
+    # mcp_tools_cache evita relistar as tools do MCP em toda chamada de arun
+    # (ex.: um chatbot chamando arun por mensagem).
+    class _ClientSemListTools:
+        async def list_tools(self):
+            raise AssertionError("não devia chamar list_tools com mcp_tools_cache=")
+
+        async def call_tool(self, name, args):
+            return type("R", (), {"content": [type("C", (), {"text": "ok"})()], "isError": False})()
+
+    from jangada_ai.tools import Tool
+    cache = [Tool(name="ler", description="", parameters={"type": "object", "properties": {}})]
+
+    llm = FakeLLM(answer="pronto", tool=("ler", {}))
+    res = await Agent(llm, role="X", mcp_client=_ClientSemListTools(), mcp_tools_cache=cache).arun("vai")
+    assert res.text == "pronto"
+    assert [t.name for t in llm.seen_tools] == ["ler"]
+
+
 async def test_agent_arun_mcp_allowed_tools_filtra():
     class _MultiToolMCP:
         async def list_tools(self):

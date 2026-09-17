@@ -135,6 +135,10 @@ class Agent:
     `mcp_allowed_tools` restringe quais tools do MCP ficam visíveis. `on_tool_call`/
     `on_tool_result` (sync ou async no `arun`; só sync no `run`) rodam a cada tool
     call (function ou MCP) — se `on_tool_call` devolver `False`, a chamada é vetada.
+    `mcp_tools_cache` pula o `list_tools()` do MCP (e o round-trip que ele faz) toda
+    vez que `arun`/`astream` roda — liste uma vez com `await mcp_tools(mcp_client)`
+    e passe aqui; sem isso, cada chamada relista as tools do zero (mesmo com
+    `keep_alive=True` no `MCPClient`, que só evita reabrir a CONEXÃO).
     """
 
     def __init__(
@@ -147,6 +151,7 @@ class Agent:
         tools: list[Callable[..., Any]] | None = None,
         mcp_client: Any = None,
         mcp_allowed_tools: list[str] | None = None,
+        mcp_tools_cache: list[Any] | None = None,
         on_tool_call: Callable[..., Any] | None = None,
         on_tool_result: Callable[..., Any] | None = None,
         memory: Any = None,
@@ -158,6 +163,7 @@ class Agent:
         self.backstory = backstory
         self.mcp_client = mcp_client
         self.mcp_allowed_tools = mcp_allowed_tools
+        self.mcp_tools_cache = mcp_tools_cache
         self.on_tool_call = on_tool_call
         self.on_tool_result = on_tool_result
         self.memory = memory
@@ -231,6 +237,14 @@ class Agent:
     def _remember(self, task: str, resposta: str) -> None:
         if self.memory is not None and resposta:
             self.memory.remember(f"[{self.role}] Tarefa: {task}\nResposta: {resposta}")
+
+    async def _mcp_agent_tools(self) -> list[Any]:
+        if self.mcp_client is None:
+            return []
+        if self.mcp_tools_cache is not None:
+            return self.mcp_tools_cache
+        from .mcp import mcp_tools
+        return await mcp_tools(self.mcp_client, allowed_tools=self.mcp_allowed_tools)
 
     # --- execução sync (function tools) ---
     def run(
@@ -307,10 +321,7 @@ class Agent:
         self, task: str, *, context: str | None = None,
         history: list[Message] | None = None,
     ) -> AgentResult:
-        tools = list(self._tools)
-        if self.mcp_client is not None:
-            from .mcp import mcp_tools
-            tools += await mcp_tools(self.mcp_client, allowed_tools=self.mcp_allowed_tools)
+        tools = list(self._tools) + await self._mcp_agent_tools()
         history = self._initial_history(task, context, history)
         usage: dict[str, int] = {}
         cost = 0.0
@@ -389,10 +400,7 @@ class Agent:
         final, ela é emitida incrementalmente via `llm.astream`. Se o agente não
         tem tools, streama direto, sem chamada extra.
         """
-        tools = list(self._tools)
-        if self.mcp_client is not None:
-            from .mcp import mcp_tools
-            tools += await mcp_tools(self.mcp_client, allowed_tools=self.mcp_allowed_tools)
+        tools = list(self._tools) + await self._mcp_agent_tools()
         hist = self._initial_history(task, context, history)
         if tools:  # resolve as tool-calls antes de streamar a resposta final
             for _ in range(1, self.max_iterations + 1):

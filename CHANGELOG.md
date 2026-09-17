@@ -8,6 +8,26 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.8.5] — 2026-09-17
+
+### Fixed
+- **`MCPClient._paginated`: o limite defensivo de 10.000 páginas da 1.8.4
+  truncava a lista em SILÊNCIO ao ser atingido** — exatamente o bug original
+  de paginação (pré-1.8.3), só que disfarçado atrás do limite novo. Agora
+  bater no limite sem esgotar o `nextCursor` emite um `UserWarning`.
+- **`MCPClient` com `keep_alive=True`: reconexão concorrente sem lock.**
+  Várias chamadas concorrentes que percebiam a conexão caída ao mesmo tempo
+  disparavam reconnects concorrentes (cada um fechando/reabrindo a conexão por
+  cima do outro). Agora um `asyncio.Lock` + double-check garante que só a
+  primeira chamada reconecta de verdade; as demais esperam e reaproveitam a
+  sessão nova.
+
+### Added
+- **`run_agent(..., tools=)`**: pula o `list_tools()` do MCP (e o round-trip)
+  quando a lista já foi listada antes — evita relistar as tools em toda
+  chamada (ex.: um chatbot chamando `run_agent` por mensagem).
+- **`Agent(..., mcp_tools_cache=)`**: mesma ideia para `Agent.arun`/`astream`.
+
 ## [1.8.4] — 2026-09-17
 
 ### Fixed

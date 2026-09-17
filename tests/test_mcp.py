@@ -656,6 +656,39 @@ async def test_keep_alive_reconecta_uma_vez_em_erro_de_conexao():
     assert await mcp.call_tool("f", {}) == "ok"
 
 
+async def test_keep_alive_reconecta_so_uma_vez_com_chamadas_concorrentes():
+    # Regressão: N chamadas concorrentes que percebem a conexão caída ao mesmo
+    # tempo não podem disparar N reconnects (cada um fechando/reabrindo por
+    # cima do outro) -- só a primeira reconecta de verdade; as outras esperam
+    # o lock e reaproveitam a sessão nova.
+    from jangada_ai.mcp import MCPClient
+
+    reconectou = 0
+
+    class _SessaoQuebrada:
+        async def call_tool(self, name, args):
+            raise ConnectionError("caiu")
+
+    class _SessaoOk:
+        async def call_tool(self, name, args):
+            return "ok"
+
+    mcp = MCPClient("https://x", keep_alive=True)
+    mcp._session = _SessaoQuebrada()
+
+    async def _reconnect():
+        nonlocal reconectou
+        reconectou += 1
+        await asyncio.sleep(0.01)   # simula o tempo real de reconectar
+        mcp._session = _SessaoOk()
+        return mcp
+
+    mcp.reconnect = _reconnect
+    resultados = await asyncio.gather(*[mcp.call_tool("f", {}) for _ in range(5)])
+    assert resultados == ["ok"] * 5
+    assert reconectou == 1
+
+
 async def test_keep_alive_nao_reconecta_em_erro_de_logica_da_tool():
     # Erro de LÓGICA da tool (não de transporte) não pode disparar reconexão —
     # isso dobraria uma chamada com efeito colateral de verdade.
@@ -765,7 +798,10 @@ async def test_paginacao_para_no_limite_com_cursores_sempre_diferentes(monkeypat
     sessao = _SessaoCursorInfinito()
     mcp = mcp_mod.MCPClient("https://x")
     mcp._session = sessao
-    itens = await mcp.list_tools()
+    # Regressão: bater no limite SEM esgotar o cursor não pode passar em
+    # silêncio — seria o mesmo bug de paginação truncada de antes da 1.8.3.
+    with pytest.warns(UserWarning, match="páginas sem esgotar"):
+        itens = await mcp.list_tools()
     assert sessao.chamadas == 3          # parou no limite, não ficou pra sempre
     assert [i.name for i in itens] == ["1", "2", "3"]
 
@@ -914,6 +950,24 @@ async def test_run_agent_callbacks_podem_ser_async():
                            on_tool_call=ver_chamada, on_tool_result=ver_resultado)
     assert vistos == [("call", "roll_dice"), ("result", False)]
     assert comp.text == "rolei e deu 4"
+
+
+async def test_run_agent_tools_pre_listadas_pula_list_tools():
+    from jangada_ai.mcp import run_agent
+    from jangada_ai.tools import Tool
+
+    class _ClientSemListTools:
+        async def list_tools(self):
+            raise AssertionError("não devia chamar list_tools quando tools= já foi passado")
+
+        async def call_tool(self, name, args):
+            return _Obj(content=[_Obj(text="ok")])
+
+    tools_prontas = [Tool(name="roll_dice", description="", parameters={"type": "object", "properties": {}})]
+    llm = _FakeAgentLLM()
+    comp = await run_agent(llm, "role uns dados", client=_ClientSemListTools(), tools=tools_prontas)
+    assert comp.text == "rolei e deu 4"
+    assert [t.name for t in llm.seen_tools] == ["roll_dice"]
 
 
 async def test_run_agent_allowed_tools_filtra_antes_do_modelo_ver():

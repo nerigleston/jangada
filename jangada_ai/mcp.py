@@ -14,6 +14,7 @@ levanta `UnsupportedError` para o modelo que não suporta (sync do Gemini inclus
 """
 from __future__ import annotations
 
+import asyncio
 import json
 from dataclasses import dataclass
 from typing import Any, Callable
@@ -206,6 +207,11 @@ class MCPClient:
         self.logging_callback = logging_callback
         self._session: Any = None
         self._stack: Any = None
+        # protege o connect/reconnect automático do keep_alive contra corrida:
+        # sem isso, N chamadas concorrentes que percebem a conexão caída ao
+        # mesmo tempo disparariam N reconnects concorrentes (cada um fechando/
+        # reabrindo a stack por baixo dos outros).
+        self._lock = asyncio.Lock()
 
     def _session_callbacks(self) -> dict[str, Any]:
         """Monta os callbacks de cliente (sampling/roots/elicitation/logging)
@@ -300,20 +306,28 @@ class MCPClient:
     async def _call(self, metodo: str, *args: Any, **kwargs: Any) -> Any:
         """Executa um método da sessão. Com `keep_alive=True`: conecta sozinho
         na 1ª chamada; se a chamada falhar com algo que parece conexão caída,
-        reconecta UMA vez (não em loop) e tenta de novo."""
+        reconecta UMA vez (não em loop) e tenta de novo. Se várias chamadas
+        concorrentes perceberem a queda ao mesmo tempo, só UMA reconecta de
+        verdade (via lock + double-check: quem esperou o lock reaproveita a
+        sessão nova, em vez de reconectar de novo por cima)."""
         if self._session is None:
             if not self.keep_alive:
                 raise RuntimeError(
                     "MCPClient não está conectado — use `async with`, chame "
                     "`connect()` antes, ou passe keep_alive=True para conectar sozinho."
                 )
-            await self.connect()
+            async with self._lock:
+                if self._session is None:   # outra chamada pode ter conectado enquanto esperávamos
+                    await self.connect()
         try:
             return await getattr(self._session, metodo)(*args, **kwargs)
         except Exception as exc:
             if not self.keep_alive or not _parece_erro_de_conexao(exc):
                 raise
-            await self.reconnect()
+            sessao_antes = self._session
+            async with self._lock:
+                if self._session is sessao_antes:   # ninguém reconectou ainda
+                    await self.reconnect()
             return await getattr(self._session, metodo)(*args, **kwargs)
 
     async def _paginated(self, metodo: str, attr: str) -> list[Any]:
@@ -322,7 +336,11 @@ class MCPClient:
         o servidor tiver um bug e repetir o mesmo cursor, para (em vez de travar
         num loop infinito); e mesmo que os cursores nunca se repitam (ex.: um
         servidor mal-comportado que sempre devolve um cursor "novo"), um limite
-        defensivo de páginas (`_MAX_PAGINAS_MCP`) evita rodar pra sempre."""
+        defensivo de páginas (`_MAX_PAGINAS_MCP`) evita rodar pra sempre — batendo
+        nesse limite SEM esgotar o cursor emite um `UserWarning` (a lista pode
+        estar incompleta; repetir isso em silêncio seria o mesmo bug de antes)."""
+        import warnings
+
         itens: list[Any] = []
         cursores_vistos: set[str] = set()
         cursor: str | None = None
@@ -333,6 +351,13 @@ class MCPClient:
             if not cursor or cursor in cursores_vistos:
                 return itens
             cursores_vistos.add(cursor)
+        else:
+            warnings.warn(
+                f"MCP {metodo}: parou em {_MAX_PAGINAS_MCP} páginas sem esgotar o "
+                "nextCursor (servidor com muitas páginas de verdade, ou com bug "
+                "devolvendo cursores sempre novos) — a lista pode estar incompleta.",
+                stacklevel=3,
+            )
         return itens
 
     # ---- Tools ----
@@ -516,6 +541,7 @@ async def run_agent(
     allowed_tools: list[str] | None = None,
     on_tool_call: Callable[[Any], Any] | None = None,
     on_tool_result: Callable[[Any, Any], Any] | None = None,
+    tools: list["Tool"] | None = None,  # noqa: F821
 ) -> Any:
     """Roda o agente MCP: lista as tools do `client`, e itera
     (modelo pede tool → `client.call_tool` → reenvia) até a resposta final ou
@@ -539,19 +565,30 @@ async def run_agent(
     call; se `on_tool_call` devolver `False`, a chamada é VETADA (o modelo
     recebe um `tool_result` de erro, sem a tool executar de verdade).
 
+    `tools=` pula o `client.list_tools()` (e o round-trip que ele faz) e usa a
+    lista já pronta — útil pra evitar relistar as tools em toda chamada (ex.:
+    um chatbot que chama `run_agent` a cada mensagem). Liste uma vez com
+    `await mcp_tools(client, allowed_tools=...)` e reuse; `allowed_tools=` é
+    ignorado quando `tools=` já é passado (a lista já veio filtrada por quem
+    chamou).
+
         from jangada_ai import LLM
-        from jangada_ai.mcp import MCPClient, run_agent
+        from jangada_ai.mcp import MCPClient, mcp_tools, run_agent
 
         llm = LLM("openai", "gpt-4o-mini")
         async with MCPClient("https://meu-mcp/mcp/") as mcp:
             ans = await run_agent(llm, "Role uns dados", client=mcp)
             print(ans.text, ans.iterations, ans.tool_trace)
+
+            tools_prontas = await mcp_tools(mcp)   # lista uma vez, reusa nas próximas
+            ans2 = await run_agent(llm, "De novo", client=mcp, tools=tools_prontas)
     """
     import warnings
 
     from .message import Message
 
-    tools = await mcp_tools(client, allowed_tools=allowed_tools)
+    if tools is None:
+        tools = await mcp_tools(client, allowed_tools=allowed_tools)
     msgs: list[Message] = list(history) if history else []
     if prompt is not None:
         msgs.append(Message("user", prompt))

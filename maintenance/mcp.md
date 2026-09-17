@@ -202,3 +202,43 @@ trouxe o backlog dos 9 itens — 2 achados reais, corrigidos antes de publicar):
   pela fábrica pública `Image.from_base64` (idêntico hoje, mas evita duplicar a
   lógica se a fábrica mudar); `_result_text` (nome privado usado até a 1.8.3)
   ficou como alias de `tool_result_text`, pra não quebrar quem já importava._
+
+_Correção 2026-09-17d (mesmo usuário, revisão de acompanhamento — 1 bug real:
+o limite defensivo de páginas acima, ao ser atingido, devolvia a lista
+TRUNCADA em silêncio — exatamente o bug original de paginação que motivou o
+fix da 1.8.3, só que disfarçado atrás do limite novo. Corrigido: bater no
+limite sem esgotar o `nextCursor` agora emite `UserWarning` (`_paginated` usa
+`for...else`, mesmo idioma do aviso de `max_iterations` em `run_agent`/
+`Agent`). v1.8.5 — teste `test_paginacao_para_no_limite_com_cursores_sempre_diferentes`
+atualizado para exigir o aviso._
+
+_Uma pergunta de design (não é bug, comportamento de propósito, sem mudança) e
+2 bugs reais corrigidos na mesma rodada de revisão:_
+- _**(design, sem mudança) `Agent` sempre envolve a tarefa em
+  `"Tarefa:\n{task}"`** (mais `"Contexto recebido:\n..."`/`"Memória
+  relevante:\n..."` quando aplicável) — `_initial_history` monta isso
+  incondicionalmente, mesmo com `history=`. Não tem como desligar hoje. Para
+  uso tipo chatbot (mandar a mensagem crua, sem esse framing de tarefa), use
+  `run_agent()` direto — ele só faz `Message("user", prompt)`, sem prefixo
+  nenhum. Também não tem `system=` para sobrescrever `Agent.system_prompt()`
+  (que é sempre `"Você é {role}. Seu objetivo: {goal}. {backstory}"`) —
+  `run_agent()` já aceita `system=` livre, por não ter papel/objetivo embutido._
+- _**(corrigido) `mcp_tools()`/`list_tools()` sem cache entre chamadas**: dentro
+  de UM `run_agent()`/`Agent.arun()`, a lista já era buscada só uma vez (antes
+  do loop) — mas cada NOVA chamada (ex.: chatbot por mensagem) relistava do
+  zero; `keep_alive=True` evita reabrir a CONEXÃO, mas não o round-trip do
+  `list_tools()`. Corrigido com `run_agent(..., tools=)` e
+  `Agent(..., mcp_tools_cache=)`: lista uma vez fora e reusa; `allowed_tools=`
+  é ignorado quando `tools=`/`mcp_tools_cache=` já vêm preenchidos._
+- _**(corrigido) `keep_alive=True`: reconexão concorrente sem lock**. Várias
+  chamadas na mesma instância de `MCPClient` percebendo a queda ao mesmo tempo
+  disparavam N `reconnect()` concorrentes (fechando/reabrindo por cima uma da
+  outra — risco real com um `MCPClient` compartilhado entre requests
+  concorrentes, ex.: atrás de um servidor async). Corrigido com
+  `asyncio.Lock` + double-check (captura a sessão ANTES de esperar o lock;
+  depois de pegar o lock, só reconecta se `self._session` ainda for a MESMA
+  — se outra chamada já reconectou enquanto esperava, reaproveita a sessão
+  nova em vez de reconectar de novo). v1.8.5 — testes
+  `test_run_agent_tools_pre_listadas_pula_list_tools`,
+  `test_agent_arun_mcp_tools_cache_pula_list_tools`,
+  `test_keep_alive_reconecta_so_uma_vez_com_chamadas_concorrentes`._
