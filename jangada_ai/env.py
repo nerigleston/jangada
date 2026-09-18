@@ -17,12 +17,54 @@ def _find(path: str | pathlib.Path | None) -> pathlib.Path | None:
     if path is not None:
         p = pathlib.Path(path)
         return p if p.exists() else None
+    # Sobe a partir do cwd, mas PARA na raiz do projeto (.git/pyproject.toml) ou no
+    # HOME — nunca carrega um .env de fora do projeto (ex.: o ~/.env de outro app,
+    # ou algo acima do HOME), que injetaria chaves alheias no os.environ.
     cwd = pathlib.Path.cwd()
+    try:
+        home = pathlib.Path.home().resolve()
+    except Exception:  # pragma: no cover - HOME indefinido
+        home = None
     for directory in [cwd, *cwd.parents]:
         candidate = directory / ".env"
-        if candidate.exists():
+        if candidate.is_file():
             return candidate
+        if (directory / ".git").exists() or (directory / "pyproject.toml").exists():
+            return None
+        if home is not None and directory.resolve() == home:
+            return None
     return None
+
+
+def _parse_line(raw: str) -> tuple[str, str] | None:
+    """Uma linha de .env -> (chave, valor). Trata `export `, aspas casadas e
+    comentário inline fora de aspas (` # ...`)."""
+    line = raw.strip()
+    if not line or line.startswith("#"):
+        return None
+    if line.startswith("export ") or line.startswith("export\t"):
+        line = line[7:].lstrip()
+    if "=" not in line:
+        return None
+    key, _, value = line.partition("=")
+    key = key.strip()
+    if not key:
+        return None
+    value = value.strip()
+    if value[:1] in ('"', "'"):
+        quote = value[0]
+        end = value.find(quote, 1)
+        if end != -1:  # aspas casadas: o que vem depois (comentário) é descartado
+            inner = value[1:end]
+            if quote == '"':
+                inner = inner.replace("\\n", "\n")
+            return key, inner
+        return key, value  # aspa sem par: mantém literal
+    for i, ch in enumerate(value):  # comentário inline só depois de espaço
+        if ch == "#" and i > 0 and value[i - 1] in " \t":
+            value = value[:i].rstrip()
+            break
+    return key, value
 
 
 def load_env(path: str | pathlib.Path | None = None, *, override: bool = False) -> bool:
@@ -38,13 +80,11 @@ def load_env(path: str | pathlib.Path | None = None, *, override: bool = False) 
     except ImportError:
         pass
 
-    for raw in target.read_text(encoding="utf-8").splitlines():
-        line = raw.strip()
-        if not line or line.startswith("#") or "=" not in line:
+    for raw in target.read_text(encoding="utf-8-sig").splitlines():  # -sig: tira o BOM
+        parsed = _parse_line(raw)
+        if parsed is None:
             continue
-        key, _, value = line.partition("=")
-        key = key.strip()
-        value = value.strip().strip('"').strip("'")
+        key, value = parsed
         if override or key not in os.environ:
             os.environ[key] = value
     return True

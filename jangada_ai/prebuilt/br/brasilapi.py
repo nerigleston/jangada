@@ -10,6 +10,7 @@ fontes e pode variar campos. Endpoints públicos, sem autenticação.
 """
 from __future__ import annotations
 
+import urllib.parse
 from typing import Any
 
 from .._http import ToolError, request_json
@@ -22,8 +23,13 @@ def _get(path: str) -> Any:
     return request_json(f"{_BASE}{path}")
 
 
+def _seg(valor: Any) -> str:
+    """Um segmento de path seguro (sem `/`, `..`, espaço cru)."""
+    return urllib.parse.quote(str(valor).strip(), safe="")
+
+
 def _digitos(valor: str) -> str:
-    return "".join(c for c in str(valor) if c.isdigit())
+    return "".join(c for c in str(valor) if c in "0123456789")
 
 
 def consultar_cep(cep: str) -> str:
@@ -60,11 +66,13 @@ def consultar_cnpj(cnpj: str) -> str:
 
     cnpj: o CNPJ, com ou sem pontuação (ex.: "19.131.243/0001-97").
     """
-    n = _digitos(cnpj)
-    if len(n) != 14:
-        return f"CNPJ inválido: esperado 14 dígitos, recebi {len(n)}."
+    from .documentos import _cnpj_chars, _cnpj_formato_ok  # aceita CNPJ alfanumérico
+
+    n = _cnpj_chars(cnpj)
+    if not _cnpj_formato_ok(n):
+        return f"CNPJ inválido: esperado 14 caracteres (2 últimos numéricos), recebi {len(n)}."
     try:
-        d = _get(f"/cnpj/v1/{n}")
+        d = _get(f"/cnpj/v1/{_seg(n)}")
     except ToolError as e:
         return f"Erro ao consultar o CNPJ: {e}"
     linhas = [f"Razão social: {d.get('razao_social', '—')}"]
@@ -166,7 +174,7 @@ def taxas_juros(sigla: str | None = None) -> str:
     """
     try:
         if sigla:
-            t = _get(f"/taxas/v1/{str(sigla).strip()}")
+            t = _get(f"/taxas/v1/{_seg(sigla)}")
             return f"{t.get('nome', sigla)}: {t.get('valor', '?')}%"
         taxas = _get("/taxas/v1")
     except ToolError as e:

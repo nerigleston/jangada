@@ -6,14 +6,17 @@ o JSON Schema do modelo Pydantic — confiável em todos os modelos Claude.
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import AsyncIterator, Iterator
 from typing import Any
 
-from ..errors import UnsupportedError, classify
+from ..errors import LLMError, ProviderError, ServerError, UnsupportedError, classify
 from ..mcp import split_mcp
 from ..message import (
+    Citation,
     Completion,
     ImagePart,
+    ServerToolCall,
     TextPart,
     ToolCall,
     ToolCallPart,
@@ -22,10 +25,48 @@ from ..message import (
 from ..profiles import apply_profile
 from .base import Provider
 
+_log = logging.getLogger("jangada_ai")
+_THINKING_KEY = "anthropic_thinking_blocks"  # chave opaca em ToolCall.metadata
+_CONTENT_KEY = "anthropic_content"  # blocos crus do assistant (Message.metadata)
+_CONTAINER_KEY = "anthropic_container"  # id do container do code_execution
+_MAX_PAUSE = 5  # continuações automáticas em stop_reason="pause_turn"
+
+# versões default das server tools — as mais compatíveis (não exigem programmatic
+# tool calling); troque com `web_search(version="web_search_20260318")` etc.
+_NATIVE_VERSIONS = {
+    "web_search": ("web_search_20250305", "web_search"),
+    "web_fetch": ("web_fetch_20250910", "web_fetch"),
+    "code_execution": ("code_execution_20250825", "code_execution"),
+}
+# blocos de conteúdo que a lib entende sem preservação especial
+_PLAIN_BLOCKS = {"text", "tool_use", "thinking", "redacted_thinking"}
+
+
+def _dump_block(b: Any) -> dict[str, Any]:
+    """Bloco da resposta -> dict reenviável EXATAMENTE como veio (inclui
+    `encrypted_content`/`encrypted_index` das tools nativas)."""
+    if isinstance(b, dict):
+        return b
+    dump = getattr(b, "model_dump", None)
+    if dump is not None:
+        return dump(mode="json", exclude_none=True)
+    return {k: v for k, v in vars(b).items() if v is not None}
+
+
+def _system_text(content) -> str:
+    """Texto de uma mensagem system (str ou lista de parts — só o texto conta)."""
+    if isinstance(content, str):
+        return content
+    return "\n".join(p.text for p in content or [] if isinstance(p, TextPart))
+
 
 class AnthropicProvider(Provider):
     name = "anthropic"
     env_key = "ANTHROPIC_API_KEY"
+    # tools nativas (server tools) — ver `native_tools.py`
+    native_tool_kinds = frozenset({"web_search", "web_fetch", "code_execution"})
+    native_tool_passthrough = True
+    native_tool_aliases = ("claude",)
 
     def _build_client(self) -> Any:
         try:
@@ -46,9 +87,11 @@ class AnthropicProvider(Provider):
         if isinstance(content, str):
             return content
         blocks: list[dict[str, Any]] = []
+        thinking: list[dict[str, Any]] = []
         for p in content:
             if isinstance(p, TextPart):
-                blocks.append({"type": "text", "text": p.text})
+                if p.text:  # a API rejeita bloco de texto vazio
+                    blocks.append({"type": "text", "text": p.text})
             elif isinstance(p, ImagePart):
                 blocks.append(
                     {
@@ -57,6 +100,10 @@ class AnthropicProvider(Provider):
                     }
                 )
             elif isinstance(p, ToolCallPart):
+                # extended thinking + tools: a API exige os blocos thinking de
+                # volta (sem alteração) antes do tool_use — vêm no metadata opaco.
+                if not thinking:
+                    thinking = list((p.metadata or {}).get(_THINKING_KEY) or [])
                 blocks.append({"type": "tool_use", "id": p.id, "name": p.name, "input": p.args})
             elif isinstance(p, ToolResultPart):
                 blocks.append({
@@ -65,18 +112,25 @@ class AnthropicProvider(Provider):
                     "content": p.content,
                     **({"is_error": True} if p.is_error else {}),
                 })
-        return blocks
+        return [*thinking, *blocks]
 
     def _split(self, messages) -> tuple[str | None, list[dict[str, Any]]]:
         system = "\n\n".join(
-            m.content for m in messages if m.role == "system" and isinstance(m.content, str)
+            t for m in messages if m.role == "system" and (t := _system_text(m.content))
         ) or None
         # role 'tool' (resultados) vira mensagem 'user' com blocos tool_result
-        convo = [
-            {"role": "user" if m.role == "tool" else m.role, "content": self._content(m.content)}
-            for m in messages
-            if m.role != "system"
-        ]
+        convo = []
+        for m in messages:
+            if m.role == "system":
+                continue
+            brutos = (getattr(m, "metadata", None) or {}).get(_CONTENT_KEY)
+            if m.role == "assistant" and brutos:
+                # turno com server tools: blocos reenviados intactos (a API exige
+                # server_tool_use/*_tool_result/encrypted_* sem alteração)
+                convo.append({"role": "assistant", "content": list(brutos)})
+                continue
+            convo.append({"role": "user" if m.role == "tool" else m.role,
+                          "content": self._content(m.content)})
         return system, convo
 
     # canonical -> nativo: stop -> stop_sequences; seed não existe na Anthropic.
@@ -120,10 +174,53 @@ class AnthropicProvider(Provider):
         kw["extra_body"] = {**kw.get("extra_body", {}), **body}
 
     def _format_tools(self, tools) -> list[dict[str, Any]]:
-        return [
+        from ..tools import split_tools
+
+        funcs, natives = split_tools(tools)
+        out: list[dict[str, Any]] = [
             {"name": t.name, "description": t.description, "input_schema": t.parameters}
-            for t in tools
+            for t in funcs
         ]
+        out.extend(self._native_tool(nt) for nt in natives)
+        return out
+
+    def _native_tool(self, nt: Any) -> dict[str, Any]:
+        """NativeTool canônica -> server tool da Messages API (dict)."""
+        if nt.kind == "native":
+            return nt.spec
+        o = nt.opts_for("anthropic")
+        tipo, nome = _NATIVE_VERSIONS[nt.kind]
+        tipo = o.pop("version", None) or tipo
+        o.pop("container", None)  # vira param top-level `container` (ver _kwargs)
+        if o.pop("files", None) is not None:
+            raise UnsupportedError(
+                "code_execution(files=...) não existe na Anthropic: envie os arquivos "
+                "como blocos container_upload (Files API) na mensagem.", provider=self.name)
+        loc = o.get("user_location")
+        if isinstance(loc, dict) and "type" not in loc:
+            o["user_location"] = {"type": "approximate", **loc}
+        if o.get("allowed_domains") and o.get("blocked_domains"):
+            raise UnsupportedError(
+                f"{nt.kind}: a Anthropic não aceita allowed_domains e blocked_domains "
+                "juntos (400). Use só um.", provider=self.name)
+        return {"type": tipo, "name": nome, **o}
+
+    @staticmethod
+    def _container_from(messages, tools) -> str | None:
+        """Container do code_execution: o explícito (`code_execution(container=)`)
+        ou o último devolvido no histórico — reusa arquivos/estado entre turnos."""
+        from ..native_tools import NativeTool
+
+        for t in tools or []:
+            if isinstance(t, NativeTool) and t.kind == "code_execution":
+                explicito = t.options.get("container")
+                if explicito:
+                    return explicito
+                for m in reversed(messages):
+                    cid = (getattr(m, "metadata", None) or {}).get(_CONTAINER_KEY)
+                    if cid:
+                        return cid
+        return None
 
     def _native_tool_choice(self, tc) -> dict[str, Any]:
         if tc in ("required", "any"):
@@ -135,41 +232,159 @@ class AnthropicProvider(Provider):
     def _kwargs(self, messages, params) -> dict[str, Any]:
         system, convo = self._split(messages)
         native = self._translate(params)
-        native, _ = apply_profile(self.name, self.model, native)
+        native, avisos = apply_profile(self.name, self.model, native, profile_model=getattr(self, "profile_model", None))
+        for aviso in avisos:
+            _log.debug("profile: %s", aviso)
         native.setdefault("max_tokens", 8192)  # obrigatório na Anthropic
+        # anthropic>=1.0 removeu temperature/top_p/top_k da assinatura de
+        # messages.create()/stream() (passá-los como kwargs vira TypeError). A API
+        # ainda os aceita no corpo, então roteamos por extra_body — que também
+        # funciona em <1.0 (merge no JSON as-is). [MIGRATION.md v1.0.0 do SDK]
+        sampling = {k: native.pop(k) for k in ("temperature", "top_p", "top_k")
+                    if k in native}
         kw: dict[str, Any] = {"model": self.model, "messages": convo, **native}
+        if sampling:
+            kw["extra_body"] = {**(kw.get("extra_body") or {}), **sampling}
         if system:
             kw["system"] = system
         if params.get("tools"):
             kw["tools"] = self._format_tools(params["tools"])
             if params.get("tool_choice") is not None:
                 kw["tool_choice"] = self._native_tool_choice(params["tool_choice"])
+            container = self._container_from(messages, params["tools"])
+            if container:
+                kw["container"] = container
         if params.get("mcp_servers"):
             self._apply_mcp(kw, params["mcp_servers"])
         return kw
 
+    @staticmethod
+    def _thinking_blocks(content) -> list[dict[str, Any]]:
+        """Blocos thinking/redacted_thinking serializados p/ reenvio no histórico."""
+        out: list[dict[str, Any]] = []
+        for b in content:
+            tipo = getattr(b, "type", None)
+            if tipo == "thinking":
+                out.append({"type": "thinking", "thinking": getattr(b, "thinking", "") or "",
+                            "signature": getattr(b, "signature", "") or ""})
+            elif tipo == "redacted_thinking":
+                out.append({"type": "redacted_thinking", "data": getattr(b, "data", "") or ""})
+        return out
+
     def _completion(self, resp, parsed=None) -> Completion:
+        try:
+            return self._build_completion(resp, parsed)
+        except LLMError:
+            raise
+        except Exception as e:  # shape inesperado nunca escapa como erro nativo
+            raise ProviderError(
+                f"[{self.name}] resposta em formato inesperado: {type(e).__name__}: {e}",
+                provider=self.name, original=e) from e
+
+    def _build_completion(self, resp, parsed=None) -> Completion:
+        content = getattr(resp, "content", None)
+        if content is None:
+            raise ServerError(f"[{self.name}] resposta sem conteúdo (content=None).",
+                              provider=self.name)
         text = "".join(
-            b.text for b in resp.content if getattr(b, "type", None) == "text"
+            (getattr(b, "text", "") or "") for b in content if getattr(b, "type", None) == "text"
         )
         tool_calls = [
             ToolCall(id=getattr(b, "id", ""), name=b.name, args=dict(getattr(b, "input", None) or {}))
-            for b in resp.content
+            for b in content
             if getattr(b, "type", None) == "tool_use" and getattr(b, "name", None)
         ]
+        thinking = self._thinking_blocks(content)
+        if thinking and tool_calls:
+            tool_calls[0].metadata[_THINKING_KEY] = thinking
+        citations, server_calls, precisa_preservar = self._native_outputs(content)
+        meta: dict[str, Any] = {}
+        if precisa_preservar:
+            meta[_CONTENT_KEY] = [_dump_block(b) for b in content]
+        container = getattr(resp, "container", None)
+        cid = getattr(container, "id", None) if container is not None else None
+        if isinstance(cid, str) and cid:
+            meta[_CONTAINER_KEY] = cid
         usage = None
-        if getattr(resp, "usage", None):
+        u = getattr(resp, "usage", None)
+        if u:
+            def _n(attr: str) -> int:
+                v = getattr(u, attr, 0)
+                return v if isinstance(v, int) else 0
+
+            cache_write = _n("cache_creation_input_tokens")
+            cache_read = _n("cache_read_input_tokens")
+            # contrato: input_tokens = TOTAL de input (a Anthropic reporta o cache à parte)
             usage = {
-                "input_tokens": resp.usage.input_tokens,
-                "output_tokens": resp.usage.output_tokens,
+                "input_tokens": _n("input_tokens") + cache_write + cache_read,
+                "output_tokens": _n("output_tokens"),
             }
+            if cache_read:
+                usage["cache_read_tokens"] = cache_read
+            if cache_write:
+                usage["cache_write_tokens"] = cache_write
+            stu = getattr(u, "server_tool_use", None)
+            if stu is not None:
+                reqs = {}
+                for attr, chave in (("web_search_requests", "web_search"),
+                                    ("web_fetch_requests", "web_fetch")):
+                    n = getattr(stu, attr, None)
+                    if isinstance(n, int) and n:
+                        reqs[chave] = n
+                if reqs:
+                    usage["server_tool_requests"] = reqs
         # Anthropic: stop_reason "max_tokens" -> normaliza para "length".
         stop = getattr(resp, "stop_reason", None)
         finish = "length" if stop == "max_tokens" else stop
         return Completion(
             text=text, model=self.model, provider=self.name, raw=resp, usage=usage,
             parsed=parsed, tool_calls=tool_calls, finish_reason=finish,
+            citations=citations, server_tool_calls=server_calls, metadata=meta,
         )
+
+    @staticmethod
+    def _native_outputs(content) -> tuple[list[Citation], list[ServerToolCall], bool]:
+        """Citações dos TextBlocks + execuções de server tools (`server_tool_use`
+        casado com o `*_tool_result` pelo `tool_use_id`). O 3º valor diz se o turno
+        tem blocos que precisam voltar intactos no histórico."""
+        citations: list[Citation] = []
+        calls: dict[str, ServerToolCall] = {}
+        ordem: list[ServerToolCall] = []
+        preservar = False
+        pos = 0
+        for b in content:
+            tipo = getattr(b, "type", None)
+            if tipo == "text":
+                txt = getattr(b, "text", "") or ""
+                cits = getattr(b, "citations", None) or []
+                if cits:
+                    preservar = True  # encrypted_index precisa voltar
+                for c in cits:
+                    citations.append(Citation(
+                        url=getattr(c, "url", None), title=getattr(c, "title", None),
+                        cited_text=getattr(c, "cited_text", None), start=pos,
+                        end=pos + len(txt),
+                        source="web" if "web" in str(getattr(c, "type", "")) else getattr(c, "type", None)))
+                pos += len(txt)
+                continue
+            if tipo in _PLAIN_BLOCKS:
+                continue
+            preservar = True
+            if tipo == "server_tool_use":
+                stc = ServerToolCall(type=getattr(b, "name", None) or "server_tool",
+                                     input=getattr(b, "input", None), id=getattr(b, "id", None))
+                calls[stc.id or str(len(calls))] = stc
+                ordem.append(stc)
+            elif isinstance(tipo, str) and tipo.endswith("_tool_result"):
+                alvo_id = getattr(b, "tool_use_id", None)
+                saida = _dump_block(b).get("content")
+                alvo = calls.get(alvo_id) if alvo_id else None
+                if alvo is not None:
+                    alvo.output = saida
+                else:
+                    stc = ServerToolCall(type=tipo[: -len("_tool_result")], output=saida, id=alvo_id)
+                    ordem.append(stc)
+        return citations, ordem, preservar
 
     def _tool_kwargs(self, messages, schema, params) -> dict[str, Any]:
         kw = self._kwargs(messages, params)
@@ -181,33 +396,102 @@ class AnthropicProvider(Provider):
             }
         ]
         kw["tool_choice"] = {"type": "tool", "name": "extract"}
+        # tool_choice forçado é incompatível com extended thinking (400): desliga.
+        if kw.pop("thinking", None) is not None:
+            _log.debug("parse: 'thinking' removido (incompatível com tool_choice forçado)")
+        body = kw.get("extra_body")
+        if isinstance(body, dict) and "thinking" in body:
+            kw["extra_body"] = {k: v for k, v in body.items() if k != "thinking"}
         return kw
 
     def _parse_tool(self, resp, schema) -> Completion:
         comp = self._completion(resp)
         self._check_truncation(comp, self.name)  # antes de validar o tool_use cortado
-        tool_use = next(b for b in resp.content if getattr(b, "type", None) == "tool_use")
+        tool_use = next(
+            (b for b in resp.content if getattr(b, "type", None) == "tool_use"), None)
+        if tool_use is None:
+            from ..errors import OutputValidationError
+
+            motivo = comp.finish_reason or "sem tool_use"
+            raise OutputValidationError(
+                f"[{self.name}] o modelo não devolveu o objeto estruturado "
+                f"(stop_reason={motivo!r}): {comp.text[:200]!r}", provider=self.name)
         comp.text = json.dumps(tool_use.input, ensure_ascii=False)
         comp.parsed = schema.model_validate(tool_use.input)
         comp.tool_calls = []  # structured output não é uma tool call do usuário
         return comp
 
     # --- texto ---
+    @staticmethod
+    def _merge_pause(acum: list[Any], resp: Any, usage_total: dict[str, Any]) -> None:
+        """Acumula blocos e usage de uma rodada interrompida por `pause_turn`."""
+        acum.extend(getattr(resp, "content", None) or [])
+        u = getattr(resp, "usage", None)
+        if u is None:
+            return
+        for attr in ("input_tokens", "output_tokens", "cache_creation_input_tokens",
+                     "cache_read_input_tokens"):
+            v = getattr(u, attr, None)
+            if isinstance(v, int):
+                usage_total[attr] = usage_total.get(attr, 0) + v
+        stu = getattr(u, "server_tool_use", None)
+        for attr in ("web_search_requests", "web_fetch_requests"):
+            v = getattr(stu, attr, None) if stu is not None else None
+            if isinstance(v, int):
+                usage_total[attr] = usage_total.get(attr, 0) + v
+
+    def _final_after_pause(self, resp: Any, acum: list[Any], usage_total: dict[str, Any]) -> Any:
+        """Resposta final com o conteúdo de TODAS as rodadas (um único turno do
+        assistant, como a API espera no histórico) e o usage somado."""
+        if not acum:
+            return resp
+        from types import SimpleNamespace
+
+        self._merge_pause(acum, resp, usage_total)
+        stu = SimpleNamespace(web_search_requests=usage_total.get("web_search_requests", 0),
+                              web_fetch_requests=usage_total.get("web_fetch_requests", 0))
+        usage = SimpleNamespace(
+            input_tokens=usage_total.get("input_tokens", 0),
+            output_tokens=usage_total.get("output_tokens", 0),
+            cache_creation_input_tokens=usage_total.get("cache_creation_input_tokens", 0),
+            cache_read_input_tokens=usage_total.get("cache_read_input_tokens", 0),
+            server_tool_use=stu)
+        return SimpleNamespace(content=acum, usage=usage,
+                               stop_reason=getattr(resp, "stop_reason", None),
+                               container=getattr(resp, "container", None), raw_last=resp)
+
     def complete(self, messages, **params) -> Completion:
         kw = self._kwargs(messages, params)
-        try:
-            resp = self.client.messages.create(**kw)
-        except Exception as e:
-            raise classify(e, self.name) from e
-        return self._completion(resp)
+        acum: list[Any] = []
+        usage_total: dict[str, Any] = {}
+        for _ in range(_MAX_PAUSE + 1):
+            try:
+                resp = self.client.messages.create(**kw)
+            except Exception as e:
+                raise classify(e, self.name) from e
+            if getattr(resp, "stop_reason", None) != "pause_turn":
+                break
+            # server tool longa pausou o turno: reenvia o assistant e continua
+            self._merge_pause(acum, resp, usage_total)
+            kw = {**kw, "messages": [*kw["messages"], {"role": "assistant",
+                  "content": [_dump_block(b) for b in resp.content]}]}
+        return self._completion(self._final_after_pause(resp, acum, usage_total))
 
     async def acomplete(self, messages, **params) -> Completion:
         kw = self._kwargs(messages, params)
-        try:
-            resp = await self.aclient.messages.create(**kw)
-        except Exception as e:
-            raise classify(e, self.name) from e
-        return self._completion(resp)
+        acum: list[Any] = []
+        usage_total: dict[str, Any] = {}
+        for _ in range(_MAX_PAUSE + 1):
+            try:
+                resp = await self.aclient.messages.create(**kw)
+            except Exception as e:
+                raise classify(e, self.name) from e
+            if getattr(resp, "stop_reason", None) != "pause_turn":
+                break
+            self._merge_pause(acum, resp, usage_total)
+            kw = {**kw, "messages": [*kw["messages"], {"role": "assistant",
+                  "content": [_dump_block(b) for b in resp.content]}]}
+        return self._completion(self._final_after_pause(resp, acum, usage_total))
 
     # --- structured (tool-forcing) ---
     def parse(self, messages, schema, **params) -> Completion:

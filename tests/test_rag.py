@@ -90,6 +90,11 @@ class _FakeCursor:
     def fetchall(self):
         return []
 
+    def fetchone(self):
+        return None
+
+    rowcount = 1
+
     def __enter__(self):
         return self
 
@@ -252,8 +257,10 @@ def test_pgvector_sync_falha_embedding_aborta_transacao_antes_da_versao():
             [Chunk("novo", document_id="doc", hash="novo")],
             lambda chunks: (_ for _ in ()).throw(RuntimeError("embedding falhou")),
         )
-    assert conn.tx.rolled_back is True
-    assert not any("INSERT INTO" in sql for sql in cur.sqls)
+    # O embedding (rede) roda ANTES da transação/advisory lock: a falha aborta sem
+    # abrir transação e sem tocar na versão atual.
+    assert not any("pg_advisory_xact_lock" in sql for sql in cur.sqls)
+    assert not any("INSERT INTO" in sql or "DELETE FROM" in sql for sql in cur.sqls)
 
 
 # ----------------- orquestrador RAG (fakes) -----------------

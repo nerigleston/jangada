@@ -18,6 +18,7 @@ Construtores:
 """
 from __future__ import annotations
 
+import asyncio
 import os
 from typing import Any, Callable
 
@@ -40,12 +41,20 @@ class Reranker:
         if not results:
             return results
         scores = self._scorer(query, [r.chunk.content for r in results])
+        if len(scores) != len(results):
+            raise ValueError(
+                f"o reranker devolveu {len(scores)} scores para {len(results)} trechos"
+            )
         ordenados = sorted(zip(results, scores), key=lambda t: t[1], reverse=True)
-        out: list[SearchResult] = []
-        for r, s in ordenados:
-            r.score = float(s)
-            out.append(r)
+        # resultados NOVOS (não muta os SearchResult recebidos)
+        out = [SearchResult(chunk=r.chunk, score=float(s)) for r, s in ordenados]
         return out[:top_n] if top_n else out
+
+    async def arerank(
+        self, query: str, results: list[SearchResult], *, top_n: int | None = None
+    ) -> list[SearchResult]:
+        """Versão async de `rerank` (o scorer — SDK síncrono — roda em thread)."""
+        return await asyncio.to_thread(self.rerank, query, results, top_n=top_n)
 
     # ----- construtores -----
 
@@ -56,17 +65,25 @@ class Reranker:
 
     @classmethod
     def cohere(cls, model: str = "rerank-v3.5", *, api_key: str | None = None) -> "Reranker":
-        """Cohere Rerank. Requer `cohere` (extra `[rerank]`) e COHERE_API_KEY."""
+        """Cohere Rerank. Requer `cohere` (extra `[rerank]`) e COHERE_API_KEY.
+        Padrão `rerank-v3.5` (estável); a família nova é opt-in:
+        `model="rerank-v4.0-pro"` (qualidade) ou `"rerank-v4.0-fast"` (latência)."""
+        cache: dict[str, Any] = {}
 
         def scorer(query: str, docs: list[str]) -> list[float]:
+            if "client" not in cache:  # 1 cliente por Reranker (reusa conexão)
+                try:
+                    import cohere  # lazy
+                except ImportError as exc:
+                    raise ImportError('Instale: pip install "jangada-ai[rerank]" (cohere)') from exc
+                key = api_key or os.getenv("COHERE_API_KEY")
+                cache["client"] = (
+                    cohere.ClientV2(key) if hasattr(cohere, "ClientV2") else cohere.Client(key)
+                )
             try:
-                import cohere  # lazy
-            except ImportError as exc:
-                raise ImportError('Instale: pip install "jangada-ai[rerank]" (cohere)') from exc
-
-            key = api_key or os.getenv("COHERE_API_KEY")
-            client = cohere.ClientV2(key) if hasattr(cohere, "ClientV2") else cohere.Client(key)
-            resp = client.rerank(model=model, query=query, documents=docs)
+                resp = cache["client"].rerank(model=model, query=query, documents=docs)
+            except Exception as e:
+                raise _classify(e, "cohere") from e
             scores = [0.0] * len(docs)
             for r in resp.results:
                 scores[r.index] = float(r.relevance_score)
@@ -78,17 +95,29 @@ class Reranker:
     def voyage(cls, model: str = "rerank-2.5", *, api_key: str | None = None) -> "Reranker":
         """Voyage Rerank. Requer `voyageai` (extra `[rerank]`) e VOYAGE_API_KEY."""
 
-        def scorer(query: str, docs: list[str]) -> list[float]:
-            try:
-                import voyageai  # lazy
-            except ImportError as exc:
-                raise ImportError('Instale: pip install "jangada-ai[rerank]" (voyageai)') from exc
+        cache: dict[str, Any] = {}
 
-            client = voyageai.Client(api_key=api_key or os.getenv("VOYAGE_API_KEY"))
-            resp = client.rerank(query, docs, model=model)
+        def scorer(query: str, docs: list[str]) -> list[float]:
+            if "client" not in cache:
+                try:
+                    import voyageai  # lazy
+                except ImportError as exc:
+                    raise ImportError('Instale: pip install "jangada-ai[rerank]" (voyageai)') from exc
+                cache["client"] = voyageai.Client(api_key=api_key or os.getenv("VOYAGE_API_KEY"))
+            try:
+                resp = cache["client"].rerank(query, docs, model=model)
+            except Exception as e:
+                raise _classify(e, "voyage") from e
             scores = [0.0] * len(docs)
             for r in resp.results:
                 scores[r.index] = float(r.relevance_score)
             return scores
 
         return cls(scorer)
+
+
+def _classify(e: Exception, provider: str) -> Exception:
+    """Traduz o erro nativo do SDK de rerank para o `LLMError` normalizado."""
+    from ..errors import classify
+
+    return classify(e, provider)

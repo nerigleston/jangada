@@ -13,16 +13,20 @@ Tudo aqui é Python puro (só usa `Message`/`Completion`/`to_tool` + a própria 
 """
 from __future__ import annotations
 
+import copy
 import inspect
+import logging
 import re
 import time
+import unicodedata
 import warnings
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from .message import Message
-from .tools import to_tool
+from .tools import coerce_args, to_tool
 
+_log = logging.getLogger("jangada_ai")
 
 # ----------------------------- memória -----------------------------
 
@@ -37,25 +41,61 @@ class RAGMemory:
     def recall(self, query: str) -> str:
         try:
             results = self._rag.search(query, k=self.k)
-        except Exception:
+        except Exception as e:  # memória é best-effort, mas não some em silêncio
+            _log.warning("RAGMemory.recall falhou: %s: %s", type(e).__name__, e)
             return ""
         return "\n".join(getattr(getattr(r, "chunk", None), "content", "") for r in results).strip()
 
     def remember(self, text: str) -> None:
         try:
             self._rag.add_texts([text])
-        except Exception:
-            pass
+        except Exception as e:
+            _log.warning("RAGMemory.remember falhou: %s: %s", type(e).__name__, e)
 
 
-def _slug(s: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "_", s.lower()).strip("_") or "agente"
+_PREFIXO_DELEGAR = "delegar_para_"
+_MAX_TOOL_NAME = 64  # limite de nome de tool (OpenAI e compatíveis)
+
+
+def _slug(s: str, *, max_len: int = _MAX_TOOL_NAME) -> str:
+    """Slug ASCII para nome de tool: translitera acentos (NFKD) antes de
+    descartar o que não é [a-z0-9]; vazio (ex.: papel não latino) vira "agente"."""
+    ascii_ = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode("ascii")
+    slug = re.sub(r"[^a-z0-9]+", "_", ascii_.lower()).strip("_") or "agente"
+    return slug[:max_len].strip("_") or "agente"
+
+
+def _unique(base: str, usados: set[str], *, sep: str = "_", max_len: int | None = None) -> str:
+    """`base` se livre; senão `base{sep}2`, `base{sep}3`... (respeitando max_len)."""
+    nome, n = base, 1
+    while nome in usados:
+        n += 1
+        sufixo = f"{sep}{n}"
+        corte = base[: max_len - len(sufixo)] if max_len else base
+        nome = f"{corte}{sufixo}"
+    usados.add(nome)
+    return nome
 
 
 def _merge_usage(acc: dict[str, int], usage: dict | None) -> None:
     for k, v in (usage or {}).items():
+        if isinstance(v, bool):
+            continue
         if isinstance(v, (int, float)):
             acc[k] = acc.get(k, 0) + v
+        elif isinstance(v, dict):  # ex.: server_tool_requests {"web_search": n}
+            sub = acc.setdefault(k, {})
+            if isinstance(sub, dict):
+                for kk, vv in v.items():
+                    if isinstance(vv, (int, float)) and not isinstance(vv, bool):
+                        sub[kk] = sub.get(kk, 0) + vv
+
+
+def _trace_server(trace: list[dict], comp: Any) -> None:
+    """Execuções de tools NATIVAS (feitas pelo provider) entram no `tool_trace`
+    marcadas com `"server": True` — o agente não as executa, só registra."""
+    for stc in getattr(comp, "server_tool_calls", None) or []:
+        trace.append({"call": stc, "result": stc.output, "is_error": False, "server": True})
 
 
 def _warn_limit(comp: Any, max_iterations: int) -> Any:
@@ -111,7 +151,8 @@ class SquadResult:
     cost: float = 0.0
     # False se algum agente teve custo desconhecido -> `cost` é parcial (ver AgentResult).
     cost_complete: bool = True
-    steps: list[SquadStep] = field(default_factory=list)    # métricas por agente (sequencial)
+    # métricas por agente (sequencial) ou por delegação (hierárquico)
+    steps: list[SquadStep] = field(default_factory=list)
 
 
 # ----------------------------- agente -----------------------------
@@ -171,10 +212,17 @@ class Agent:
         self.on_tool_result = on_tool_result
         self.memory = memory
         self.max_iterations = max_iterations
+        self.last_stream_result: AgentResult | None = None  # preenchido por astream
+        # tools NATIVAS (web_search(), code_execution()...) o provider executa —
+        # vão na chamada, mas nunca rodam localmente nem viram skill no card.
+        from .native_tools import NativeTool
+
+        self._native = [t for t in (tools or []) if isinstance(t, NativeTool)]
+        funcs = [t for t in (tools or []) if not isinstance(t, NativeTool)]
         # function tools: guarda o schema (Tool) e o callable por nome
-        self._tools = [to_tool(t) for t in (tools or [])]
+        self._tools = [to_tool(t) for t in funcs]
         self._fns: dict[str, Callable[..., Any]] = {
-            t.name: fn for t, fn in zip(self._tools, tools or [])
+            t.name: fn for t, fn in zip(self._tools, funcs)
         }
 
     # --- prompts ---
@@ -186,7 +234,12 @@ class Agent:
             linhas.append(self.backstory)
         return " ".join(linhas)
 
-    def card(self, *, url: str | None = None, version: str = "1.0.0") -> dict[str, Any]:
+    def card(
+        self, *, url: str | None = None, version: str = "1.0.0",
+        protocol_version: str = "0.3.0",
+        security_schemes: dict[str, Any] | None = None,
+        security: list[dict[str, list[str]]] | None = None,
+    ) -> dict[str, Any]:
         """Metadados descobríveis do agente, no vocabulário do **Agent Card** A2A.
 
         Útil para catálogos/descoberta (ex.: servir um `GET /.well-known/agent.json`
@@ -197,14 +250,20 @@ class Agent:
         Segue os campos da especificação A2A (`name`, `description`, `version`,
         `url`, `capabilities`, `skills`); `url`/`version` vêm de fora porque a lib
         não conhece o endpoint do deploy. `capabilities.streaming=True` reflete que
-        o agente suporta `astream`.
+        o agente suporta `astream`. `protocolVersion`/`preferredTransport`
+        (JSON-RPC) são exigidos pela spec ≥0.3; `security_schemes`/`security`
+        entram no card só quando informados (a lib não conhece a auth do deploy).
+        O schema de parâmetros das tools NÃO vai no card (`parameters` não existe
+        em `AgentSkill`) — os nomes dos parâmetros viram `tags` da skill.
         """
         descricao = " ".join(p for p in (self.goal, self.backstory) if p) or self.role
-        return {
+        card: dict[str, Any] = {
+            "protocolVersion": protocol_version,
             "name": self.role,
             "description": descricao,
             "version": version,
             "url": url,
+            "preferredTransport": "JSONRPC",
             "capabilities": {"streaming": True, "pushNotifications": False},
             "defaultInputModes": ["text/plain"],
             "defaultOutputModes": ["text/plain"],
@@ -212,13 +271,17 @@ class Agent:
                 {
                     "id": t.name,
                     "name": t.name,
-                    "description": t.description,
-                    "tags": [],
-                    "parameters": t.parameters,
+                    "description": t.description or t.name,
+                    "tags": sorted((t.parameters or {}).get("properties", {})),
                 }
                 for t in self._tools
             ],
         }
+        if security_schemes:
+            card["securitySchemes"] = security_schemes
+        if security:
+            card["security"] = security
+        return card
 
     def _initial_history(
         self, task: str, context: str | None, history: list[Message] | None = None
@@ -237,8 +300,10 @@ class Agent:
         msgs.append(Message("user", "\n\n".join(partes)))
         return msgs
 
-    def _remember(self, task: str, resposta: str) -> None:
-        if self.memory is not None and resposta:
+    def _remember(self, task: str, resposta: str, *, final: bool = True) -> None:
+        # `final=False` (parou em max_iterations): o texto não é a resposta final
+        # do modelo — gravar isso poluiria a memória de longo prazo.
+        if self.memory is not None and resposta and final:
             self.memory.remember(f"[{self.role}] Tarefa: {task}\nResposta: {resposta}")
 
     async def _mcp_agent_tools(self) -> list[Any]:
@@ -270,11 +335,12 @@ class Agent:
         i = 0
         for i in range(1, self.max_iterations + 1):
             comp = self.llm.complete(None, history=history, system=self.system_prompt(),
-                                     tools=self._tools or None)
+                                     tools=(self._tools + self._native) or None)
             if comp.cost is None:
                 cost_known = False
             cost += comp.cost or 0.0
             _merge_usage(usage, comp.usage)
+            _trace_server(trace, comp)
             if not comp.tool_calls:
                 break
             history.append(comp.assistant_message())
@@ -287,7 +353,7 @@ class Agent:
         else:
             comp = _warn_limit(comp, self.max_iterations)
         texto = comp.text if comp else ""
-        self._remember(task, texto)
+        self._remember(task, texto, final=not (comp and comp.tool_calls))
         return AgentResult(text=texto, messages=history, usage=usage, cost=cost,
                            cost_complete=cost_known, iterations=i,
                            stopped_by_limit=bool(comp and comp.tool_calls),
@@ -310,7 +376,7 @@ class Agent:
             result = call.result(f"tool desconhecida: {call.name}", is_error=True)
         else:
             try:
-                saida = fn(**call.args)
+                saida = fn(**coerce_args(fn, call.args))
                 if inspect.isawaitable(saida):  # tool async não roda no loop sync
                     if inspect.iscoroutine(saida):
                         saida.close()
@@ -326,12 +392,25 @@ class Agent:
             self.on_tool_result(call, result)
         return result
 
+    def _mcp_permitida(self, nome: str, mcp_names: set[str] | None) -> bool:
+        if mcp_names is not None:
+            return nome in mcp_names
+        if self.mcp_allowed_tools is not None:
+            return nome in set(self.mcp_allowed_tools)
+        return True
+
+    @staticmethod
+    def _nomes_mcp(mcp: list[Any]) -> set[str]:
+        return {getattr(t, "name", None) for t in mcp} - {None}
+
     # --- execução async (function tools + MCP) ---
     async def arun(
         self, task: str, *, context: str | None = None,
         history: list[Message] | None = None,
     ) -> AgentResult:
-        tools = list(self._tools) + await self._mcp_agent_tools()
+        mcp = await self._mcp_agent_tools()
+        mcp_names = self._nomes_mcp(mcp)
+        tools = list(self._tools) + list(self._native) + mcp
         history = self._initial_history(task, context, history)
         usage: dict[str, int] = {}
         cost = 0.0
@@ -346,25 +425,32 @@ class Agent:
                 cost_known = False
             cost += comp.cost or 0.0
             _merge_usage(usage, comp.usage)
+            _trace_server(trace, comp)
             if not comp.tool_calls:
                 break
             history.append(comp.assistant_message())
             results = []
             for c in comp.tool_calls:
-                r = await self._exec_async(c)
+                r = await self._exec_async(c, mcp_names)
                 trace.append({"call": c, "result": r.content, "is_error": r.is_error})
                 results.append(r)
             history.append(Message.tool_results(*results))
         else:
             comp = _warn_limit(comp, self.max_iterations)
         texto = comp.text if comp else ""
-        self._remember(task, texto)
+        self._remember(task, texto, final=not (comp and comp.tool_calls))
         return AgentResult(text=texto, messages=history, usage=usage, cost=cost,
                            cost_complete=cost_known, iterations=i,
                            stopped_by_limit=bool(comp and comp.tool_calls),
                            tool_trace=trace)
 
-    async def _exec_async(self, call: Any) -> Any:
+    async def _exec_async(self, call: Any, mcp_names: set[str] | None = None) -> Any:
+        """Executa uma tool call (function local ou MCP). `mcp_names` = nomes das
+        tools MCP de fato OFERECIDAS ao modelo nesta rodada (após
+        `mcp_allowed_tools`): um nome fora dela vira tool_result de erro e NÃO é
+        executado — `mcp_allowed_tools` não pode filtrar só o que o modelo vê
+        (prompt injection pediria uma tool proibida pelo nome). `None` = calcula
+        pelo `mcp_allowed_tools` (compat com chamadores antigos)."""
         if self.on_tool_call is not None:
             from .mcp import _maybe_await
             veto = await _maybe_await(self.on_tool_call, call)
@@ -375,19 +461,25 @@ class Agent:
                 return result
         if call.name in self._fns:
             try:
-                saida = self._fns[call.name](**call.args)
+                fn = self._fns[call.name]
+                saida = fn(**coerce_args(fn, call.args))
                 if inspect.isawaitable(saida):  # tool async: aguarda a corrotina
                     saida = await saida
                 result = call.result(str(saida))
             except Exception as e:
                 result = call.result(f"erro ao executar {call.name}: {e}", is_error=True)
+        elif self.mcp_client is not None and not self._mcp_permitida(call.name, mcp_names):
+            result = call.result(
+                f"tool MCP não permitida: {call.name} (fora das tools oferecidas)", is_error=True)
         elif self.mcp_client is not None:
-            from .mcp import tool_result_text
+            from .mcp import _attr, tool_result_text
             try:
                 res = await self.mcp_client.call_tool(call.name, call.args)
                 # isError=True é uma chamada MCP bem-sucedida que a tool
                 # reportou como falha — sem isso o modelo não sabe que deu erro.
-                result = call.result(tool_result_text(res), is_error=bool(getattr(res, "isError", False)))
+                # mcp 1.x usa `isError`; o 2.x, `is_error`.
+                result = call.result(tool_result_text(res),
+                                     is_error=bool(_attr(res, "isError", "is_error", default=False)))
             except Exception as e:
                 result = call.result(f"erro na tool MCP {call.name}: {e}", is_error=True)
         else:
@@ -400,32 +492,74 @@ class Agent:
     # --- streaming (resposta final token-a-token) ---
     async def astream(
         self, task: str, *, context: str | None = None,
-        history: list[Message] | None = None,
+        history: list[Message] | None = None, chunk_size: int = 24,
     ):
-        """Streama a **resposta final** do agente token-a-token.
+        """Streama a **resposta final** do agente.
 
-        As tool-calls (function tools e MCP) são resolvidas internamente via
-        `acomplete` (não há streaming durante a fase de tools, pois o protocolo
-        de stream não expõe `tool_calls`); quando o modelo chega à resposta
-        final, ela é emitida incrementalmente via `llm.astream`. Se o agente não
-        tem tools, streama direto, sem chamada extra.
+        - **Sem tools** (e sem tool calls no histórico): streaming real,
+          token-a-token, via `llm.astream` — uma única chamada.
+        - **Com tools**: as tool-calls são resolvidas via `acomplete` (o protocolo
+          de stream não expõe `tool_calls`) e a resposta final **já obtida** é
+          emitida em pedaços de `chunk_size` caracteres. Não há uma segunda
+          geração (antes a resposta final era gerada 2×, dobrando o custo) nem
+          `astream` sem `tools` sobre um histórico com tool calls (400 na
+          Anthropic/Bedrock).
+
+        Ao terminar, `agent.last_stream_result` traz o `AgentResult` do turno
+        (`usage`/`cost`/`iterations`/`stopped_by_limit`/`tool_trace`). No caminho
+        de streaming real `usage`/`cost` ficam vazios (`cost_complete=False`): o
+        stream não expõe usage.
         """
-        tools = list(self._tools) + await self._mcp_agent_tools()
+        self.last_stream_result: AgentResult | None = None
+        mcp = await self._mcp_agent_tools()
+        mcp_names = self._nomes_mcp(mcp)
+        tools = list(self._tools) + list(self._native) + mcp
         hist = self._initial_history(task, context, history)
-        if tools:  # resolve as tool-calls antes de streamar a resposta final
-            for _ in range(1, self.max_iterations + 1):
-                comp = await self.llm.acomplete(None, history=hist,
-                                                system=self.system_prompt(), tools=tools or None)
-                if not comp.tool_calls:
-                    break
-                hist.append(comp.assistant_message())
-                results = [await self._exec_async(c) for c in comp.tool_calls]
-                hist.append(Message.tool_results(*results))
-        partes: list[str] = []
-        async for token in self.llm.astream(None, history=hist, system=self.system_prompt()):
-            partes.append(token)
-            yield token
-        self._remember(task, "".join(partes))
+        tem_tool_no_hist = any(getattr(m, "role", None) == "tool" for m in hist)
+        if not tools and not tem_tool_no_hist:
+            partes: list[str] = []
+            async for token in self.llm.astream(None, history=hist, system=self.system_prompt()):
+                partes.append(token)
+                yield token
+            texto = "".join(partes)
+            self._remember(task, texto)
+            self.last_stream_result = AgentResult(text=texto, messages=hist,
+                                                  cost_complete=False, iterations=1)
+            return
+        usage: dict[str, int] = {}
+        cost = 0.0
+        cost_known = True
+        trace: list[dict] = []
+        comp = None
+        i = 0
+        for i in range(1, self.max_iterations + 1):
+            comp = await self.llm.acomplete(None, history=hist,
+                                            system=self.system_prompt(), tools=tools or None)
+            if comp.cost is None:
+                cost_known = False
+            cost += comp.cost or 0.0
+            _merge_usage(usage, comp.usage)
+            _trace_server(trace, comp)
+            if not comp.tool_calls:
+                break
+            hist.append(comp.assistant_message())
+            results = []
+            for c in comp.tool_calls:
+                r = await self._exec_async(c, mcp_names)
+                trace.append({"call": c, "result": r.content, "is_error": r.is_error})
+                results.append(r)
+            hist.append(Message.tool_results(*results))
+        else:
+            comp = _warn_limit(comp, self.max_iterations)
+        texto = (comp.text if comp else "") or ""
+        parou = bool(comp and comp.tool_calls)
+        passo = max(1, int(chunk_size))
+        for k in range(0, len(texto), passo):
+            yield texto[k:k + passo]
+        self._remember(task, texto, final=not parou)
+        self.last_stream_result = AgentResult(
+            text=texto, messages=hist, usage=usage, cost=cost, cost_complete=cost_known,
+            iterations=i, stopped_by_limit=parou, tool_trace=trace)
 
 
 # ----------------------------- time (squad) -----------------------------
@@ -460,89 +594,151 @@ class Squad:
     def _handoff_context(self, contexto: str | None, transcript: list[str]) -> str | None:
         return ("\n\n".join(transcript) or None) if self.context == "full" else contexto
 
+    def _output_keys(self) -> list[str]:
+        """Chave de `outputs` por agente: o papel, com `#2`, `#3`... quando dois
+        agentes têm o mesmo papel (antes um sobrescrevia o outro)."""
+        usados: set[str] = {self.manager.role} if self.manager is not None else set()
+        return [_unique(a.role, usados, sep="#") for a in self.agents]
+
     # --- sequencial ---
     def _run_sequential(self, task: str) -> SquadResult:
-        contexto: str | None = None
-        transcript: list[str] = []
-        outputs: dict[str, str] = {}
-        usage: dict[str, int] = {}
-        cost = 0.0
-        cost_known = True
-        texto = ""
-        steps: list[SquadStep] = []
-        for agent in self.agents:
+        acc = _SeqAcc(self)
+        for agent, key in zip(self.agents, self._output_keys()):
             t0 = time.perf_counter()
-            res = agent.run(task, context=self._handoff_context(contexto, transcript))
-            dt = time.perf_counter() - t0
-            outputs[agent.role] = res.text
-            contexto = res.text          # handoff
-            transcript.append(f"[{agent.role}]\n{res.text}")
-            texto = res.text
-            _merge_usage(usage, res.usage)
-            cost += res.cost
-            cost_known = cost_known and res.cost_complete
-            steps.append(SquadStep(agent.role, dict(res.usage), res.cost, res.cost_complete, dt))
-        return SquadResult(text=texto, outputs=outputs, usage=usage, cost=cost,
-                           cost_complete=cost_known, steps=steps)
+            res = agent.run(task, context=acc.handoff())
+            acc.add(agent, key, res, time.perf_counter() - t0)
+        return acc.result()
 
     # --- hierárquico (delegação) ---
-    def _delegation_tools(self) -> list[Callable[..., Any]]:
+    def _delegation_tools(
+        self, *, is_async: bool = False,
+        sink: list[tuple[Agent, str, AgentResult, float]] | None = None,
+    ) -> list[Callable[..., Any]]:
+        """Tools `delegar_para_<papel>` (uma por membro). `is_async=True` gera
+        corrotinas que usam `m.arun` — não bloqueia o event loop e preserva
+        `mcp_client`/tools async dos membros. `sink` recebe o `AgentResult` de cada
+        delegação, para o Squad somar usage/cost dos membros."""
         ferramentas: list[Callable[..., Any]] = []
-        for membro in self.agents:
-            def faz(m: Agent) -> Callable[[str], str]:
-                def delegar(tarefa: str) -> str:
-                    return m.run(tarefa).text
-                delegar.__name__ = f"delegar_para_{_slug(m.role)}"
-                delegar.__doc__ = (f"Delega uma subtarefa ao agente '{m.role}'"
-                                   + (f" ({m.goal})" if m.goal else "") + " e retorna a resposta dele.")
+        usados: set[str] = set(self.manager._fns) if self.manager is not None else set()
+        limite = _MAX_TOOL_NAME
+        for membro, key in zip(self.agents, self._output_keys()):
+            base = _PREFIXO_DELEGAR + _slug(membro.role, max_len=limite - len(_PREFIXO_DELEGAR))
+            nome = _unique(base, usados, max_len=limite)
+
+            def faz(m: Agent, k: str) -> Callable[..., Any]:
+                def registra(res: AgentResult, dt: float) -> str:
+                    if sink is not None:
+                        sink.append((m, k, res, dt))
+                    return res.text
+
+                if is_async:
+                    async def delegar(tarefa: str) -> str:
+                        t0 = time.perf_counter()
+                        res = await m.arun(tarefa)
+                        return registra(res, time.perf_counter() - t0)
+                else:
+                    def delegar(tarefa: str) -> str:  # type: ignore[misc]
+                        t0 = time.perf_counter()
+                        res = m.run(tarefa)
+                        return registra(res, time.perf_counter() - t0)
                 return delegar
-            ferramentas.append(faz(membro))
+
+            fn = faz(membro, key)
+            fn.__name__ = nome
+            fn.__doc__ = (f"Delega uma subtarefa ao agente '{membro.role}'"
+                          + (f" ({membro.goal})" if membro.goal else "")
+                          + " e retorna a resposta dele.")
+            ferramentas.append(fn)
         return ferramentas
 
-    def _manager_agent(self) -> Agent:
-        m = self.manager
-        return Agent(m.llm, role=m.role, goal=m.goal, backstory=m.backstory,
-                     tools=[*self._fns_of(m), *self._delegation_tools()],
-                     memory=m.memory, max_iterations=m.max_iterations)
+    def _manager_agent(
+        self, *, is_async: bool = False,
+        sink: list[tuple[Agent, str, AgentResult, float]] | None = None,
+    ) -> Agent:
+        """Cópia do gerente + tools de delegação. É uma **cópia rasa** (não uma
+        reconstrução campo a campo): `on_tool_call`/`on_tool_result` (veto de
+        tool), `mcp_client`/`mcp_allowed_tools`/`mcp_tools_cache`, memória e
+        qualquer campo futuro seguem valendo no modo hierárquico."""
+        g = copy.copy(self.manager)
+        extras = self._delegation_tools(is_async=is_async, sink=sink)
+        novas = [to_tool(f) for f in extras]
+        g._tools = [*self.manager._tools, *novas]
+        g._fns = {**self.manager._fns, **{t.name: f for t, f in zip(novas, extras)}}
+        return g
 
     @staticmethod
     def _fns_of(agent: Agent) -> list[Callable[..., Any]]:
         return list(agent._fns.values())
 
+    def _hier_result(self, res: AgentResult,
+                     sink: list[tuple[Agent, str, AgentResult, float]]) -> SquadResult:
+        usage = dict(res.usage)
+        cost = res.cost
+        cost_known = res.cost_complete
+        outputs: dict[str, str] = {}
+        steps: list[SquadStep] = []
+        for m, key, r, dt in sink:
+            _merge_usage(usage, r.usage)
+            cost += r.cost
+            cost_known = cost_known and r.cost_complete
+            # várias delegações ao mesmo membro: `outputs` guarda a última;
+            # `steps` tem uma entrada por delegação.
+            outputs[key] = r.text
+            steps.append(SquadStep(m.role, dict(r.usage), r.cost, r.cost_complete, dt))
+        outputs[self.manager.role] = res.text
+        return SquadResult(text=res.text, outputs=outputs, usage=usage, cost=cost,
+                           cost_complete=cost_known, steps=steps)
+
     def run(self, task: str) -> SquadResult:
         if self.manager is None:
             return self._run_sequential(task)
-        res = self._manager_agent().run(task)
-        return SquadResult(text=res.text, outputs={self.manager.role: res.text},
-                          usage=res.usage, cost=res.cost, cost_complete=res.cost_complete)
+        sink: list[tuple[Agent, str, AgentResult, float]] = []
+        res = self._manager_agent(sink=sink).run(task)
+        return self._hier_result(res, sink)
 
     async def arun(self, task: str) -> SquadResult:
         if self.manager is not None:
-            res = await self._manager_agent().arun(task)
-            return SquadResult(text=res.text, outputs={self.manager.role: res.text},
-                              usage=res.usage, cost=res.cost, cost_complete=res.cost_complete)
-        contexto: str | None = None
-        transcript: list[str] = []
-        outputs: dict[str, str] = {}
-        usage: dict[str, int] = {}
-        cost = 0.0
-        cost_known = True
-        texto = ""
-        steps: list[SquadStep] = []
-        for agent in self.agents:
+            sink: list[tuple[Agent, str, AgentResult, float]] = []
+            res = await self._manager_agent(is_async=True, sink=sink).arun(task)
+            return self._hier_result(res, sink)
+        acc = _SeqAcc(self)
+        for agent, key in zip(self.agents, self._output_keys()):
             t0 = time.perf_counter()
-            res = await agent.arun(task, context=self._handoff_context(contexto, transcript))
-            dt = time.perf_counter() - t0
-            outputs[agent.role] = res.text
-            contexto = res.text
-            transcript.append(f"[{agent.role}]\n{res.text}")
-            texto = res.text
-            _merge_usage(usage, res.usage)
-            cost += res.cost
-            cost_known = cost_known and res.cost_complete
-            steps.append(SquadStep(agent.role, dict(res.usage), res.cost, res.cost_complete, dt))
-        return SquadResult(text=texto, outputs=outputs, usage=usage, cost=cost,
-                           cost_complete=cost_known, steps=steps)
+            res = await agent.arun(task, context=acc.handoff())
+            acc.add(agent, key, res, time.perf_counter() - t0)
+        return acc.result()
+
+
+class _SeqAcc:
+    """Acumulador do modo sequencial (compartilhado por `run`/`arun`)."""
+
+    def __init__(self, squad: Squad) -> None:
+        self.squad = squad
+        self.contexto: str | None = None
+        self.transcript: list[str] = []
+        self.outputs: dict[str, str] = {}
+        self.usage: dict[str, int] = {}
+        self.cost = 0.0
+        self.cost_known = True
+        self.texto = ""
+        self.steps: list[SquadStep] = []
+
+    def handoff(self) -> str | None:
+        return self.squad._handoff_context(self.contexto, self.transcript)
+
+    def add(self, agent: Agent, key: str, res: AgentResult, dt: float) -> None:
+        self.outputs[key] = res.text
+        self.contexto = res.text          # handoff
+        self.transcript.append(f"[{agent.role}]\n{res.text}")
+        self.texto = res.text
+        _merge_usage(self.usage, res.usage)
+        self.cost += res.cost
+        self.cost_known = self.cost_known and res.cost_complete
+        self.steps.append(SquadStep(agent.role, dict(res.usage), res.cost, res.cost_complete, dt))
+
+    def result(self) -> SquadResult:
+        return SquadResult(text=self.texto, outputs=self.outputs, usage=self.usage,
+                           cost=self.cost, cost_complete=self.cost_known, steps=self.steps)
 
 
 # ----------------------------- planejamento -----------------------------
@@ -563,4 +759,9 @@ def plan(llm: Any, goal: str, *, max_tasks: int = 5) -> list[str]:
         f"ordenadas e acionáveis. Objetivo:\n{goal}",
         _Plano,
     )
+    if comp.parsed is None:  # recusa de guardrail, resposta vazia ou parse falho
+        raise ValueError(
+            "plan(): o modelo não devolveu um plano estruturado "
+            f"(parsed=None; texto: {(comp.text or '')[:200]!r})."
+        )
     return list(comp.parsed.tarefas)[:max_tasks]

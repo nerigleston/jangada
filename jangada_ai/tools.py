@@ -14,6 +14,7 @@ existe o tipo normalizado.
 from __future__ import annotations
 
 import inspect
+import types
 import typing
 from dataclasses import dataclass
 from typing import Any, Callable, get_args, get_origin
@@ -36,10 +37,47 @@ class Tool:
     func: Callable[..., Any] | None = None  # opcional (execução automática futura)
 
 
+# `X | None` (PEP 604) tem origin `types.UnionType` no Python 3.10–3.13 (só no
+# 3.14 ele passou a ser `typing.Union`) — os dois precisam ser reconhecidos.
+_UNION_ORIGINS: tuple[Any, ...] = (typing.Union, getattr(types, "UnionType", typing.Union))
+
+
+def _is_model(annotation: Any) -> bool:
+    return isinstance(annotation, type) and hasattr(annotation, "model_json_schema")
+
+
+def _inline_refs(node: Any, defs: dict[str, Any], _seen: tuple[str, ...] = ()) -> Any:
+    """Resolve `$ref: #/$defs/X` no lugar — um schema aninhado numa propriedade
+    não pode carregar `$defs` próprio (os providers só olham a raiz)."""
+    if isinstance(node, dict):
+        ref = node.get("$ref")
+        if isinstance(ref, str) and ref.startswith("#/$defs/"):
+            nome = ref.rsplit("/", 1)[-1]
+            if nome in defs and nome not in _seen:  # recursivo: para no 2º nível
+                resto = {k: v for k, v in node.items() if k != "$ref"}
+                return {**_inline_refs(defs[nome], defs, (*_seen, nome)), **resto}
+            return {"type": "object"}
+        return {k: _inline_refs(v, defs, _seen) for k, v in node.items() if k != "$defs"}
+    if isinstance(node, list):
+        return [_inline_refs(x, defs, _seen) for x in node]
+    return node
+
+
+def _model_schema(model: Any) -> dict[str, Any]:
+    schema = model.model_json_schema()
+    out = _inline_refs(schema, schema.get("$defs", {}))
+    out.pop("title", None)
+    return out
+
+
 def _json_type(annotation: Any) -> dict[str, Any]:
     """Mapeia uma anotação Python para um nó de JSON Schema (básico)."""
     if annotation is inspect.Parameter.empty or annotation is Any:
         return {}
+    if isinstance(annotation, str):  # forward ref não resolvida: sem tipo, não derruba
+        return {}
+    if _is_model(annotation):  # parâmetro Pydantic -> schema do modelo (objeto)
+        return _model_schema(annotation)
     origin = get_origin(annotation)
     if origin is None:
         return {"type": _PY_TO_JSON.get(annotation, "string")}
@@ -51,10 +89,13 @@ def _json_type(annotation: Any) -> dict[str, Any]:
         if len(tipos) == 1 and (t := tipos.pop()):  # literais homogêneos
             node = {"type": t, "enum": valores}
         return node
-    # Optional[X] / Union[X, None] -> usa X
-    if origin is typing.Union:
+    # Optional[X] / Union[X, None] / X | None -> usa X; vários tipos -> anyOf
+    if origin in _UNION_ORIGINS:
         args = [a for a in get_args(annotation) if a is not type(None)]
-        return _json_type(args[0]) if len(args) == 1 else {}
+        if len(args) == 1:
+            return _json_type(args[0])
+        nos = [n for n in (_json_type(a) for a in args) if n]
+        return {"anyOf": nos} if len(nos) == len(args) and nos else {}
     if origin in (list, tuple):
         args = get_args(annotation)
         item = _json_type(args[0]) if args else {}
@@ -64,9 +105,49 @@ def _json_type(annotation: Any) -> dict[str, Any]:
     return {"type": _PY_TO_JSON.get(origin, "string")}
 
 
+def _safe_hints(fn: Callable[..., Any]) -> dict[str, Any]:
+    """`get_type_hints` sem derrubar: forward ref quebrada / import sob
+    `TYPE_CHECKING` levanta `NameError` — aí caímos nas anotações cruas (as que
+    forem string viram "sem tipo" em `_json_type`)."""
+    try:
+        return typing.get_type_hints(fn)
+    except Exception:
+        pass
+    # resolve uma a uma: só a anotação quebrada perde o tipo, não a função inteira
+    # (com `from __future__ import annotations` TODAS as anotações são strings).
+    ns = {**vars(typing), **getattr(fn, "__globals__", {})}
+    out: dict[str, Any] = {}
+    for nome, ann in (getattr(fn, "__annotations__", {}) or {}).items():
+        if isinstance(ann, str):
+            try:
+                ann = eval(ann, ns)  # noqa: S307 — mesma avaliação que get_type_hints faz
+            except Exception:
+                pass
+        out[nome] = ann
+    return out
+
+
+def coerce_args(fn: Callable[..., Any], args: dict[str, Any]) -> dict[str, Any]:
+    """Converte `dict` -> modelo Pydantic nos parâmetros anotados com `BaseModel`
+    (o modelo manda JSON; a função espera a instância). Demais args passam direto.
+    Erro de validação sobe (o executor o devolve ao modelo como tool_result)."""
+    if not args:
+        return args
+    hints = _safe_hints(fn)
+    out = dict(args)
+    for nome, valor in args.items():
+        ann = hints.get(nome)
+        if get_origin(ann) in _UNION_ORIGINS:  # Optional[Modelo]
+            cand = [a for a in get_args(ann) if a is not type(None)]
+            ann = cand[0] if len(cand) == 1 else None
+        if _is_model(ann) and isinstance(valor, dict):
+            out[nome] = ann.model_validate(valor)
+    return out
+
+
 def _schema_from_callable(fn: Callable[..., Any]) -> Tool:
     sig = inspect.signature(fn)
-    hints = typing.get_type_hints(fn)
+    hints = _safe_hints(fn)
     props: dict[str, Any] = {}
     required: list[str] = []
     for nome, param in sig.parameters.items():
@@ -94,9 +175,16 @@ def _schema_from_callable(fn: Callable[..., Any]) -> Tool:
 
 
 def to_tool(spec: Any) -> Tool:
-    """Normaliza um spec de ferramenta (callable / Pydantic / dict / Tool) em `Tool`."""
+    """Normaliza um spec de ferramenta (callable / Pydantic / dict / Tool) em `Tool`.
+
+    Uma tool NATIVA do provider (`NativeTool`, de `web_search()` etc.) passa
+    intacta — ela não vira function; quem a traduz é o adapter."""
     if isinstance(spec, Tool):
         return spec
+    from .native_tools import NativeTool
+
+    if isinstance(spec, NativeTool):
+        return spec  # type: ignore[return-value]
     # modelo Pydantic (classe com model_json_schema)
     if isinstance(spec, type) and hasattr(spec, "model_json_schema"):
         schema = spec.model_json_schema()
@@ -117,6 +205,22 @@ def to_tool(spec: Any) -> Tool:
 
 
 def normalize_tools(tools: Any) -> list[Tool] | None:
+    """Lista normalizada: `Tool` para function tools; `NativeTool` passa intacta."""
     if not tools:
         return None
     return [to_tool(t) for t in tools]
+
+
+def split_tools(tools: Any) -> tuple[list[Tool], list[Any]]:
+    """Separa `(function_tools, native_tools)` de uma lista já normalizada (ou
+    crua). Function tools saem como `Tool`; nativas como `NativeTool`."""
+    from .native_tools import NativeTool
+
+    funcs: list[Tool] = []
+    natives: list[Any] = []
+    for t in tools or []:
+        if isinstance(t, NativeTool):
+            natives.append(t)
+        else:
+            funcs.append(to_tool(t))
+    return funcs, natives

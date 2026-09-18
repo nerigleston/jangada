@@ -168,7 +168,7 @@ class TestGeminiTools:
         comp = prov.complete([Message("user", "clima?")], tools=[to_tool(get_weather)], tool_choice="auto")
         assert comp.tool_calls[0].name == "get_weather"
         assert comp.tool_calls[0].args == {"city": "Recife"}
-        assert comp.tool_calls[0].id == "get_weather"  # Gemini usa o nome como id
+        assert comp.tool_calls[0].id == "get_weather#0"  # sem fc.id: id sintético "nome#i"
         cfg = m.calls[-1]["config"]
         assert cfg.tools  # tem function_declarations
 

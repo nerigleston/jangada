@@ -27,6 +27,42 @@ _DEFAULT_SUMMARIZE = (
 )
 
 
+# Nomes que colidem com os kwargs de `LLM.complete/parse` — como o contexto vai
+# por `**ctx`, um nó/variável com esse nome seria lido como PARÂMETRO (ex.:
+# `params="texto"` -> AttributeError), não como variável de template.
+RESERVED_NAMES = frozenset({
+    "self", "prompt", "schema", "system", "history", "images", "files",
+    "tools", "tool_choice", "mcp_servers", "params",
+})
+
+
+def check_reserved(nomes: Any, onde: str) -> None:
+    ruins = sorted(n for n in nomes if n in RESERVED_NAMES)
+    if ruins:
+        raise ValueError(
+            f"{onde}: nome(s) reservado(s) {ruins} — colidem com parâmetros de "
+            f"LLM.complete/parse. Reservados: {sorted(RESERVED_NAMES)}. Renomeie."
+        )
+
+
+def visit_key(name: str, existentes: Any) -> str:
+    """`name` na 1ª visita; `name#2`, `name#3`... nas seguintes (não sobrescreve)."""
+    if name not in existentes:
+        return name
+    n = 2
+    while f"{name}#{n}" in existentes:
+        n += 1
+    return f"{name}#{n}"
+
+
+def latest_key(name: str, existentes: Any) -> str:
+    n, key = 2, name
+    while f"{name}#{n}" in existentes:
+        key = f"{name}#{n}"
+        n += 1
+    return key
+
+
 @dataclass
 class AgentNode:
     name: str
@@ -60,7 +96,8 @@ class GraphResult:
         return self.outputs[key]
 
     def parsed(self, node: str) -> Any:
-        return self.completions[node].parsed
+        # nó revisitado (ciclo): `completions` guarda `nó`, `nó#2`... — devolve a última visita
+        return self.completions[latest_key(node, self.completions)].parsed
 
     @property
     def usage(self) -> dict[str, int]:
@@ -85,13 +122,19 @@ Router = Callable[[dict[str, Any]], "str | None"]
 
 
 class Graph:
-    def __init__(self, *, debug: bool = False) -> None:
+    def __init__(self, *, debug: bool = False, max_steps: int = 50) -> None:
+        """`max_steps`: teto de nós executados num `run` — um router cíclico que
+        nunca devolve `None` viraria loop infinito (e gasto ilimitado)."""
+        if max_steps < 1:
+            raise ValueError(f"max_steps deve ser >= 1 (recebido: {max_steps}).")
         self.nodes: dict[str, AgentNode | ParallelNode] = {}
         self._edges: dict[str, tuple[str, Any]] = {}
         self.debug = debug
+        self.max_steps = max_steps
 
     # ----- definição -----
     def node(self, name, llm, prompt, *, system=None, schema=None) -> "Graph":
+        check_reserved([name], "Graph.node")
         self.nodes[name] = AgentNode(name, llm, prompt, system=system, schema=schema)
         return self
 
@@ -109,6 +152,11 @@ class Graph:
         """
         if on_error not in ("raise", "skip"):
             raise ValueError(f"on_error deve ser 'raise' ou 'skip' (recebido: {on_error!r}).")
+        check_reserved([name, *branches], "Graph.parallel")
+        if name in self._edges:
+            raise ValueError(
+                f"'{name}' já tem aresta then()/route(); bloco paralelo só segue por join=."
+            )
         self.nodes[name] = ParallelNode(
             name, dict(branches), join=join, system=system,
             on_error=on_error, max_concurrency=max_concurrency, summarize=summarize,
@@ -117,18 +165,30 @@ class Graph:
 
     def then(self, frm, to) -> "Graph":
         """Aresta sequencial: depois de `frm`, vai pra `to`."""
+        self._check_edge_source(frm, "then")
         self._edges[frm] = ("then", to)
         return self
 
     def route(self, frm, router: Router) -> "Graph":
         """Aresta condicional: `router(ctx)` decide o próximo nó (ou None)."""
+        self._check_edge_source(frm, "route")
         self._edges[frm] = ("route", router)
         return self
+
+    def _check_edge_source(self, frm: str, kind: str) -> None:
+        # antes a aresta num bloco paralelo era ignorada em silêncio (_next só olha join)
+        if isinstance(self.nodes.get(frm), ParallelNode):
+            raise ValueError(
+                f"{kind}('{frm}', ...): '{frm}' é um bloco paralelo — a saída dele é "
+                "definida por join= em parallel(), não por then()/route()."
+            )
 
     # ----- execução -----
     def _next(self, name: str, ctx: dict[str, Any]) -> str | None:
         node = self.nodes[name]
         if isinstance(node, ParallelNode):
+            if node.join is not None and node.join not in self.nodes:
+                raise ValueError(f"join de '{name}' aponta para nó inexistente: '{node.join}'")
             return node.join
         edge = self._edges.get(name)
         if edge is None:
@@ -145,9 +205,9 @@ class Graph:
             comp = await node.llm.aparse(node.prompt, node.schema, system=node.system, **ctx)
         else:
             comp = await node.llm.acomplete(node.prompt, system=node.system, **ctx)
-        durations[node.name] = time.perf_counter() - t0
+        durations[visit_key(node.name, durations)] = time.perf_counter() - t0
         ctx[node.name] = comp.text
-        completions[node.name] = comp
+        completions[visit_key(node.name, completions)] = comp
 
     async def _run_parallel(self, node: ParallelNode, ctx, completions, durations, failures) -> None:
         sem = asyncio.Semaphore(node.max_concurrency) if node.max_concurrency else None
@@ -171,8 +231,28 @@ class Graph:
             return bname, *(await body())
 
         names = list(node.branches)
-        tasks = [branch(bn, llm, pr) for bn, (llm, pr) in node.branches.items()]
-        gathered = await asyncio.gather(*tasks, return_exceptions=(node.on_error == "skip"))
+        tasks = [asyncio.ensure_future(branch(bn, llm, pr))
+                 for bn, (llm, pr) in node.branches.items()]
+        if node.on_error == "skip":
+            gathered = await asyncio.gather(*tasks, return_exceptions=True)
+        else:
+            # "raise": na 1ª falha, CANCELA os ramos irmãos ainda rodando (o gather
+            # puro os deixava órfãos, gastando tokens). Sem TaskGroup: suporta 3.10.
+            try:
+                done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_EXCEPTION)
+            except BaseException:  # o próprio run foi cancelado
+                for t in tasks:
+                    t.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+                raise
+            falha = next((t for t in tasks if t in done and not t.cancelled()
+                          and t.exception() is not None), None)
+            if falha is not None:
+                for t in pending:
+                    t.cancel()
+                await asyncio.gather(*pending, return_exceptions=True)
+                raise falha.exception()
+            gathered = [t.result() for t in tasks]
         for name, res in zip(names, gathered):
             if isinstance(res, BaseException):  # só em on_error="skip"
                 failures[name] = f"{type(res).__name__}: {res}"
@@ -182,14 +262,17 @@ class Graph:
                 continue
             bname, comp, dt, texto, extra = res
             ctx[bname] = texto
-            completions[bname] = comp
-            durations[bname] = dt
+            completions[visit_key(bname, completions)] = comp
+            durations[visit_key(bname, durations)] = dt
             if extra is not None:  # summarize gerou uma 2ª chamada -> conta custo/tempo
                 scomp, sdt = extra
-                completions[f"{bname}:resumo"] = scomp
-                durations[f"{bname}:resumo"] = sdt
+                completions[visit_key(f"{bname}:resumo", completions)] = scomp
+                durations[visit_key(f"{bname}:resumo", durations)] = sdt
 
     async def arun(self, start: str, **context: Any) -> GraphResult:
+        check_reserved(context, "Graph.run (variáveis de contexto)")
+        if start not in self.nodes:
+            raise ValueError(f"nó inicial '{start}' não existe")
         ctx: dict[str, Any] = dict(context)
         completions: dict[str, Completion] = {}
         durations: dict[str, float] = {}
@@ -197,8 +280,12 @@ class Graph:
         path: list[str] = []
         current: str | None = start
         while current is not None:
-            if current not in self.nodes:
-                raise ValueError(f"nó inicial '{current}' não existe")
+            if len(path) >= self.max_steps:
+                raise RuntimeError(
+                    f"Graph excedeu max_steps={self.max_steps} (caminho: "
+                    f"{' -> '.join(path[-6:])}). Provável ciclo no roteamento; se for "
+                    "intencional, aumente Graph(max_steps=...)."
+                )
             node = self.nodes[current]
             path.append(current)
             if self.debug:
@@ -209,6 +296,7 @@ class Graph:
             else:
                 await self._run_agent(node, ctx, completions, durations)
             current = self._next(current, ctx)
+        # `outputs` = última saída de cada nó (chaves `nó#2` são só de completions)
         outputs = {k: v for k, v in ctx.items() if k in completions}
         return GraphResult(outputs=outputs, completions=completions, context=ctx,
                            path=path, durations=durations, failures=failures)

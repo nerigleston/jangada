@@ -17,7 +17,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-Transform = Callable[[dict[str, Any]], list[str]]  # muta params, devolve avisos
+Transform = Callable[..., list[str]]  # (params) ou (params, model): muta e devolve avisos
 
 
 @dataclass
@@ -36,12 +36,42 @@ def register_profile(provider: str, pattern: str, profile: Profile) -> None:
     _RULES.insert(0, (provider.lower(), re.compile(pattern), profile))
 
 
-def apply_profile(provider: str, model: str, params: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
-    """Aplica todas as regras que casam com (provider, model). Retorna (params, avisos)."""
+# Providers que falam o MESMO vocabulário de params de outro (mesmo adapter/API):
+# herdam as regras dele. Vertex é o Gemini no Google Cloud; no Azure o `model` é o
+# nome do deployment — casa quando o deployment leva o nome do modelo (o comum);
+# para deployments com nome livre, passe `profile_model=`.
+_ALIASES: dict[str, str] = {"vertex": "gemini", "azure": "openai"}
+
+
+def register_alias(provider: str, target: str) -> None:
+    """Faz `provider` herdar as regras de perfil de `target`."""
+    _ALIASES[provider.lower()] = target.lower()
+
+
+def _call_transform(fn: Transform, params: dict[str, Any], model: str) -> list[str]:
+    import inspect
+
+    try:
+        n = len(inspect.signature(fn).parameters)
+    except (TypeError, ValueError):
+        n = 1
+    return fn(params, model) if n >= 2 else fn(params)
+
+
+def apply_profile(
+    provider: str, model: str, params: dict[str, Any], *, profile_model: str | None = None,
+) -> tuple[dict[str, Any], list[str]]:
+    """Aplica todas as regras que casam com (provider, model). Retorna (params, avisos).
+
+    `profile_model` sobrepõe o nome usado para casar as regras (útil no Azure, onde
+    `model` é o nome do deployment, não o do modelo base)."""
     out = dict(params)
     warnings: list[str] = []
-    for prov, rx, prof in _RULES:
-        if prov != provider.lower() or not rx.search(model):
+    prov_in = provider.lower()
+    provs = {prov_in, _ALIASES.get(prov_in, prov_in)}
+    alvo = profile_model or model
+    for prov, rx, prof in list(_RULES):
+        if prov not in provs or not rx.search(alvo):
             continue
         for key in prof.drop:
             if out.get(key) is not None:
@@ -52,7 +82,7 @@ def apply_profile(provider: str, model: str, params: dict[str, Any]) -> tuple[di
                 out[new] = out.pop(old)
                 warnings.append(f"{model}: '{old}' -> '{new}' ({prof.note})")
         if prof.transform is not None:
-            warnings.extend(prof.transform(out))
+            warnings.extend(_call_transform(prof.transform, out, alvo))
     return out, warnings
 
 
@@ -63,24 +93,37 @@ def apply_profile(provider: str, model: str, params: dict[str, Any]) -> tuple[di
 _LEVEL_TO_BUDGET = {"MINIMAL": 0, "LOW": 1024, "MEDIUM": 8192, "HIGH": 24576}
 
 
-def _gemini3_thinking(params: dict[str, Any]) -> list[str]:
+_MIN_BUDGET_25_PRO = 128  # gemini-2.5-pro não desliga o thinking (budget mínimo)
+
+
+def _gemini3_thinking(params: dict[str, Any], model: str = "") -> list[str]:
     """Gemini 3.x rejeita `thinking_budget`: converte para `thinking_level`."""
     if "thinking_budget" not in params:
         return []
     budget = params.pop("thinking_budget")
     if params.get("thinking_level") is None:
-        # aproxima o budget para um nível válido (LOW/HIGH cobrem todos os 3.x).
-        params["thinking_level"] = "LOW" if not budget or budget < 0 else "HIGH"
+        # Gradua o budget: <=1024 LOW, <=8192 MEDIUM, senão HIGH. MEDIUM só existe
+        # nos Flash (LOW/HIGH valem em todos os 3.x) — fora deles, sobe p/ HIGH.
+        if not budget or budget < 0 or budget <= 1024:
+            level = "LOW"
+        elif budget <= 8192 and "flash" in model.lower():
+            level = "MEDIUM"
+        else:
+            level = "HIGH"
+        params["thinking_level"] = level
     return [f"thinking_budget -> thinking_level='{params['thinking_level']}' (Gemini 3.x não aceita budget)"]
 
 
-def _gemini25_thinking(params: dict[str, Any]) -> list[str]:
+def _gemini25_thinking(params: dict[str, Any], model: str = "") -> list[str]:
     """Gemini 2.5 rejeita `thinking_level`: converte para `thinking_budget`."""
     if "thinking_level" not in params:
         return []
     level = str(params.pop("thinking_level")).upper()
     if params.get("thinking_budget") is None:
-        params["thinking_budget"] = _LEVEL_TO_BUDGET.get(level, -1)  # -1 = automático
+        budget = _LEVEL_TO_BUDGET.get(level, -1)  # -1 = automático
+        if budget == 0 and re.search(r"2\.5-pro", model):
+            budget = _MIN_BUDGET_25_PRO  # 0 dá 400 no 2.5-pro (não desliga thinking)
+        params["thinking_budget"] = budget
     return [f"thinking_level='{level}' -> thinking_budget={params['thinking_budget']} (Gemini 2.5 não aceita level)"]
 
 
@@ -93,6 +136,17 @@ register_profile(
         drop=("temperature", "top_p", "presence_penalty", "frequency_penalty", "logprobs", "logit_bias", "n"),
         rename={"max_tokens": "max_completion_tokens"},
         note="modelo de raciocínio gpt-5",
+    ),
+)
+
+# OpenAI série o (o1/o3/o4-mini...): raciocínio — mesmo contrato do gpt-5.
+register_profile(
+    "openai",
+    r"^o[134](-|$)",
+    Profile(
+        drop=("temperature", "top_p", "presence_penalty", "frequency_penalty", "logprobs", "logit_bias", "n"),
+        rename={"max_tokens": "max_completion_tokens"},
+        note="modelo de raciocínio série o",
     ),
 )
 

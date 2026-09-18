@@ -6,7 +6,7 @@ fallback automático entre modelos/providers conforme o tipo de erro da API.
 """
 from . import errors, pricing, profiles
 from .cache import Cache, ExactCache, SemanticCache
-from .client import LLM
+from .client import LLM, REMOVE
 from .env import _auto_load, load_env
 from .detect import (
     Detection,
@@ -22,6 +22,7 @@ from .graph import Graph, GraphResult
 from .message import (
     Audio,
     AudioPart,
+    Citation,
     Completion,
     Image,
     ImagePart,
@@ -29,10 +30,23 @@ from .message import (
     OCRImage,
     OCRPage,
     OCRResult,
+    ServerToolCall,
     TextPart,
     ToolCall,
     ToolCallPart,
     ToolResultPart,
+)
+from .native_tools import (
+    NativeTool,
+    code_execution,
+    computer_use,
+    file_search,
+    google_maps,
+    image_generation,
+    native_tool,
+    url_context,
+    web_fetch,
+    web_search,
 )
 from .agents import Agent, AgentResult, Squad, SquadResult, SquadStep, RAGMemory, plan
 from .guardrails import Guardrail, GuardResult, ScopeGuard
@@ -42,7 +56,14 @@ from .observability import feedback, observability_session
 from .observability import flush as flush_observability
 from .prompts import PromptVersion
 from .stepback import astep_back, step_back
-from .tools import Tool, to_tool
+from .tools import Tool, coerce_args, to_tool
+from .interactions import (
+    DEEP_RESEARCH_AGENT,
+    GeminiInteractions,
+    InteractionEvent,
+    InteractionFunctionCall,
+    InteractionResult,
+)
 from .pricing import (
     audio_price_for,
     compute_cost,
@@ -60,7 +81,20 @@ from .template import Template
 _auto_load()  # detecta .env (não-destrutivo; desative com JANGADA_NO_DOTENV=1)
 
 __all__ = [
+    "Citation",
+    "ServerToolCall",
+    "NativeTool",
+    "web_search",
+    "web_fetch",
+    "url_context",
+    "code_execution",
+    "file_search",
+    "google_maps",
+    "computer_use",
+    "image_generation",
+    "native_tool",
     "LLM",
+    "REMOVE",
     "Flow",
     "Step",
     "FlowResult",
@@ -106,6 +140,12 @@ __all__ = [
     "PromptVersion",
     "Tool",
     "to_tool",
+    "coerce_args",
+    "GeminiInteractions",
+    "InteractionResult",
+    "InteractionEvent",
+    "InteractionFunctionCall",
+    "DEEP_RESEARCH_AGENT",
     "ToolCall",
     "ToolCallPart",
     "ToolResultPart",
@@ -137,14 +177,28 @@ __all__ = [
     "register_profile",
 ]
 # Deriva do metadata do pacote instalado (fonte única = pyproject.toml), pra
-# nunca dessincronizar. Fallback pro literal quando rodando fora de instalação.
+# nunca dessincronizar. Rodando do source sem instalar: lê o pyproject vizinho;
+# sem ele, "0+unknown" (nunca um literal que envelhece).
+def _source_version() -> str:
+    try:
+        import pathlib as _pl
+        import re as _re
+
+        _txt = (_pl.Path(__file__).resolve().parent.parent / "pyproject.toml").read_text("utf-8")
+        _m = _re.search(r'(?m)^version\s*=\s*"([^"]+)"', _txt)
+        return _m.group(1) if _m and 'name = "jangada-ai"' in _txt else "0+unknown"
+    except Exception:
+        return "0+unknown"
+
+
 try:
     from importlib.metadata import PackageNotFoundError, version as _pkg_version
 
     try:
         __version__ = _pkg_version("jangada-ai")
     except PackageNotFoundError:  # rodando do source sem instalar
-        __version__ = "1.5.0"
+        __version__ = _source_version()
     del _pkg_version, PackageNotFoundError
 except ImportError:  # pragma: no cover
-    __version__ = "1.5.0"
+    __version__ = _source_version()
+del _source_version

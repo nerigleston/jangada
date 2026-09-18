@@ -398,10 +398,16 @@ def test_profile_gemini3_thinking_budget_vira_level():
     assert "thinking_budget" not in out
     assert "temperature" not in out
     assert warnings
-    # budget > 0 -> HIGH
+    # graduado: <=1024 LOW; acima disso HIGH (MEDIUM só nos Flash)
     out2, _ = apply_profile("gemini", "gemini-3-pro", {"thinking_budget": 1024})
-    assert out2["thinking_level"] == "HIGH"
+    assert out2["thinking_level"] == "LOW"
     assert "thinking_budget" not in out2
+    out3, _ = apply_profile("gemini", "gemini-3-pro", {"thinking_budget": 4096})
+    assert out3["thinking_level"] == "HIGH"
+    out4, _ = apply_profile("gemini", "gemini-3-flash-preview", {"thinking_budget": 4096})
+    assert out4["thinking_level"] == "MEDIUM"
+    out5, _ = apply_profile("gemini", "gemini-3-flash-preview", {"thinking_budget": 24576})
+    assert out5["thinking_level"] == "HIGH"
 
 
 def test_profile_gemini25_mantem_budget_e_converte_level():

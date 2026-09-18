@@ -7,8 +7,16 @@ from typing import Any
 _PATTERN = re.compile(r"\{\{\s*([a-zA-Z_][\w.]*)\s*\}\}")
 
 
+class _PrivateAccess(Exception):
+    """Segmento privado (`_x`/`__class__`) num placeholder — bloqueado."""
+
+
 def _resolve(key: str, context: dict[str, Any]) -> Any:
     parts = key.split(".")
+    # `{{ obj.__class__ }}`/`{{ obj._segredo }}`: se texto de usuário entra no
+    # template, ele leria internals dos objetos do contexto. Só atributos públicos.
+    if any(part.startswith("_") for part in parts[1:]):
+        raise _PrivateAccess(key)
     value: Any = context[parts[0]]
     for part in parts[1:]:
         value = value[part] if isinstance(value, dict) else getattr(value, part)
@@ -28,7 +36,14 @@ class Template:
             key = match.group(1)
             try:
                 return str(_resolve(key, context))
-            except (KeyError, AttributeError, IndexError):
+            except _PrivateAccess:
+                if self.strict:
+                    raise ValueError(
+                        f"Placeholder '{key}' acessa atributo privado (segmento iniciado "
+                        "por '_') — não permitido em templates"
+                    ) from None
+                return match.group(0)
+            except (KeyError, AttributeError, IndexError, TypeError):
                 if self.strict:
                     raise KeyError(
                         f"Variável '{key}' não fornecida ao renderizar o template"

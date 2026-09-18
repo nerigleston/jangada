@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .client import LLM
+from .graph import check_reserved, latest_key, visit_key
 from .message import Completion
 
 
@@ -28,7 +29,7 @@ class FlowResult:
         return self.outputs[key]
 
     def parsed(self, step: str) -> Any:
-        return self.completions[step].parsed
+        return self.completions[latest_key(step, self.completions)].parsed
 
     @property
     def last(self) -> str | None:
@@ -58,29 +59,58 @@ class Flow:
         self.debug = debug
 
     def step(self, name, prompt, *, system=None, llm=None, output=None, schema=None) -> "Flow":
+        check_reserved([output or name], "Flow.step")
         self.steps.append(Step(name, prompt, system=system, llm=llm, output=output, schema=schema))
         return self
 
-    def run(self, **context: Any) -> FlowResult:
+    # ----- execução (sync e async compartilham preparo/registro) -----
+    def _prepare(self, context: dict[str, Any]) -> dict[str, Any]:
+        check_reserved(context, "Flow.run (variáveis de contexto)")
+        return dict(context)
+
+    def _llm_for(self, s: Step, n: int) -> LLM:
         import sys
 
-        ctx: dict[str, Any] = dict(context)
+        llm = s.llm or self.default_llm
+        if llm is None:
+            raise ValueError(f"O passo '{s.name}' não tem LLM e o Flow não tem padrão")
+        if self.debug:
+            print(f"\n=== passo {n}/{len(self.steps)}: {s.name} ===", file=sys.stderr)
+        return llm
+
+    @staticmethod
+    def _record(s: Step, comp: Completion, ctx, outputs, completions) -> None:
+        key = s.output or s.name
+        ctx[key] = comp.text
+        outputs[key] = comp.text
+        # passo com nome repetido: `nome#2`... (antes sobrescrevia e subcontava o custo)
+        completions[visit_key(s.name, completions)] = comp
+
+    def run(self, **context: Any) -> FlowResult:
+        ctx = self._prepare(context)
         outputs: dict[str, str] = {}
         completions: dict[str, Completion] = {}
         for n, s in enumerate(self.steps, 1):
-            llm = s.llm or self.default_llm
-            if llm is None:
-                raise ValueError(f"O passo '{s.name}' não tem LLM e o Flow não tem padrão")
-            if self.debug:
-                print(f"\n=== passo {n}/{len(self.steps)}: {s.name} ===", file=sys.stderr)
+            llm = self._llm_for(s, n)
             if s.schema is not None:
                 comp = llm.parse(s.prompt, s.schema, system=s.system, **ctx)
             else:
                 comp = llm.complete(s.prompt, system=s.system, **ctx)
-            key = s.output or s.name
-            ctx[key] = comp.text
-            outputs[key] = comp.text
-            completions[s.name] = comp
+            self._record(s, comp, ctx, outputs, completions)
+        return FlowResult(outputs=outputs, context=ctx, completions=completions)
+
+    async def arun(self, **context: Any) -> FlowResult:
+        """Versão async de `run` (usa `aparse`/`acomplete`) — mesma semântica."""
+        ctx = self._prepare(context)
+        outputs: dict[str, str] = {}
+        completions: dict[str, Completion] = {}
+        for n, s in enumerate(self.steps, 1):
+            llm = self._llm_for(s, n)
+            if s.schema is not None:
+                comp = await llm.aparse(s.prompt, s.schema, system=s.system, **ctx)
+            else:
+                comp = await llm.acomplete(s.prompt, system=s.system, **ctx)
+            self._record(s, comp, ctx, outputs, completions)
         return FlowResult(outputs=outputs, context=ctx, completions=completions)
 
     def __repr__(self) -> str:  # pragma: no cover

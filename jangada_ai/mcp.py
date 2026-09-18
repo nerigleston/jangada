@@ -16,8 +16,19 @@ from __future__ import annotations
 
 import asyncio
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Callable
+
+
+def _attr(obj: Any, *nomes: str, default: Any = None) -> Any:
+    """Lê o 1º atributo existente/não-None entre `nomes` — o pacote `mcp` 1.x usa
+    camelCase (`nextCursor`, `isError`, `inputSchema`) e o 2.x snake_case
+    (`next_cursor`, `is_error`, `input_schema`); a jangada aceita os dois."""
+    for n in nomes:
+        v = obj.get(n) if isinstance(obj, dict) else getattr(obj, n, None)
+        if v is not None:
+            return v
+    return default
 
 
 @dataclass
@@ -25,7 +36,8 @@ class MCPServer:
     """Servidor MCP REMOTO (executado pelo provider)."""
     url: str
     name: str
-    authorization_token: str | None = None
+    # repr=False: o token nunca aparece em repr()/logs/tracebacks
+    authorization_token: str | None = field(default=None, repr=False)
     allowed_tools: list[str] | None = None
     require_approval: str = "never"  # OpenAI/Groq: "never" | "always" | {...}
 
@@ -116,14 +128,113 @@ _NOMES_ERRO_DE_CONEXAO = {
     "EndOfStream", "ConnectTimeout", "ReadTimeout", "HTTPStatusError",
 }
 
+# Subconjunto em que a requisição COMPROVADAMENTE não chegou a ser enviada (a
+# conexão nem abriu / o stream local já estava fechado). Só nesses casos é
+# seguro repetir uma operação NÃO idempotente (`call_tool`): num `ReadTimeout`/
+# `ReadError`/`RemoteProtocolError` a tool pode ter executado no servidor e só a
+# resposta se perdeu — repetir duplicaria o efeito colateral (pedido em dobro).
+_NOMES_ERRO_ANTES_DO_ENVIO = {
+    "ConnectError", "ConnectTimeout", "ClosedResourceError", "BrokenResourceError",
+    "ConnectionRefusedError",
+}
+
+# Métodos da sessão que podem ser repetidos sem efeito colateral.
+_METODOS_IDEMPOTENTES = {
+    "list_tools", "list_resources", "list_prompts", "list_resource_templates",
+    "read_resource", "get_prompt", "send_ping", "set_logging_level",
+}
+
+
+def _status_http(exc: BaseException) -> int | None:
+    for c in _causas(exc):
+        resp = getattr(c, "response", None)
+        status = getattr(resp, "status_code", None) or getattr(c, "status_code", None)
+        if isinstance(status, int):
+            return status
+    return None
+
 
 def _parece_erro_de_conexao(exc: BaseException) -> bool:
     """Heurística best-effort (nome da classe, via `_causas`) para o retry
     automático do `keep_alive=True`: não tenta classificar exaustivamente, só
     evita reagir a um erro de LÓGICA da tool (ex.: `call_tool` com argumento
     inválido) como se fosse conexão caída — isso dobraria uma chamada com efeito
-    colateral de verdade."""
+    colateral de verdade. 401/403 (credencial) e demais 4xx NÃO são conexão
+    caída: reconectar com o mesmo token só repetiria a recusa."""
+    status = _status_http(exc)
+    if status is not None and 400 <= status < 500 and status not in (408, 429):
+        return False
     return any(type(c).__name__ in _NOMES_ERRO_DE_CONEXAO for c in _causas(exc))
+
+
+def _erro_antes_do_envio(exc: BaseException) -> bool:
+    """True só quando TODAS as causas indicam que a requisição nem saiu."""
+    causas = [c for c in _causas(exc) if not isinstance(c, asyncio.CancelledError)]
+    return bool(causas) and all(type(c).__name__ in _NOMES_ERRO_ANTES_DO_ENVIO for c in causas)
+
+
+def _path_e_sse(url: str) -> bool:
+    from urllib.parse import urlparse
+
+    return urlparse(url).path.rstrip("/").endswith("/sse")
+
+
+def _read_timeout(client_session_cls: Any, segundos: float) -> Any:
+    """`read_timeout_seconds` é `timedelta` no mcp 1.x e `float` no 2.x."""
+    import inspect
+    from datetime import timedelta
+
+    try:
+        anot = str(inspect.signature(client_session_cls.__init__).parameters["read_timeout_seconds"].annotation)
+    except (KeyError, TypeError, ValueError):
+        anot = "timedelta"
+    return float(segundos) if "float" in anot and "timedelta" not in anot else timedelta(seconds=segundos)
+
+
+def _abrir_streamable_http(stack: Any, url: str, headers: dict | None, timeout: float | None,
+                           status_visto: list[int] | None = None) -> Any:
+    """Context manager do transporte streamable-http, compatível com mcp 1.x e 2.x.
+
+    - 1.x: `streamablehttp_client(url, headers=, timeout=)`.
+    - 2.x (e 1.2x+): `streamable_http_client(url, http_client=)` — headers/timeout
+      vão num `httpx.AsyncClient` próprio (fechado junto com a `stack`). A grafia
+      antiga foi REMOVIDA no 2.x.
+    Preferimos a antiga quando existe: é a que aceita headers/timeout direto."""
+    import mcp.client.streamable_http as sh
+
+    velho = getattr(sh, "streamablehttp_client", None)
+    if velho is not None:
+        kwargs: dict[str, Any] = {"headers": headers}
+        if timeout is not None:
+            kwargs["timeout"] = timeout
+        import warnings
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", DeprecationWarning)
+            return velho(url, **kwargs)
+    novo = sh.streamable_http_client
+    fabrica = getattr(sh, "create_mcp_http_client", None)
+    if fabrica is None:  # pragma: no cover
+        return novo(url)
+    fk: dict[str, Any] = {"headers": headers}
+    if timeout is not None:
+        import importlib
+        httpx_mod = importlib.import_module(type(fabrica()).__module__.split(".")[0])
+        fk["timeout"] = httpx_mod.Timeout(timeout, read=max(float(timeout), 300.0))
+    http_client = fabrica(**fk)
+    if status_visto is not None:
+        # No 2.x uma recusa HTTP (401/403...) chega como `MCPError(-32603)` sem o
+        # status: anotamos o último status de erro visto para o `_connection_error`.
+        async def _anota(resp: Any) -> None:
+            if getattr(resp, "status_code", 0) >= 400:
+                status_visto.append(resp.status_code)
+
+        try:
+            http_client.event_hooks = {**http_client.event_hooks,
+                                       "response": [*http_client.event_hooks.get("response", []), _anota]}
+        except Exception:  # pragma: no cover - cliente sem event_hooks
+            pass
+    stack.push_async_callback(http_client.aclose)
+    return novo(url, http_client=http_client)
 
 
 class MCPClient:
@@ -177,8 +288,10 @@ class MCPClient:
         transport: str | None = None,
         timeout: float | None = None,
         keep_alive: bool = False,
+        retry_tools: bool = False,
         roots: list[Any] | None = None,
         sampling_llm: Any = None,
+        on_sampling_request: Callable[[Any], Any] | None = None,
         elicitation_callback: Any = None,
         logging_callback: Any = None,
     ) -> None:
@@ -196,15 +309,26 @@ class MCPClient:
         self.headers = headers or None
         # muitos servidores (ex.: FastMCP) ainda expõem /sse (transporte legado)
         # — detecta pela URL quando `transport=` não vem explícito.
-        self.transport = transport or ("sse" if url and url.rstrip("/").endswith("/sse") else "streamable-http")
+        # Pelo PATH (ignora query/fragment): "https://x/sse?token=1" também é SSE.
+        self.transport = transport or ("sse" if url and _path_e_sse(url) else "streamable-http")
+        # `timeout` (s) vale para o transporte HTTP/SSE E para cada requisição
+        # da sessão (`read_timeout_seconds`) — inclusive no stdio, onde não há
+        # transporte HTTP: sem isso, uma tool travada pendura a chamada pra sempre.
         self.timeout = timeout
         # keep_alive: conecta sozinho na 1ª chamada (sem precisar de `async with`/
         # `connect()`) e reconecta UMA vez, sozinho, se uma chamada falhar por
         # algo que parece conexão caída (ver `_parece_erro_de_conexao`).
         self.keep_alive = keep_alive
+        # retry_tools: por padrão o retry automático do keep_alive só repete
+        # `call_tool` quando o erro foi claramente ANTES do envio; com True,
+        # repete também em erro de leitura (só use com tools idempotentes).
+        self.retry_tools = retry_tools
         # recursos de CLIENTE (o server pode chamá-los de volta)
         self.roots = roots
         self.sampling_llm = sampling_llm
+        # aprovação humana do sampling (a spec recomenda human-in-the-loop):
+        # recebe os params do pedido; devolver False recusa a geração.
+        self.on_sampling_request = on_sampling_request
         self.elicitation_callback = elicitation_callback
         self.logging_callback = logging_callback
         self._session: Any = None
@@ -219,12 +343,19 @@ class MCPClient:
         # reusam esse erro em vez de tentar de novo (ver `_conectar_com_cooldown`).
         self._ultimo_erro_conexao: tuple[float, BaseException] | None = None
 
+    def __repr__(self) -> str:
+        # nunca expõe headers/auth_token/env (podem carregar credenciais)
+        alvo = self.url or f"{self.command} {' '.join(self.args)}".strip()
+        estado = "conectado" if self._session is not None else "desconectado"
+        return f"MCPClient({alvo!r}, transport={self.transport!r}, {estado})"
+
     def _session_callbacks(self) -> dict[str, Any]:
         """Monta os callbacks de cliente (sampling/roots/elicitation/logging)
         que serão passados ao ClientSession — só os que foram configurados."""
         cb: dict[str, Any] = {}
         if self.sampling_llm is not None:
-            cb["sampling_callback"] = make_sampling_callback(self.sampling_llm)
+            cb["sampling_callback"] = make_sampling_callback(
+                self.sampling_llm, on_request=self.on_sampling_request)
         if self.roots is not None:
             cb["list_roots_callback"] = make_roots_callback(self.roots)
         if self.elicitation_callback is not None:
@@ -242,6 +373,7 @@ class MCPClient:
             raise ImportError('Instale: pip install "jangada-ai[mcp]"') from exc
 
         self._stack = AsyncExitStack()
+        status_visto: list[int] = []
         try:
             if self.url:
                 kwargs: dict[str, Any] = {"headers": self.headers}
@@ -251,15 +383,18 @@ class MCPClient:
                     from mcp.client.sse import sse_client
                     read, write = await self._stack.enter_async_context(sse_client(self.url, **kwargs))
                 else:
-                    from mcp.client.streamable_http import streamablehttp_client
                     read, write, *_ = await self._stack.enter_async_context(
-                        streamablehttp_client(self.url, **kwargs))
+                        _abrir_streamable_http(self._stack, self.url, self.headers, self.timeout,
+                                               status_visto))
             else:
                 from mcp.client.stdio import StdioServerParameters, stdio_client
                 params = StdioServerParameters(command=self.command, args=self.args, env=self.env)
                 read, write = await self._stack.enter_async_context(stdio_client(params))
+            sess_kwargs = self._session_callbacks()
+            if self.timeout is not None:
+                sess_kwargs["read_timeout_seconds"] = _read_timeout(ClientSession, self.timeout)
             self._session = await self._stack.enter_async_context(
-                ClientSession(read, write, **self._session_callbacks()))
+                ClientSession(read, write, **sess_kwargs))
             await self._session.initialize()
         except BaseException as exc:
             # O transporte (streamable-http/sse/stdio) roda em task groups do
@@ -272,19 +407,29 @@ class MCPClient:
             # erro real já vinha agrupado no `exc` original — não cobria esse
             # caso). Por isso o `aclose()` roda DENTRO do except, e se ele
             # levantar, é a exceção QUE ELE levantou que decide a conversão.
+            stack, self._stack, self._session = self._stack, None, None
             try:
-                await self._stack.aclose()
+                await stack.aclose()
             except BaseException as close_exc:
                 exc = close_exc
             if isinstance(exc, Exception) or getattr(exc, "exceptions", None):
-                raise _connection_error(exc) from exc
+                erro = _connection_error(exc)
+                if erro.status_code is None and status_visto:
+                    erro.status_code = status_visto[-1]
+                    erro.args = (f"falha ao conectar no servidor MCP: HTTP {status_visto[-1]}",)
+                raise erro from exc
             raise exc
         return self
 
     async def __aexit__(self, *exc: Any) -> None:
-        if self._stack is not None:
-            await self._stack.aclose()
-        self._session = None
+        # Zera ANTES de fechar (e de qualquer jeito): se o `aclose()` levantar
+        # (ex.: anyio recusando fechar o cancel scope numa task diferente da que
+        # abriu — caso real do keep_alive, em que a conexão nasce na task de uma
+        # requisição e o reconnect roda na de outra), o cliente não pode ficar
+        # apontando pra sessão morta — `connect()` viraria no-op pra sempre.
+        stack, self._stack, self._session = self._stack, None, None
+        if stack is not None:
+            await stack.aclose()
 
     async def connect(self) -> "MCPClient":
         """Conecta e mantém a sessão aberta manualmente, fora de `async with` —
@@ -301,7 +446,17 @@ class MCPClient:
     async def reconnect(self) -> "MCPClient":
         """Fecha e reabre a sessão — útil numa conexão de vida longa que
         percebeu o transporte caído (manualmente, ou via `keep_alive=True`)."""
-        await self.aclose()
+        try:
+            await self.aclose()
+        except BaseException as exc:
+            # Fechar a conexão VELHA é best-effort: ela já está morta, e o erro
+            # típico aqui é o anyio reclamando de cancel scope fechado em outra
+            # task. `_session`/`_stack` já foram zerados pelo `__aexit__`, então
+            # dá pra seguir e abrir a nova. Cancelamento genuíno continua subindo.
+            if isinstance(exc, asyncio.CancelledError) and not getattr(exc, "exceptions", None):
+                raise
+            if not isinstance(exc, Exception) and not getattr(exc, "exceptions", None):
+                raise
         return await self.connect()
 
     async def ping(self) -> Any:
@@ -325,14 +480,35 @@ class MCPClient:
             await fn()
             self._ultimo_erro_conexao = None
         except Exception as exc:
+            # sempre um erro normalizado da lib (nunca RuntimeError/erro cru do
+            # transporte), inclusive para quem só reaproveita via cooldown.
+            from .errors import LLMError
+            erro: BaseException = exc
+            if not isinstance(exc, LLMError):
+                erro = _connection_error(exc)
+                erro.__cause__ = exc
             # o timestamp tem que ser do momento em que fn() FALHOU, não de
             # antes de chamá-lo — se a tentativa (fn()) demorar mais que o
             # próprio cooldown, um timestamp "de antes" nasceria expirado, e
             # cada chamada em fila voltaria a tentar de novo (bug real: 5
             # chamadas com tentativa de 0,6s e cooldown de 0,1s geravam 5
             # tentativas de ~0,6s cada, não 1).
-            self._ultimo_erro_conexao = (loop.time(), exc)
-            raise
+            self._ultimo_erro_conexao = (loop.time(), erro)
+            raise erro
+
+    async def _garantir_sessao(self) -> None:
+        """Sem sessão: erro claro, ou (keep_alive) conecta sozinho, uma vez só
+        mesmo com chamadas concorrentes."""
+        if self._session is not None:
+            return
+        if not self.keep_alive:
+            raise RuntimeError(
+                "MCPClient não está conectado — use `async with`, chame "
+                "`connect()` antes, ou passe keep_alive=True para conectar sozinho."
+            )
+        async with self._lock:
+            if self._session is None:   # outra chamada pode ter conectado enquanto esperávamos
+                await self._conectar_com_cooldown(self.connect)
 
     async def _call(self, metodo: str, *args: Any, **kwargs: Any) -> Any:
         """Executa um método da sessão. Com `keep_alive=True`: conecta sozinho
@@ -344,21 +520,19 @@ class MCPClient:
         MESMAS usaram, capturada ANTES da chamada falhar — não com o que
         `self._session` for nesse instante, que pode já ter mudado por
         outra chamada) ou, se a reconexão falhou, o mesmo erro (via cooldown)."""
-        if self._session is None:
-            if not self.keep_alive:
-                raise RuntimeError(
-                    "MCPClient não está conectado — use `async with`, chame "
-                    "`connect()` antes, ou passe keep_alive=True para conectar sozinho."
-                )
-            async with self._lock:
-                if self._session is None:   # outra chamada pode ter conectado enquanto esperávamos
-                    await self._conectar_com_cooldown(self.connect)
+        await self._garantir_sessao()
         sessao = self._session
         try:
             return await getattr(sessao, metodo)(*args, **kwargs)
         except Exception as exc:
             if not self.keep_alive or not _parece_erro_de_conexao(exc):
                 raise
+            # Operação NÃO idempotente (`call_tool`): só repete se a requisição
+            # comprovadamente não saiu (ou com `retry_tools=True`, opt-in). Do
+            # contrário reconecta para as PRÓXIMAS chamadas, mas repropaga o erro
+            # desta — repetir poderia executar a tool duas vezes.
+            repetir = (metodo in _METODOS_IDEMPOTENTES or self.retry_tools
+                       or _erro_antes_do_envio(exc))
             async with self._lock:
                 # ninguém reconectou ainda a partir DESSA sessão (`is sessao`)
                 # OU a reconexão de outra chamada acabou de falhar e zerou
@@ -370,7 +544,25 @@ class MCPClient:
                 # AttributeError em vez de 5 APIConnectionError).
                 if self._session is sessao or self._session is None:
                     await self._conectar_com_cooldown(self.reconnect)
+            if not repetir:
+                raise
             return await getattr(self._session, metodo)(*args, **kwargs)
+
+    def _args_cursor(self, metodo: str, cursor: str | None) -> tuple[tuple, dict]:
+        """`list_*(cursor)` no mcp 1.x; `list_*(params=PaginatedRequestParams)`
+        no 2.x (keyword-only). Decide pela assinatura real da sessão."""
+        import inspect
+
+        try:
+            params = inspect.signature(getattr(self._session, metodo)).parameters
+        except (TypeError, ValueError, AttributeError):
+            return (cursor,), {}
+        if "cursor" in params or "params" not in params:
+            return (cursor,), {}
+        if cursor is None:
+            return (), {}
+        from mcp import types as t
+        return (), {"params": t.PaginatedRequestParams(cursor=cursor)}
 
     async def _paginated(self, metodo: str, attr: str) -> list[Any]:
         """Segue `nextCursor` até esgotar as páginas — sem isso, servidores com
@@ -386,10 +578,14 @@ class MCPClient:
         itens: list[Any] = []
         cursores_vistos: set[str] = set()
         cursor: str | None = None
+        # a assinatura de `list_*` muda entre mcp 1.x e 2.x — precisa da sessão
+        # REAL para decidir (com keep_alive ela só nasce na 1ª chamada).
+        await self._garantir_sessao()
         for _ in range(_MAX_PAGINAS_MCP):
-            res = await self._call(metodo, cursor)
+            pos, nomeados = self._args_cursor(metodo, cursor)
+            res = await self._call(metodo, *pos, **nomeados)
             itens.extend(getattr(res, attr))
-            cursor = getattr(res, "nextCursor", None)
+            cursor = _attr(res, "nextCursor", "next_cursor")
             if not cursor or cursor in cursores_vistos:
                 return itens
             cursores_vistos.add(cursor)
@@ -435,7 +631,8 @@ class MCPClient:
         from .message import Message
 
         res = await self.get_prompt(name, arguments)
-        return [Message(m.role, getattr(m.content, "text", None) or "") for m in res.messages]
+        # `_sampling_content` preserva imagem (ImagePart) em vez de virar "".
+        return [Message(m.role, _sampling_content(m.content) or "") for m in res.messages]
 
     # ---- Logging (nível de log que o server deve mandar) ----
     async def set_logging_level(self, level: str) -> Any:
@@ -488,7 +685,7 @@ def _sampling_content(content: Any) -> Any:
     partes: list[Any] = []
     for b in blocos:
         if getattr(b, "type", None) == "image":
-            partes.append(Image.from_base64(b.data, b.mimeType))
+            partes.append(Image.from_base64(b.data, _attr(b, "mimeType", "mime_type")))
         else:
             texto = getattr(b, "text", None)
             if texto:
@@ -498,37 +695,50 @@ def _sampling_content(content: Any) -> Any:
     return partes
 
 
-def make_sampling_callback(llm: Any) -> Any:
+_STOP_REASON = {"length": "maxTokens", "max_tokens": "maxTokens", "MAX_TOKENS": "maxTokens",
+                "tool_calls": "toolUse", "tool_use": "toolUse", "tool": "toolUse",
+                "stop_sequence": "stopSequence"}
+
+
+def _stop_reason(finish: Any) -> str:
+    """finish_reason normalizado/nativo → `stopReason` do MCP (default endTurn)."""
+    return _STOP_REASON.get(str(finish), "endTurn") if finish else "endTurn"
+
+
+def make_sampling_callback(llm: Any, *, on_request: Callable[[Any], Any] | None = None) -> Any:
     """Cria um `sampling_callback`: o SERVER pede uma geração de LLM e o client a
     executa com o `LLM` da jangada — o server fica model-independent e quem paga/
     controla é o cliente (você). Espelha `sampling/createMessage`: honra
     `systemPrompt`/`maxTokens`/`temperature`/`stopSequences`, e mensagens com
-    imagem (não só texto)."""
+    imagem (não só texto). `on_request(params)` (sync/async) é o gancho de
+    aprovação humana: devolver `False` recusa o pedido (o server recebe erro)."""
     from mcp import types as t
 
     from .message import Message
 
     async def callback(context: Any, params: Any) -> Any:
+        if on_request is not None and await _maybe_await(on_request, params) is False:
+            return t.ErrorData(code=-1, message="sampling recusado pelo cliente (on_sampling_request)")
         history = [Message(m.role, _sampling_content(m.content)) for m in params.messages]
         extra: dict[str, Any] = {}
         temperatura = getattr(params, "temperature", None)
         if temperatura is not None:
             extra["temperature"] = temperatura
-        stop = getattr(params, "stopSequences", None)
+        stop = _attr(params, "stopSequences", "stop_sequences")
         if stop:
             extra["stop"] = list(stop)
         comp = await llm.acomplete(
             None,
             history=history,
-            system=getattr(params, "systemPrompt", None),
-            max_tokens=getattr(params, "maxTokens", None),
+            system=_attr(params, "systemPrompt", "system_prompt"),
+            max_tokens=_attr(params, "maxTokens", "max_tokens"),
             **extra,
         )
         return t.CreateMessageResult(
             role="assistant",
             content=t.TextContent(type="text", text=comp.text),
             model=getattr(comp, "model", None) or "jangada",
-            stopReason="endTurn",
+            stopReason=_stop_reason(getattr(comp, "finish_reason", None)),
         )
 
     return callback
@@ -548,9 +758,7 @@ async def mcp_tools(client: Any, *, allowed_tools: list[str] | None = None) -> l
         if not name or (permitidas is not None and name not in permitidas):
             continue
         desc = getattr(t, "description", None) or (t.get("description") if isinstance(t, dict) else "") or ""
-        schema = (getattr(t, "inputSchema", None) or getattr(t, "input_schema", None)
-                  or (t.get("inputSchema") if isinstance(t, dict) else None)
-                  or {"type": "object", "properties": {}})
+        schema = _attr(t, "inputSchema", "input_schema") or {"type": "object", "properties": {}}
         tools.append(Tool(name=name, description=desc, parameters=schema))
     return tools
 
@@ -563,7 +771,7 @@ def tool_result_text(res: Any) -> str:
         juntos = "\n".join(t for t in textos if t)
         if juntos:
             return juntos
-    data = getattr(res, "data", None)
+    data = _attr(res, "data", "structuredContent", "structured_content")
     if data is not None:
         return data if isinstance(data, str) else json.dumps(data, ensure_ascii=False, default=str)
     return str(res)
@@ -637,6 +845,10 @@ async def run_agent(
         # Gemini reapareceria aqui.
         permitidas = set(allowed_tools)
         tools = [t for t in tools if t.name in permitidas]
+    # Conjunto REALMENTE oferecido ao modelo — `allowed_tools` precisa valer na
+    # EXECUÇÃO, não só na vitrine: um modelo induzido (prompt injection) pode
+    # pedir pelo nome uma tool que nunca viu.
+    oferecidas = {t.name for t in tools}
     msgs: list[Message] = list(history) if history else []
     if prompt is not None:
         msgs.append(Message("user", prompt))
@@ -656,6 +868,12 @@ async def run_agent(
             break
         results = []
         for call in comp.tool_calls:
+            if call.name not in oferecidas:
+                result = call.result(
+                    f"tool '{call.name}' não está disponível/permitida nesta conversa", is_error=True)
+                tool_trace.append({"call": call, "result": result.content, "is_error": True})
+                results.append(result)
+                continue
             veto = await _maybe_await(on_tool_call, call) if on_tool_call else None
             if veto is False:
                 result = call.result("chamada de tool vetada por on_tool_call", is_error=True)
@@ -665,7 +883,7 @@ async def run_agent(
                     # isError=True é uma chamada MCP BEM-SUCEDIDA que a tool
                     # reportou como falha — sem isso o modelo recebe o erro como
                     # se fosse resultado normal e não tem como reagir de propósito.
-                    result = call.result(tool_result_text(res), is_error=bool(getattr(res, "isError", False)))
+                    result = call.result(tool_result_text(res), is_error=bool(_attr(res, "isError", "is_error", default=False)))
                 except Exception as e:  # erro vira tool_result p/ o modelo reagir
                     result = call.result(f"erro ao executar a tool: {e}", is_error=True)
             if on_tool_result:

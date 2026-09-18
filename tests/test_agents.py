@@ -239,7 +239,8 @@ class _McpIsErrorClient:
     """MCPClient fake: call_tool 'sucede' no RPC mas a tool reporta erro
     (isError=True) — diferente de uma exceção, que já era tratada."""
     async def list_tools(self):
-        return []  # a tool "existe" só do lado do modelo fake; só o call_tool importa
+        # a tool precisa estar entre as oferecidas: nome fora da lista não executa
+        return [_Obj(name="apagar_arquivo", description="", inputSchema={"type": "object"})]
 
     async def call_tool(self, name, args):
         return _Obj(content=[_Obj(text="acesso negado")], isError=True)
@@ -470,7 +471,10 @@ def test_agent_card_expoe_skills():
     assert card["version"] == "2.0.0" and card["url"] == "https://x/agents/sofia"
     assert card["capabilities"]["streaming"] is True
     assert card["skills"][0]["id"] == "buscar"
-    assert "parameters" in card["skills"][0]
+    # `parameters` não existe em AgentSkill (spec A2A): nomes dos params viram tags
+    assert "parameters" not in card["skills"][0]
+    assert card["skills"][0]["tags"] == ["termo"]
+    assert card["protocolVersion"] and card["preferredTransport"] == "JSONRPC"
 
 
 # --------------------- #6 steps (observabilidade por agente) ---------------------

@@ -10,7 +10,10 @@ from __future__ import annotations
 import re
 from typing import Any, Callable
 
+from .chunk import chunk_text
 from .store import cosine
+
+_EMBED_BATCH = 128  # frases por chamada de embedding (limite de lote dos providers)
 
 _SENT = re.compile(r"(?<=[.!?])\s+|\n{2,}")
 
@@ -36,10 +39,15 @@ def semantic_chunker(
     """
 
     def chunker(text: str) -> list[str]:
-        sents = _split_sentences(text)
+        sents = []
+        for s in _split_sentences(text):
+            # frase maior que o teto (texto sem pontuação): quebra por tamanho
+            sents.extend(chunk_text(s, size=max_chars, overlap=0) if len(s) > max_chars else [s])
         if len(sents) <= 1:
-            return [text.strip()] if text.strip() else []
-        embs = embedder.embed(sents, task="document")
+            return sents
+        embs: list = []
+        for i in range(0, len(sents), _EMBED_BATCH):
+            embs.extend(embedder.embed(sents[i : i + _EMBED_BATCH], task="document"))
 
         chunks: list[str] = []
         cur = [sents[0]]

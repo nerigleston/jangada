@@ -8,6 +8,121 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.9.0] — 2026-09-18
+
+Release de auditoria completa do código (≈90 achados corrigidos) + três
+features novas: **tools nativas** (web search, code execution, url context,
+file search, maps…) com API única entre providers, **provider Ollama** e a
+**Interactions/Agents API do Gemini** (Deep Research).
+
+### ⚠️ Mudanças de comportamento (leia antes de atualizar)
+- **`fetch_url`/`http_request` (prebuilt) bloqueiam rede interna por padrão**
+  (loopback, privada, link-local — ex.: `169.254.169.254` —, `file://`), também
+  em redirects, e limitam o corpo a 5 MB. Para serviço interno:
+  `allow_private=True` ou `JANGADA_HTTP_ALLOW_PRIVATE=1`.
+- **`run_agent` e `Agent` só executam tools MCP realmente oferecidas ao modelo**
+  (`allowed_tools` agora vale na execução, não só na listagem).
+- **OpenAI/Azure com qualquer tool nativa → Responses API** (não chat.completions).
+- **`.env` acima da raiz do projeto (ou do HOME) não é mais auto-carregado.**
+- **Cache**: hit devolve uma **cópia** com `cost=0.0` e `cached=True`; a chave
+  inclui o schema do `parse`; o `SemanticCache` separa por system/histórico/imagens.
+- **`ScopeGuard`** checa só a fala nova do usuário (`check_history=False` por padrão).
+- **Custo mais fiel**: tokens de cache e de thinking agora são contados
+  (`input_tokens` = total com cache; Gemini `output_tokens` inclui thoughts) e
+  precificados; casamento de modelo em `pricing` ganhou fronteira (ex.:
+  `claude-opus-4` volta a 15/75; versão sem regra devolve `None` em vez de herdar
+  preço errado).
+- **Gemini**: `ToolCall.id` passa a ser o `id` da API (ou `"nome#i"`), não o nome
+  da função; prompt bloqueado por safety → `BadRequestError` (sem retry/fallback).
+- **`Graph(max_steps=50)`**; nomes reservados (`system`, `params`, `tools`…) em
+  nós/steps/variáveis → `ValueError`; `then()/route()` em nó paralelo → erro.
+- **A2A**: `tasks/cancel` de task terminal → `-32002`; `-32603` não expõe `str(e)`;
+  `Agent.card()` sem `skills[].parameters` (vão como `tags`), com `protocolVersion`.
+- **pgvector** acima de 2000 dims indexa via `halfvec` (pgvector ≥ 0.7); `add()`
+  devolve a contagem realmente inserida.
+- **RAG**: prompt default com contexto delimitado (`<contexto>`) e instrução
+  anti-injection; no híbrido, `min_score` refere-se à similaridade vetorial.
+- **MCP `call_tool`** não repete sozinho em timeout de leitura (evita efeito
+  colateral duplicado) — opt-in `retry_tools=True`.
+
+### Added
+- **Tools nativas / server-side** (`jangada_ai.native_tools`): `web_search`,
+  `web_fetch`/`url_context`, `code_execution`, `file_search`, `google_maps`,
+  `computer_use`, `image_generation` e o escape hatch `native_tool(provider, spec)`
+  (repassa o objeto/dict nativo do SDK). Misturáveis com function tools em
+  `tools=[...]`. Saída normalizada: `Completion.citations`,
+  `Completion.server_tool_calls`, `usage["server_tool_requests"]`; blocos nativos
+  que a API exige de volta (Anthropic `encrypted_content`, Gemini
+  `tool_call`/`tool_response` + `thought_signature`, output items da OpenAI) são
+  preservados em `Message.metadata` e reenviados intactos. Anthropic continua
+  `pause_turn` sozinho. Matriz: Gemini/Vertex, Anthropic, OpenAI/Azure
+  (Responses), Groq (`groq/compound*` e `browser_search`/`code_interpreter` no
+  gpt-oss), OpenRouter (plugin `web`), Mistral (Conversations API: web search,
+  code interpreter, image generation, document library), Bedrock (Nova
+  `nova_grounding`/`nova_code_interpreter`) e Ollama (web search/fetch executados
+  pelo adapter; exige `OLLAMA_API_KEY`). DeepSeek não tem tools nativas.
+- **Custo de server tools**: `compute_cost(..., provider=)` soma a taxa por chamada
+  (`tool_fees` no catálogo; `register_tool_fee`/`tool_fee_for`) — ex.: web search
+  Anthropic/OpenAI US$10/1k, Gemini 3.x US$14/1k queries. Entra em `Completion.cost`.
+- **Provider `ollama`** (extra `jangada-ai[ollama]`, API nativa): local e Ollama
+  Cloud, `num_ctx`/`keep_alive`/`think` via `extra=`, `format`=JSON Schema no
+  `parse`, tools com schema aninhado, vision, embeddings em lote,
+  `provider.web_search`/`web_fetch`.
+- **`GeminiInteractions`** (`jangada_ai.interactions`): Interactions API —
+  `create`/`stream`/`get`/`cancel`/`wait`, loop de function calling (`run`),
+  `deep_research()` em background com polling. Exige `google-genai>=2.3`. Preview.
+- `LLM.close()`/`aclose()` + context manager; `Provider.close()`/`aclose()`.
+- `profile_model=` (ex.: Azure: deployment com regras do modelo base); aliases de
+  perfil `vertex→gemini`, `azure→openai`; regra da série o1/o3/o4.
+- `Flow.arun`; API async do RAG (`aadd_texts`, `aadd_document`, `asearch`,
+  `aask`…), `Reranker.arerank`, `aexpand_queries`/`acompress_results`,
+  `PromptVersion.apull`/`apush`.
+- `REMOVE` (sentinela para remover param em `with_params`), `coerce_args`,
+  `Completion.cached`, `provider.last_stream` (usage/finish do stream).
+- Observabilidade: `auto_report_error` (chamadas que falharam viram observation
+  `ERROR`), `started_at` real, fila limitada com `dropped_count()`.
+- Arquivos: PDF em `mode="vision"` renderizado por página (`pypdfium2`, agora no
+  extra `files`), detecção de formato por conteúdo, CSV cp1252/latin-1.
+- MCP: `on_sampling_request`, `retry_tools`; `serve_mcp`/`build_mcp_app` com
+  `auth_token`, `allowed_hosts`/`allowed_origins` (DNS rebinding); A2A com
+  limites/TTL e `/.well-known/agent-card.json`.
+- `validar_cnpj`/`consultar_cnpj` aceitam o **CNPJ alfanumérico** (vigente desde
+  jul/2026).
+- CI: `tests/test_sdk_contracts.py` (contrato com os SDKs reais), matriz com
+  todos os SDKs no gate de publicação e workflow diário `sdk-latest.yml`.
+
+### Fixed
+- **Anthropic com `anthropic>=1.0`**: `temperature`/`top_p`/`top_k` davam
+  `TypeError` (o SDK removeu da assinatura) — agora vão por `extra_body`.
+- **Guardrails pulados em chamadas concorrentes** (`asyncio.gather`/threads) —
+  flag de reentrância virou `ContextVar`.
+- **Squad hierárquico**: bloqueava o event loop no `arun`, perdia veto de tool
+  (`on_tool_call`) e MCP do gerente e não somava custo dos membros.
+- **RAG híbrido no pgvector/Mongo duplicava resultados** (RRF por `id()`);
+  `parent_document`/`compress` corrompiam o índice em memória.
+- **Gemini**: parâmetro de tool chamado `title` sumia do schema.
+- **Streams**: chunk com `choices=[]` (Azure) quebrava; streams agora fecham ao
+  abandonar; Bedrock `astream` classifica erro no meio do stream.
+- Respostas vazias/recusas (`choices=[]`, sem `tool_use`, `parsed=None`) viravam
+  `IndexError`/`StopIteration` crus — agora erros normalizados com failover.
+- `LengthFinishReasonError` → `TruncatedError`; schema strict completa `required`.
+- `int | None` em tools no Python 3.10–3.13; parâmetro `BaseModel` em tools.
+- `transcribe(debug=True)`, `detect` (dimensões validadas antes da chamada paga),
+  `calculator` (expoente sem limite travava), `max_retries<0`, template com
+  `{{ _privado }}`, parser de `.env` (`export`, comentário inline, BOM).
+- Preços: Opus 4/4.1, `gpt-5-pro`, `o3-mini` etc. pegavam preço de outra variante;
+  refresh remoto valida payload (https, tamanho, ReDoS) e não acumula regras.
+- Cache: evicção limpa o vector store; erro no cache não derruba a chamada.
+- MCP: reconexão travada após falha no `aclose()`, timeout ignorado no stdio,
+  detecção de SSE com query string; compatível com **mcp 2.x**.
+
+### Changed
+- Pins: `mcp>=1.0,<3`, `google-genai>=1.21`, novo extra `ollama>=0.6`,
+  `pypdfium2` no extra `files`; `all` inclui `ollama`, `mcp` e `pypdfium2`.
+  Classifier Python 3.14.
+- Embeddings OpenAI/Azure/OpenRouter (lotes de 256) e Mistral (128) fatiados.
+- Snapshot de preços embutido ressincronizado com a LP.
+
 ## [1.8.8] — 2026-09-17
 
 ### Fixed

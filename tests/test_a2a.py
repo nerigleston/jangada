@@ -152,9 +152,12 @@ async def test_tasks_get_e_cancel():
                               "params": {"id": tid}})
     assert got["result"]["id"] == tid
 
+    # task já `completed` é terminal: a spec manda TaskNotCancelableError (-32002),
+    # não sobrescrever o estado.
     cancel = await h.handle_rpc({"jsonrpc": "2.0", "id": 3, "method": "tasks/cancel",
                                  "params": {"id": tid}})
-    assert cancel["result"]["status"]["state"] == "canceled"
+    assert cancel["error"]["code"] == -32002
+    assert h.tasks_get({"id": tid})["status"]["state"] == "completed"
 
 
 async def test_tasks_get_inexistente_erro():

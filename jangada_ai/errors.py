@@ -104,8 +104,17 @@ DEFAULT_FAILOVER: tuple[type[LLMError], ...] = (
 )
 
 
-def classify(exc: BaseException, provider: str | None = None) -> LLMError:
-    """Converte uma exceção nativa de SDK em um LLMError normalizado."""
+def classify(
+    exc: BaseException, provider: str | None = None, *, request: bool = False
+) -> LLMError:
+    """Converte uma exceção nativa de SDK em um LLMError normalizado.
+
+    `request=True` indica que a exceção veio da MONTAGEM/envio da requisição (não
+    da validação da saída): aí um `ValidationError` do Pydantic é payload inválido
+    (SDKs como google-genai/mistralai validam o request com Pydantic) e vira
+    `BadRequestError` — sem failover indevido. O default (`False`) mantém o
+    comportamento histórico: `ValidationError` = saída fora do schema.
+    """
     if isinstance(exc, LLMError):
         return exc
 
@@ -113,6 +122,11 @@ def classify(exc: BaseException, provider: str | None = None) -> LLMError:
     from pydantic import ValidationError as _PydValidationError
 
     if isinstance(exc, _PydValidationError):
+        if request:
+            return BadRequestError(
+                f"[{provider}] requisição inválida (validação do SDK): {exc}",
+                provider=provider, original=exc,
+            )
         return OutputValidationError(
             f"[{provider}] saída não casa com o schema: {exc}", provider=provider, original=exc
         )
@@ -140,10 +154,14 @@ def classify(exc: BaseException, provider: str | None = None) -> LLMError:
         return make(RateLimitError)
     if status in (401, 403):
         return make(AuthError)
-    if status in (400, 422):
+    if status in (400, 413, 422):  # 413 = payload grande demais (não melhora com retry)
         return make(BadRequestError)
     if status == 404:
         return make(NotFoundError)
+    if status == 408:  # request timeout do servidor — transitório
+        return make(APITimeoutError)
+    if status == 409:  # conflito/lock no servidor (OpenAI: "retry") — transitório
+        return make(ServerError)
     if status == 529:
         return make(OverloadedError)
     if status is not None and 500 <= status < 600:

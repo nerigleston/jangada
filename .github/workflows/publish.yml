@@ -46,8 +46,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.10", "3.11", "3.12", "3.13"]
-    name: test (py${{ matrix.python-version }})
+        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+        # "min": só [dev] (garante que `import jangada_ai` não depende de SDK);
+        # "sdks": todos os SDKs na versão mais recente — os testes de contrato
+        # (tests/test_sdk_contracts.py) pegam quebra de assinatura de SDK.
+        deps: ["min", "sdks"]
+    name: test (py${{ matrix.python-version }}, ${{ matrix.deps }})
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -56,7 +60,11 @@ jobs:
       - name: Instala dependências de teste
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[dev]"
+          if [ "${{ matrix.deps }}" = "sdks" ]; then
+            pip install --upgrade -e ".[dev,all]"
+          else
+            pip install -e ".[dev]"
+          fi
       - name: Roda os testes
         run: python -m pytest -q
 

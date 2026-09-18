@@ -43,20 +43,24 @@ def _as_examples(data: Any) -> list[Example]:
 
 
 def _run_evaluators_sync(
-    output: Any, reference: Any, evaluators: list[Evaluator]
-) -> tuple[dict[str, float | None], float]:
-    scores: dict[str, float | None] = {}
+    output: Any, reference: Any, evaluators: list[Evaluator], rec: dict[str, Any]
+) -> None:
     eval_cost = 0.0
     for ev in evaluators:
         try:
             r = ev.run(output, reference)
-            scores[ev.key] = r.score
+            rec["scores"][ev.key] = r.score
             c = r.metadata.get("cost")
             if c:
                 eval_cost += c
-        except Exception:  # um evaluator que falha não derruba o experimento
-            scores[ev.key] = None
-    return scores, eval_cost
+        except Exception as e:  # um evaluator que falha não derruba o experimento…
+            _eval_error(rec, ev, e)  # …mas fica REGISTRADO (chave errada no judge etc.)
+    rec["evalCostUsd"] = eval_cost
+
+
+def _eval_error(rec: dict[str, Any], ev: Evaluator, e: Exception) -> None:
+    rec["scores"][ev.key] = None
+    rec.setdefault("evalErrors", {})[ev.key] = f"{type(e).__name__}: {e}"
 
 
 def _aggregate(runs: list[dict[str, Any]], evaluators: list[Evaluator]) -> dict[str, Any]:
@@ -76,6 +80,7 @@ def _aggregate(runs: list[dict[str, Any]], evaluators: list[Evaluator]) -> dict[
     agg["p50_ms"] = lats[len(lats) // 2] if lats else None
     agg["count"] = len(runs)
     agg["errors"] = sum(1 for r in runs if r.get("error"))
+    agg["evalErrors"] = sum(len(r.get("evalErrors") or {}) for r in runs)
     return agg
 
 
@@ -135,10 +140,8 @@ def evaluate(
         latency_ms = int((perf_counter() - t0) * 1000)
 
         rec = _run_record(ex, output, error, latency_ms)
-        if output is not None and error is None:
-            rec["scores"], rec["evalCostUsd"] = _run_evaluators_sync(
-                output, ex.reference, evaluators
-            )
+        if error is None:  # `None` é saída legítima de um target — também é avaliada
+            _run_evaluators_sync(output, ex.reference, evaluators, rec)
         runs.append(rec)
 
     result = ExperimentResult(name, runs, _aggregate(runs, evaluators))
@@ -160,7 +163,7 @@ async def _arun_one(
     latency_ms = int((perf_counter() - t0) * 1000)
 
     rec = _run_record(ex, output, error, latency_ms)
-    if output is not None and error is None:
+    if error is None:
         eval_cost = 0.0
         for ev in evaluators:
             try:
@@ -169,8 +172,8 @@ async def _arun_one(
                 c = r.metadata.get("cost")
                 if c:
                     eval_cost += c
-            except Exception:
-                rec["scores"][ev.key] = None
+            except Exception as e:
+                _eval_error(rec, ev, e)
         rec["evalCostUsd"] = eval_cost
     return rec
 
@@ -201,5 +204,6 @@ async def aevaluate(
 
     runs = list(await asyncio.gather(*[_guarded(ex) for ex in examples]))
     result = ExperimentResult(name, runs, _aggregate(runs, evaluators))
-    _maybe_push(result, data, push, target_info)
+    if push:  # urllib é bloqueante: não trava o event loop durante o envio
+        await asyncio.to_thread(_maybe_push, result, data, push, target_info)
     return result

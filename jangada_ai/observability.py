@@ -26,22 +26,33 @@ Funciona em código sync e async (o escopo usa contextvars).
 
 Encerramento
 ------------
-O envio roda numa thread daemon, então não bloqueia a app. Para o último trace
-não se perder quando o processo encerra logo após a última chamada (o
-interpretador mataria a thread daemon no meio do POST), um handler `atexit`
-espera os envios pendentes com prazo total (`FLUSH_TIMEOUT`). Se precisar
-esperar num ponto específico — antes de um `os._exit`/`sys.exit` abrupto, por
-exemplo — chame `flush_observability()`.
+Os envios entram numa fila limitada (`QUEUE_MAXSIZE`) consumida por poucas
+threads daemon (no máximo `MAX_WORKERS`), então não bloqueiam a app nem abrem uma
+thread por chamada. Com a fila cheia (endpoint lento/fora do ar sob rajada), o
+evento é descartado e contado em `dropped_count()` — a chamada do usuário nunca
+espera. Para o último trace não se perder quando o processo encerra logo após a
+última chamada (o interpretador mataria as threads daemon no meio do POST), um
+handler `atexit` espera a fila esvaziar com prazo total (`FLUSH_TIMEOUT`). Se
+precisar esperar num ponto específico — antes de um `os._exit`/`sys.exit`
+abrupto, por exemplo — chame `flush_observability()`.
+
+Segurança: o endpoint precisa ser `https://` (ou `http://localhost` para dev) —
+com outro esquema a observabilidade fica desligada, para a chave e os prompts não
+trafegarem em claro. Falhas de envio nunca propagam; saem em `logging` (logger
+`jangada_ai`, nível DEBUG).
 """
 from __future__ import annotations
 
 import atexit
 import json
+import logging
 import os
+import queue
 import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from collections.abc import Iterator
@@ -51,6 +62,14 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from .message import Completion
+
+_log = logging.getLogger("jangada_ai")
+
+DEFAULT_ENDPOINT = "https://api.jangada.dev.br"
+
+# Tamanho máximo de texto enviado em `input`/`output`/`error` (o client já corta o
+# input em 20k; aqui vale para o output e para o que chegar de outros caminhos).
+OUTPUT_MAX_CHARS = 20_000
 
 # Capacidades reconhecidas pela plataforma (referência/normalização).
 KNOWN_CAPABILITIES = (
@@ -150,6 +169,34 @@ def detect_capabilities(
     return caps
 
 
+def _endpoint_seguro(endpoint: str) -> bool:
+    """`https://` com host — ou `http://` só para localhost (dev)."""
+    try:
+        u = urllib.parse.urlparse(endpoint)
+    except Exception:
+        return False
+    if u.scheme == "https":
+        return bool(u.hostname)
+    return u.scheme == "http" and u.hostname in ("localhost", "127.0.0.1", "::1")
+
+
+_avisou_endpoint: set[str] = set()
+
+
+def _endpoint_configurado() -> str | None:
+    """Endpoint da env (ou o padrão), ou `None` se o esquema não for seguro."""
+    endpoint = (os.getenv("JANGADA_OBSERVABILITY_ENDPOINT") or DEFAULT_ENDPOINT).strip()
+    if _endpoint_seguro(endpoint):
+        return endpoint.rstrip("/")
+    if endpoint not in _avisou_endpoint:
+        _avisou_endpoint.add(endpoint)
+        _log.warning(
+            "[jangada.observability] JANGADA_OBSERVABILITY_ENDPOINT=%r recusado: use "
+            "https:// (http:// só para localhost). Observabilidade desligada.", endpoint,
+        )
+    return None
+
+
 class _Reporter:
     """Cliente HTTP mínimo que faz POST /v1/ingest (uma instância por processo)."""
 
@@ -202,14 +249,17 @@ def auto_observability() -> _Reporter | None:
 
     Ativa quando ``JANGADA_OBSERVABILITY`` é "truthy" (1/true/yes/on/sim) e há um
     token em ``JANGADA_OBSERVABILITY_API_KEY`` (alias: ``..._TOKEN``). O endpoint
-    vem de ``JANGADA_OBSERVABILITY_ENDPOINT`` (padrão da plataforma). Lido a cada
+    vem de ``JANGADA_OBSERVABILITY_ENDPOINT`` (padrão da plataforma) e precisa ser
+    ``https://`` (``http://`` só em localhost) — senão fica desligado. Lido a cada
     chamada (barato) para refletir mudanças no ambiente.
     """
     flag = os.getenv("JANGADA_OBSERVABILITY", "").strip().lower()
     token = os.getenv("JANGADA_OBSERVABILITY_API_KEY") or os.getenv("JANGADA_OBSERVABILITY_TOKEN")
     if flag not in _TRUTHY or not token:
         return None
-    endpoint = os.getenv("JANGADA_OBSERVABILITY_ENDPOINT", "https://api.jangada.dev.br")
+    endpoint = _endpoint_configurado()
+    if endpoint is None:
+        return None
     return _Reporter(token, endpoint)
 
 
@@ -236,7 +286,9 @@ def feedback(
     token = os.getenv("JANGADA_OBSERVABILITY_API_KEY") or os.getenv("JANGADA_OBSERVABILITY_TOKEN")
     if not token:
         return False
-    endpoint = os.getenv("JANGADA_OBSERVABILITY_ENDPOINT", "https://api.jangada.dev.br").rstrip("/")
+    endpoint = _endpoint_configurado()
+    if endpoint is None:
+        return False
     payload: dict[str, Any] = {"traceId": trace_id, "name": name, "value": float(value)}
     if comment:
         payload["comment"] = comment
@@ -250,8 +302,53 @@ def feedback(
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             resp.read()
         return True
-    except Exception:  # pragma: no cover - best-effort
+    except Exception as e:  # best-effort
+        _log.debug("[jangada.observability] falha ao enviar feedback: %s", type(e).__name__)
         return False
+
+
+def _truncate(value: Any, limit: int = OUTPUT_MAX_CHARS) -> Any:
+    """Corta textos grandes; estruturas grandes viram um resumo (nunca MBs no POST)."""
+    if value is None:
+        return None
+    if isinstance(value, str):
+        return value if len(value) <= limit else value[:limit] + "…(truncado)"
+    try:
+        raw = json.dumps(value, default=str, ensure_ascii=False)
+    except Exception:
+        raw = str(value)
+        return raw if len(raw) <= limit else raw[:limit] + "…(truncado)"
+    if len(raw) <= limit:
+        return value
+    return {"truncated": True, "preview": raw[:limit] + "…(truncado)", "chars": len(raw)}
+
+
+def _inicio(started_at: Any, latency_ms: int | None) -> datetime:
+    """Início real da chamada: `started_at` (epoch s ou datetime) se vier; senão
+    deriva de agora − latência."""
+    if isinstance(started_at, datetime):
+        return started_at if started_at.tzinfo else started_at.replace(tzinfo=timezone.utc)
+    if isinstance(started_at, (int, float)) and started_at > 0:
+        return datetime.fromtimestamp(float(started_at), tz=timezone.utc)
+    now = datetime.now(timezone.utc)
+    return now - timedelta(milliseconds=latency_ms) if latency_ms else now
+
+
+def _int_tokens(v: Any) -> int | None:
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        return None
+    return n if n >= 0 else None
+
+
+def _norm_caps(capabilities: list[str] | None) -> list[str]:
+    caps: list[str] = []
+    for c in capabilities or []:
+        c = str(c).strip().lower()[:40]
+        if c and c not in caps:
+            caps.append(c)
+    return caps[:20]
 
 
 def _build_observation(
@@ -261,11 +358,11 @@ def _build_observation(
     name: str | None,
     input: Any = None,
     output: Any = None,
+    started_at: Any = None,
 ) -> dict[str, Any]:
     """Monta o dict de uma observation a partir do Completion (campos não-nulos)."""
     usage = completion.usage or {}
-    now = datetime.now(timezone.utc)
-    inicio = now - timedelta(milliseconds=latency_ms) if latency_ms else now
+    inicio = _inicio(started_at, latency_ms)
 
     tool_calls = completion.tool_calls or []
     tools = (
@@ -273,16 +370,15 @@ def _build_observation(
     )
 
     # capacidades: normaliza (minúsculas/dedupe) e deriva "tools" das tool calls
-    caps: list[str] = []
-    for c in capabilities or []:
-        c = str(c).strip().lower()
-        if c and c not in caps:
-            caps.append(c)
+    # e "cache" de um hit de cache (Completion.cached).
+    caps = _norm_caps(capabilities)
     if tool_calls and "tools" not in caps:
         caps.append("tools")
+    if getattr(completion, "cached", False) and "cache" not in caps:
+        caps.append("cache")
 
     # status: resposta truncada (finish_reason "length") vira INCOMPLETE; o resto
-    # é OK. (Erros não geram observation — auto_report ignora completion None.)
+    # é OK. Erros viram observation com status ERROR via `auto_report_error`.
     finish = completion.finish_reason
     status = "INCOMPLETE" if finish == "length" else "OK"
 
@@ -290,14 +386,14 @@ def _build_observation(
         "provider": completion.provider,
         "model": completion.model,
         "name": name,
-        "input": input,
-        "output": completion.text if output is None else output,
-        "promptTokens": usage.get("input_tokens"),
-        "completionTokens": usage.get("output_tokens"),
+        "input": _truncate(input),
+        "output": _truncate(completion.text if output is None else output),
+        "promptTokens": _int_tokens(usage.get("input_tokens")),
+        "completionTokens": _int_tokens(usage.get("output_tokens")),
         "usageSource": usage.get("source"),
         "usageEstimated": usage.get("estimated"),
-        "costUsd": completion.cost,
-        "latencyMs": latency_ms,
+        "costUsd": completion.cost if (completion.cost or 0) >= 0 else None,
+        "latencyMs": latency_ms if (latency_ms or 0) >= 0 else None,
         "status": status,
         "finishReason": finish,
         "startedAt": inicio.isoformat(),
@@ -311,21 +407,84 @@ def _build_observation(
     return {k: v for k, v in obs.items() if v is not None or k == "status"}
 
 
-# Envios ainda em voo. O envio roda numa thread daemon (não bloqueia a app),
-# mas o interpretador mata daemons ao sair — se o processo encerra logo após a
-# última chamada, o POST morre no meio e o trace some silenciosamente. Rastreamos
-# as threads e esperamos por elas num handler `atexit` (que roda ANTES de os
-# daemons serem mortos), com prazo total para não travar o encerramento.
-_inflight: set[threading.Thread] = set()
-_inflight_lock = threading.Lock()
-_atexit_registered = False
+# Fila de envio. Antes era uma thread por chamada (rajada de 5 mil chamadas com o
+# endpoint lento = 5 mil threads). Agora: fila LIMITADA + poucas threads daemon
+# (criadas sob demanda, até MAX_WORKERS). Fila cheia → descarta e conta. Um
+# handler `atexit` (roda ANTES de os daemons serem mortos) espera a fila esvaziar,
+# com prazo total para não travar o encerramento.
+QUEUE_MAXSIZE = 1000
+MAX_WORKERS = 4
 
 # Prazo total (segundos) que o encerramento espera pelos envios pendentes.
 FLUSH_TIMEOUT = 5.0
 
+_queue: "queue.Queue[tuple[Any, dict[str, Any]]]" = queue.Queue(maxsize=QUEUE_MAXSIZE)
+_state_lock = threading.Condition()
+_workers = 0        # threads vivas
+_busy = 0           # threads no meio de um envio
+_pending = 0        # itens enfileirados ainda não concluídos (fila + em voo)
+_dropped = 0        # eventos descartados por fila cheia
+_atexit_registered = False
+
+
+def dropped_count() -> int:
+    """Quantos eventos de observabilidade foram descartados por fila cheia."""
+    return _dropped
+
+
+def _worker() -> None:
+    global _workers, _busy, _pending
+    while True:
+        try:
+            client, payload = _queue.get(timeout=30.0)
+        except queue.Empty:
+            with _state_lock:
+                if _queue.empty():  # ocioso: encerra (recria sob demanda)
+                    _workers -= 1
+                    _state_lock.notify_all()
+                    return
+            continue
+        with _state_lock:
+            _busy += 1
+        try:
+            client.send(payload)
+        except Exception as e:  # best-effort: nunca derruba nada
+            _log.debug("[jangada.observability] falha ao enviar trace: %s: %s",
+                       type(e).__name__, str(e)[:200])
+        finally:
+            with _state_lock:
+                _busy -= 1
+                _pending -= 1
+                _state_lock.notify_all()
+            _queue.task_done()
+
+
+def _enqueue(client: Any, payload: dict[str, Any]) -> bool:
+    """Põe o envio na fila (não bloqueia). Devolve False se descartou."""
+    global _workers, _pending, _dropped, _atexit_registered
+    with _state_lock:
+        try:
+            _queue.put_nowait((client, payload))
+        except queue.Full:
+            _dropped += 1
+            if _dropped == 1 or _dropped % 100 == 0:
+                _log.warning("[jangada.observability] fila cheia: %d evento(s) descartado(s)", _dropped)
+            return False
+        _pending += 1
+        if not _atexit_registered:
+            atexit.register(flush)
+            _atexit_registered = True
+        livres = _workers - _busy
+        precisa = _workers < MAX_WORKERS and (livres <= 0 or _queue.qsize() > livres)
+        if precisa:
+            _workers += 1
+    if precisa:
+        threading.Thread(target=_worker, name="jangada-obs", daemon=True).start()
+    return True
+
 
 def flush(timeout: float | None = None) -> None:
-    """Espera os envios de trace em voo terminarem (best-effort, com prazo total).
+    """Espera os envios de trace pendentes terminarem (best-effort, com prazo total).
 
     Registrado automaticamente via `atexit`, então normalmente você não precisa
     chamar — serve para garantir que o ÚLTIMO trace não se perca quando o processo
@@ -334,13 +493,32 @@ def flush(timeout: float | None = None) -> None:
     levanta; ao esgotar o prazo, desiste dos envios restantes.
     """
     deadline = time.monotonic() + (FLUSH_TIMEOUT if timeout is None else timeout)
-    with _inflight_lock:
-        pendentes = list(_inflight)
-    for t in pendentes:
-        restante = deadline - time.monotonic()
-        if restante <= 0:
-            break
-        t.join(restante)
+    with _state_lock:
+        while _pending > 0:
+            restante = deadline - time.monotonic()
+            if restante <= 0:
+                break
+            _state_lock.wait(restante)
+
+
+def _trace_payload(name: str | None, inicio: datetime) -> dict[str, Any]:
+    group = _current_group.get()
+    trace: dict[str, Any] = {
+        "id": group["id"] if group else str(uuid.uuid4()),
+        "startedAt": inicio.isoformat(),
+    }
+    if group:
+        for src, dst in (("name", "name"), ("userId", "userId"), ("sessionId", "sessionId"), ("metadata", "metadata")):
+            if group.get(src):
+                trace[dst] = group[src]
+    # Sem session (ou session sem nome): nomeia o trace pelo script de entrada
+    # (distingue script 02 de 04 no dashboard) e, na falta dele, pelo método
+    # (complete/parse/...) — nunca cai em "(sem nome)".
+    if not trace.get("name"):
+        default = _default_trace_name(name)
+        if default:
+            trace["name"] = default
+    return trace
 
 
 def auto_report(
@@ -351,6 +529,7 @@ def auto_report(
     name: str | None = None,
     input: Any = None,
     output: Any = None,
+    started_at: Any = None,
 ) -> None:
     """Envia (em background) um trace com a observation desta chamada.
 
@@ -358,55 +537,71 @@ def auto_report(
     `observability_session` ativo, a observation entra no lote daquele escopo
     (mesmo trace id); senão, vira um trace próprio — nomeado pelo script de
     entrada (ex.: `02_multi`) e, na falta dele, pelo método (`complete`/`parse`/…),
-    para nunca aparecer "(sem nome)" no dashboard. Nunca bloqueia nem propaga
-    erro — o envio roda numa thread daemon. Um handler `atexit` (ver `flush`)
-    espera os envios pendentes no encerramento para não perder o último trace.
+    para nunca aparecer "(sem nome)" no dashboard. `started_at` (epoch em segundos,
+    ex. `time.time()` antes da chamada, ou `datetime`) marca o início real; sem ele,
+    o início é estimado como agora − `latency_ms`. Nunca bloqueia nem propaga erro —
+    o envio entra numa fila consumida em background (ver `flush`).
     """
-    global _atexit_registered
     client = auto_observability()
     if client is None or completion is None:
         return
+    try:
+        obs = _build_observation(
+            completion, latency_ms, capabilities, name, input, output, started_at
+        )
+        payload = {"trace": _trace_payload(name, _inicio(started_at, latency_ms)),
+                   "observations": [obs]}
+    except Exception as e:  # nunca derruba a chamada do usuário
+        _log.debug("[jangada.observability] falha ao montar trace: %s", type(e).__name__)
+        return
+    _enqueue(client, payload)
 
-    group = _current_group.get()
-    trace: dict[str, Any] = {
-        "id": group["id"] if group else str(uuid.uuid4()),
-        "startedAt": datetime.now(timezone.utc).isoformat(),
-    }
-    if group:
-        for src, dst in (("name", "name"), ("userId", "userId"), ("sessionId", "sessionId"), ("metadata", "metadata")):
-            if group.get(src):
-                trace[dst] = group[src]
 
-    # Sem session (ou session sem nome): nomeia o trace pelo script de entrada
-    # (distingue script 02 de 04 no dashboard) e, na falta dele, pelo método
-    # (complete/parse/...) — nunca cai em "(sem nome)".
-    if not trace.get("name"):
-        default = _default_trace_name(name)
-        if default:
-            trace["name"] = default
-
-    payload = {
-        "trace": trace,
-        "observations": [
-            _build_observation(
-                completion, latency_ms, capabilities, name, input, output
-            )
-        ],
-    }
-
-    def _go() -> None:
-        try:
-            client.send(payload)
-        except Exception:  # pragma: no cover - best-effort
-            pass
-        finally:
-            with _inflight_lock:
-                _inflight.discard(t)
-
-    t = threading.Thread(target=_go, name="jangada-obs", daemon=True)
-    with _inflight_lock:
-        _inflight.add(t)
-        if not _atexit_registered:
-            atexit.register(flush)
-            _atexit_registered = True
-    t.start()
+def auto_report_error(
+    error: BaseException | str,
+    *,
+    provider: str | None = None,
+    model: str | None = None,
+    latency_ms: int | None = None,
+    capabilities: list[str] | None = None,
+    name: str | None = None,
+    input: Any = None,
+    started_at: Any = None,
+) -> None:
+    """Envia (em background) uma observation com `status="ERROR"` para uma chamada
+    que FALHOU (depois de esgotar retry/fallback). Mesmo agrupamento/nomeação de
+    `auto_report`. O texto do erro vai no campo `error` (tipo + mensagem, truncado);
+    nunca inclui a chave de API do provider. No-op com a observabilidade desligada;
+    nunca levanta.
+    """
+    client = auto_observability()
+    if client is None:
+        return
+    try:
+        if isinstance(error, BaseException):
+            texto = f"{type(error).__name__}: {error}"
+            provider = provider or getattr(error, "provider", None)
+        else:
+            texto = str(error)
+        inicio = _inicio(started_at, latency_ms)
+        obs: dict[str, Any] = {
+            "provider": provider,
+            "model": model,
+            "name": name,
+            "input": _truncate(input),
+            "latencyMs": latency_ms if (latency_ms or 0) >= 0 else None,
+            "status": "ERROR",
+            "error": _truncate(texto, 4000),
+            "startedAt": inicio.isoformat(),
+            "capabilities": _norm_caps(capabilities) or None,
+        }
+        prompt = _current_prompt.get()
+        if prompt:
+            obs["promptName"] = prompt["name"]
+            obs["promptVersion"] = prompt["version"]
+        obs = {k: v for k, v in obs.items() if v is not None}
+        payload = {"trace": _trace_payload(name, inicio), "observations": [obs]}
+    except Exception as e:
+        _log.debug("[jangada.observability] falha ao montar trace de erro: %s", type(e).__name__)
+        return
+    _enqueue(client, payload)

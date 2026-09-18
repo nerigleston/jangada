@@ -109,7 +109,7 @@ class _Resp:
         self.headers = _Headers()
     def __enter__(self): return self
     def __exit__(self, *a): return False
-    def read(self): return self.body
+    def read(self, n=-1): return self.body if n is None or n < 0 else self.body[:n]
 
 
 def _http_error(code, retry_after=None, body=b"erro"):

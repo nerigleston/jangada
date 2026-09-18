@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
+import itertools
+import logging
 import random
 import time
 from collections.abc import AsyncIterator, Iterator
@@ -9,14 +12,30 @@ from typing import Any
 
 from pydantic import ValidationError as _PydValidationError
 
-from .cache import cache_method, is_cacheable
+from .cache import cache_method, is_cacheable, schema_key
 from .debug import Debugger
-from .errors import DEFAULT_FAILOVER, TRANSIENT, GuardrailError, LLMError, classify
+from .errors import DEFAULT_FAILOVER, TRANSIENT, GuardrailError, LLMError, UnsupportedError, classify
 from .message import Audio, AudioPart, Completion, Image, ImagePart, Message, TextPart
-from .observability import auto_report, detect_capabilities
+from . import observability as _obs
+from .observability import auto_report, auto_report_error, detect_capabilities
 from .pricing import compute_cost
 from .providers.registry import get_provider
 from .template import Template
+
+_log = logging.getLogger("jangada_ai.client")
+
+# Reentrância dos guardrails (o judge pode ser o próprio LLM): quais LLMs estão
+# "dentro de um guard" NESTE contexto de execução. ContextVar — e não um atributo
+# da instância — porque cada task do asyncio e cada thread tem o seu contexto:
+# uma chamada concorrente no mesmo LLM não enxerga a flag da outra (senão pularia
+# todos os guardrails e o auto_report enquanto a primeira aguarda o judge).
+_GUARDING: contextvars.ContextVar[frozenset[int]] = contextvars.ContextVar(
+    "jangada_guarding", default=frozenset()
+)
+_guard_keys = itertools.count(1)
+
+# Sentinela de `with_params`: `llm.with_params(temperature=REMOVE)` tira o param.
+REMOVE: Any = type("_Remove", (), {"__repr__": lambda self: "REMOVE"})()
 
 COMMON_PARAMS = ("temperature", "max_tokens", "top_p", "top_k", "stop", "seed")
 DEFAULT_MAX_TOKENS = 8192
@@ -30,6 +49,7 @@ def _as_audio(audio) -> AudioPart:
 
 
 _INPUT_MAX = 20_000  # corta conteúdos enormes (docs extraídos) antes de enviar
+_EMBED_OUTPUT_MAX = 8_192  # teto de floats de embedding enviados à observabilidade
 _TOOL_PART_MAX = 2_000  # teto por args/resultado de ferramenta (dado pode ser grande)
 
 
@@ -111,6 +131,40 @@ def _tool_extra(tools, tool_choice) -> dict[str, Any]:
     return extra
 
 
+def _check_native(provider: Any, method: str, extra: dict) -> None:
+    """Tools nativas: valida no provider do candidato (antes do SDK). Adapters
+    sem `check_native_tools` (fakes/terceiros) só passam se não houver nativas."""
+    tools = extra.get("tools")
+    if not tools:
+        return
+    check = getattr(provider, "check_native_tools", None)
+    if check is not None:
+        check(tools, method=method)
+        return
+    from .native_tools import NativeTool
+
+    if any(isinstance(t, NativeTool) for t in tools):
+        raise UnsupportedError(
+            f"provider {getattr(provider, 'name', provider)!r} não suporta tools nativas",
+            provider=getattr(provider, "name", None))
+
+
+def _parse_tools(tools) -> dict[str, Any]:
+    """`parse(tools=...)`: só tools NATIVAS (busca/código/URL) — function tools no
+    structured output não têm como ser executadas pelo parse."""
+    if not tools:
+        return {}
+    from .native_tools import NativeTool
+    from .tools import normalize_tools
+
+    norm = normalize_tools(tools) or []
+    if any(not isinstance(t, NativeTool) for t in norm):
+        raise TypeError(
+            "parse(tools=...) aceita só tools nativas (web_search(), code_execution()...). "
+            "Para function tools use complete()/run_agent e faça o parse depois.")
+    return {"tools": norm}
+
+
 class LLM:
     """Ponto de entrada único. Veja o README para detalhes de cada recurso."""
 
@@ -157,6 +211,8 @@ class LLM:
             **(extra or {}),
         }
         self.params = {k: v for k, v in params.items() if v is not None}
+        if not isinstance(max_retries, int) or max_retries < 0:
+            raise ValueError(f"max_retries deve ser um inteiro >= 0 (recebi {max_retries!r}).")
         self.fallbacks: list[LLM] = list(fallbacks or [])
         self.retry_on: tuple[type[LLMError], ...] = tuple(retry_on) if retry_on else DEFAULT_FAILOVER
         self.max_retries = max_retries
@@ -167,7 +223,7 @@ class LLM:
         self.debug = Debugger(debug, self.name)
         self.guardrails = list(guardrails or [])
         self.cache = cache  # Cache opcional (exact/semântico) — consultado em _run/_arun
-        self._guarding = False  # reentrância: o judge não dispara guardrails de novo
+        self._guard_key = next(_guard_keys)  # identidade no ContextVar de reentrância
         self.provider = get_provider(provider)(model=model, api_key=api_key, **client_kwargs)
 
     # ----- mensagens / params -----
@@ -185,8 +241,9 @@ class LLM:
             messages.extend(history)
         parts: list[Any] = []
         if files:
-            from .files import to_part
-            parts.extend(to_part(f) for f in files)
+            from .files import to_parts
+            # to_parts: PDF em mode="vision" vira uma imagem por página
+            parts.extend(p for f in files for p in to_parts(f))
         if images:
             for img in images:
                 # (rótulo, imagem): intercala TextPart(rótulo) + imagem, p/ rotular
@@ -225,20 +282,33 @@ class LLM:
 
     @staticmethod
     def _finalize(comp: Completion) -> Completion:
-        comp.cost = compute_cost(comp.model, comp.usage)
+        # provider desambigua regras por provider (ex.: taxa por chamada de server tool)
+        comp.cost = compute_cost(comp.model, comp.usage, provider=getattr(comp, "provider", None))
         return comp
 
     # ----- guardrails (input antes do modelo; output depois da resposta) -----
-    def _refusal(self, message: str, reason: str) -> Completion:
-        """Completion de recusa (curto-circuito do guardrail) — sem custo/usage."""
+    @property
+    def _guarding(self) -> bool:
+        """True se ESTE contexto (task/thread) está dentro de um guard deste LLM."""
+        return self._guard_key in _GUARDING.get()
+
+    def _guard_enter(self) -> contextvars.Token:
+        return _GUARDING.set(_GUARDING.get() | {self._guard_key})
+
+    def _refusal(self, message: str, reason: str, paid: Completion | None = None) -> Completion:
+        """Completion de recusa (curto-circuito do guardrail). No guard de input não
+        há custo; no de OUTPUT a chamada já foi paga — a recusa herda `usage`/`cost`
+        de `paid` para o gasto não sumir da conta (nem da observabilidade)."""
         self.debug.note(f"guardrail bloqueou: {reason}")
         return Completion(text=message, model=self.model, provider=self.provider_name,
-                          raw={"guardrail": reason}, usage=None)
+                          raw={"guardrail": reason},
+                          usage=paid.usage if paid is not None else None,
+                          cost=paid.cost if paid is not None else None)
 
     def _guard_input(self, messages) -> Completion | None:
         if not self.guardrails or self._guarding:
             return None
-        self._guarding = True
+        token = self._guard_enter()
         try:
             for g in self.guardrails:
                 r = g.check_input(messages, self)
@@ -247,28 +317,28 @@ class LLM:
                         raise GuardrailError(r.reason or "entrada barrada", provider=self.provider_name)
                     return self._refusal(g.message, r.reason)
         finally:
-            self._guarding = False
+            _GUARDING.reset(token)
         return None
 
     def _guard_output(self, comp: Completion) -> Completion:
         if not self.guardrails or self._guarding:
             return comp
-        self._guarding = True
+        token = self._guard_enter()
         try:
             for g in self.guardrails:
                 r = g.check_output(comp, self)
                 if not r.ok:
                     if g.raise_on_block:
                         raise GuardrailError(r.reason or "saída barrada", provider=self.provider_name)
-                    return self._refusal(g.message, r.reason)
+                    return self._refusal(g.message, r.reason, paid=comp)
         finally:
-            self._guarding = False
+            _GUARDING.reset(token)
         return comp
 
     async def _aguard_input(self, messages) -> Completion | None:
         if not self.guardrails or self._guarding:
             return None
-        self._guarding = True
+        token = self._guard_enter()
         try:
             for g in self.guardrails:
                 r = await g.acheck_input(messages, self)
@@ -277,22 +347,22 @@ class LLM:
                         raise GuardrailError(r.reason or "entrada barrada", provider=self.provider_name)
                     return self._refusal(g.message, r.reason)
         finally:
-            self._guarding = False
+            _GUARDING.reset(token)
         return None
 
     async def _aguard_output(self, comp: Completion) -> Completion:
         if not self.guardrails or self._guarding:
             return comp
-        self._guarding = True
+        token = self._guard_enter()
         try:
             for g in self.guardrails:
                 r = await g.acheck_output(comp, self)
                 if not r.ok:
                     if g.raise_on_block:
                         raise GuardrailError(r.reason or "saída barrada", provider=self.provider_name)
-                    return self._refusal(g.message, r.reason)
+                    return self._refusal(g.message, r.reason, paid=comp)
         finally:
-            self._guarding = False
+            _GUARDING.reset(token)
         return comp
 
     # ----- runners (retry+backoff por candidato, depois fallback) -----
@@ -310,18 +380,75 @@ class LLM:
                 comp.parsed = schema.model_validate_json(text)
         return comp
 
+    def _cache_scope(self, method: str, params, extra: dict):
+        """Escopo do cache (ou None se a chamada não é cacheável). O schema do
+        `parse` entra na chave: schemas diferentes nunca compartilham resposta."""
+        if self.cache is None or not is_cacheable(method, extra):
+            return None
+        call_params = self._call_params(params)
+        sk = schema_key(extra.get("schema"))
+        if sk is not None:
+            call_params = {**call_params, "__schema__": sk}
+        return (self.provider_name, self.model, call_params)
+
+    def _cache_get(self, method: str, messages, scope) -> Completion | None:
+        try:  # cache é otimização: falha nele (ex.: embedder com rate limit) = miss
+            return self.cache.get(cache_method(method), messages, scope)
+        except Exception as e:
+            _log.debug("cache.get falhou (tratado como miss): %s", e)
+            return None
+
+    def _cache_set(self, method: str, messages, scope, comp: Completion) -> None:
+        try:
+            self.cache.set(cache_method(method), messages, scope, comp)
+        except Exception as e:
+            _log.debug("cache.set falhou (ignorado): %s", e)
+
+    async def _acache_get(self, method: str, messages, scope) -> Completion | None:
+        try:
+            return await self.cache.aget(cache_method(method), messages, scope)
+        except Exception as e:
+            _log.debug("cache.aget falhou (tratado como miss): %s", e)
+            return None
+
+    async def _acache_set(self, method: str, messages, scope, comp: Completion) -> None:
+        try:
+            await self.cache.aset(cache_method(method), messages, scope, comp)
+        except Exception as e:
+            _log.debug("cache.aset falhou (ignorado): %s", e)
+
+    def _report_error(self, err, method, messages, caps, t_start, started_at) -> None:
+        """Reporta a falha final (retry+fallback esgotados) à observabilidade.
+        Nunca levanta; ignora durante o judge de guardrail."""
+        if self._guarding or err is None:
+            return
+        try:
+            auto_report_error(
+                err,
+                provider=self.provider_name,
+                model=self.model,
+                latency_ms=int((time.perf_counter() - t_start) * 1000),
+                capabilities=caps,
+                name=method,
+                input=_summarize_input(messages),
+                started_at=started_at,
+            )
+        except Exception:  # pragma: no cover - observabilidade nunca derruba a chamada
+            pass
+
     def _run(self, method: str, messages, params, *, caps=None, **extra) -> Completion:
         refusal = self._guard_input(messages)
         if refusal is not None:
             return refusal
-        scope = None
-        if self.cache is not None and is_cacheable(method, extra):
-            scope = (self.provider_name, self.model, self._call_params(params))
-            hit = self.cache.get(cache_method(method), messages, scope)
+        scope = self._cache_scope(method, params, extra)
+        if scope is not None:
+            hit = self._cache_get(method, messages, scope)
             if hit is not None:
                 self.debug.note("cache hit")
                 return hit
         last: LLMError | None = None
+        started_at = time.time()
+        t_start = time.perf_counter()
         cands = self._candidates()
         for i, cand in enumerate(cands):
             call_params = cand._call_params(params)
@@ -330,20 +457,22 @@ class LLM:
             for attempt in range(cand.max_retries + 1):
                 t0 = time.perf_counter()
                 try:
+                    _check_native(cand.provider, method, extra)
                     comp = getattr(cand.provider, method)(messages, **{**call_params, **extra})
                     comp = self._ensure_parsed(method, comp, extra)
                     self._finalize(comp)
                     self.debug.end(comp, (time.perf_counter() - t0) * 1000)
                     guarded = self._guard_output(comp)
                     if scope is not None and i == 0 and guarded is comp:
-                        self.cache.set(cache_method(method), messages, scope, guarded)
-                    if not getattr(self, "_guarding", False):
+                        self._cache_set(method, messages, scope, guarded)
+                    if not self._guarding:
                         auto_report(
                             guarded,
                             latency_ms=int((time.perf_counter() - t0) * 1000),
                             capabilities=caps,
                             name=method,
                             input=_summarize_input(messages),
+                            started_at=started_at,
                         )
                     return guarded
                 except (LLMError, _PydValidationError) as e:
@@ -359,23 +488,26 @@ class LLM:
             self.debug.error(err)  # type: ignore[arg-type]
             last = err
             if not isinstance(err, self.retry_on):
+                self._report_error(err, method, messages, caps, t_start, started_at)
                 raise err  # type: ignore[misc]
             if i + 1 < len(cands):
                 self.debug.fallback(cands[i + 1].provider_name, cands[i + 1].model)
+        self._report_error(last, method, messages, caps, t_start, started_at)
         raise last  # type: ignore[misc]
 
     async def _arun(self, method: str, messages, params, *, caps=None, **extra) -> Completion:
         refusal = await self._aguard_input(messages)
         if refusal is not None:
             return refusal
-        scope = None
-        if self.cache is not None and is_cacheable(method, extra):
-            scope = (self.provider_name, self.model, self._call_params(params))
-            hit = await self.cache.aget(cache_method(method), messages, scope)
+        scope = self._cache_scope(method, params, extra)
+        if scope is not None:
+            hit = await self._acache_get(method, messages, scope)
             if hit is not None:
                 self.debug.note("cache hit")
                 return hit
         last: LLMError | None = None
+        started_at = time.time()
+        t_start = time.perf_counter()
         cands = self._candidates()
         for i, cand in enumerate(cands):
             call_params = cand._call_params(params)
@@ -384,20 +516,22 @@ class LLM:
             for attempt in range(cand.max_retries + 1):
                 t0 = time.perf_counter()
                 try:
+                    _check_native(cand.provider, method, extra)
                     comp = await getattr(cand.provider, method)(messages, **{**call_params, **extra})
                     comp = self._ensure_parsed(method, comp, extra)
                     self._finalize(comp)
                     self.debug.end(comp, (time.perf_counter() - t0) * 1000)
                     guarded = await self._aguard_output(comp)
                     if scope is not None and i == 0 and guarded is comp:
-                        await self.cache.aset(cache_method(method), messages, scope, guarded)
-                    if not getattr(self, "_guarding", False):
+                        await self._acache_set(method, messages, scope, guarded)
+                    if not self._guarding:
                         auto_report(
                             guarded,
                             latency_ms=int((time.perf_counter() - t0) * 1000),
                             capabilities=caps,
                             name=method,
                             input=_summarize_input(messages),
+                            started_at=started_at,
                         )
                     return guarded
                 except (LLMError, _PydValidationError) as e:
@@ -412,12 +546,22 @@ class LLM:
             self.debug.error(err)  # type: ignore[arg-type]
             last = err
             if not isinstance(err, self.retry_on):
+                self._report_error(err, method, messages, caps, t_start, started_at)
                 raise err  # type: ignore[misc]
             if i + 1 < len(cands):
                 self.debug.fallback(cands[i + 1].provider_name, cands[i + 1].model)
+        self._report_error(last, method, messages, caps, t_start, started_at)
         raise last  # type: ignore[misc]
 
     # ----- transcrição de áudio (retry+backoff por candidato, depois fallback) -----
+    @staticmethod
+    def _report_audio(comp: Completion, method: str, audio, t0: float) -> None:
+        auto_report(
+            comp, latency_ms=int((time.perf_counter() - t0) * 1000),
+            capabilities=["audio"], name=method,
+            input=f"<audio: {getattr(audio, 'name', 'audio')}>",
+        )
+
     def _run_audio(self, method: str, audio, opts: dict) -> Completion:
         last: LLMError | None = None
         cands = self._candidates()
@@ -430,6 +574,7 @@ class LLM:
                     comp = getattr(cand.provider, method)(audio, **opts)
                     self._finalize(comp)
                     self.debug.end(comp, (time.perf_counter() - t0) * 1000)
+                    self._report_audio(comp, method, audio, t0)
                     return comp
                 except LLMError as e:
                     err = e
@@ -459,6 +604,7 @@ class LLM:
                     comp = await getattr(cand.provider, method)(audio, **opts)
                     self._finalize(comp)
                     self.debug.end(comp, (time.perf_counter() - t0) * 1000)
+                    self._report_audio(comp, method, audio, t0)
                     return comp
                 except LLMError as e:
                     err = e
@@ -491,6 +637,29 @@ class LLM:
         return await self._arun_audio("atranscribe", _as_audio(audio), opts)
 
     # ----- embeddings -----
+    def _report_embed(self, vetores, items: list[str], name: str, t0: float) -> None:
+        """Reporta o embed à observabilidade — só monta o payload se ela estiver
+        ligada, e sem os vetores em lotes grandes (1000×3072 floats viravam um POST
+        de dezenas de MB)."""
+        if _obs.auto_observability() is None:
+            return
+        usage = getattr(vetores, "usage", None)
+        dimensions = len(vetores[0]) if vetores else 0
+        auto_report(
+            Completion(
+                text=f"{len(vetores)} embedding(s), {dimensions} dimensions",
+                model=self.model, provider=self.provider_name,
+                usage=usage, cost=compute_cost(self.model, usage, provider=self.provider_name),
+            ),
+            latency_ms=int((time.perf_counter() - t0) * 1000),
+            capabilities=["embeddings"], name=name,
+            input=_summarize_embedding_input(items),
+            # vetores só quando o lote é pequeno (útil p/ depurar no painel); lote
+            # grande vira resumo — senão o POST teria dezenas de MB.
+            output=([list(v) for v in vetores] if len(vetores) * dimensions <= _EMBED_OUTPUT_MAX
+                    else {"count": len(vetores), "dimensions": dimensions, "truncated": True}),
+        )
+
     def embed(self, texts, *, task: str | None = None, batch_size: int = 100, **opts):
         """Gera embeddings. `texts` pode ser uma string (retorna um vetor) ou uma
         lista (retorna a lista de vetores). `task`: "document" ao indexar,
@@ -501,49 +670,60 @@ class LLM:
         maiores são fatiadas nesse tamanho (padrão 100). OpenAI/Azure/OpenRouter
         ignoram (não têm esse limite). Valores fora de 1..100 levantam `ValueError`.
 
+        Erros transitórios (`backoff_on`) são repetidos até `max_retries` com
+        backoff. **Não há fallback** para outro modelo: vetores de modelos
+        diferentes não são comparáveis e corromperiam o índice em silêncio.
+        Lista vazia devolve `[]` sem chamar o provider.
+
         Suportado em OpenAI e Gemini. Anthropic/Groq levantam `UnsupportedError`.
         """
         single = isinstance(texts, str)
         items = [texts] if single else list(texts)
+        if not items:
+            return []
         t0 = time.perf_counter()
-        vetores = self.provider.embed(items, task=task, batch_size=batch_size, **opts)
-        latency_ms = int((time.perf_counter() - t0) * 1000)
-        usage = getattr(vetores, "usage", None)
-        dimensions = len(vetores[0]) if vetores else 0
-        auto_report(
-            Completion(
-                text=f"{len(vetores)} embedding(s), {dimensions} dimensions",
-                model=self.model, provider=self.provider_name,
-                raw=getattr(vetores, "raw", None), usage=usage,
-                cost=compute_cost(self.model, usage),
-            ),
-            latency_ms=latency_ms, capabilities=["embeddings"], name="embed",
-            input=_summarize_embedding_input(items),
-            output=[list(vector) for vector in vetores],
-        )
-        return vetores[0] if single else vetores
+        for attempt in range(self.max_retries + 1):
+            try:
+                vetores = self.provider.embed(items, task=task, batch_size=batch_size, **opts)
+                break
+            except LLMError as e:
+                if isinstance(e, self.backoff_on) and attempt < self.max_retries:
+                    delay = self._backoff(attempt)
+                    self.debug.retry(e, attempt + 1, delay)
+                    time.sleep(delay)
+                    continue
+                raise
+        self._report_embed(vetores, items, "embed", t0)
+        if single:
+            if not vetores:
+                raise classify(ValueError("o provider não devolveu nenhum embedding"), self.provider_name)
+            return vetores[0]
+        return vetores
 
     async def aembed(self, texts, *, task: str | None = None, batch_size: int = 100, **opts):
         """Versão async de :meth:`embed`."""
         single = isinstance(texts, str)
         items = [texts] if single else list(texts)
+        if not items:
+            return []
         t0 = time.perf_counter()
-        vetores = await self.provider.aembed(items, task=task, batch_size=batch_size, **opts)
-        latency_ms = int((time.perf_counter() - t0) * 1000)
-        usage = getattr(vetores, "usage", None)
-        dimensions = len(vetores[0]) if vetores else 0
-        auto_report(
-            Completion(
-                text=f"{len(vetores)} embedding(s), {dimensions} dimensions",
-                model=self.model, provider=self.provider_name,
-                raw=getattr(vetores, "raw", None), usage=usage,
-                cost=compute_cost(self.model, usage),
-            ),
-            latency_ms=latency_ms, capabilities=["embeddings"], name="aembed",
-            input=_summarize_embedding_input(items),
-            output=[list(vector) for vector in vetores],
-        )
-        return vetores[0] if single else vetores
+        for attempt in range(self.max_retries + 1):
+            try:
+                vetores = await self.provider.aembed(items, task=task, batch_size=batch_size, **opts)
+                break
+            except LLMError as e:
+                if isinstance(e, self.backoff_on) and attempt < self.max_retries:
+                    delay = self._backoff(attempt)
+                    self.debug.retry(e, attempt + 1, delay)
+                    await asyncio.sleep(delay)
+                    continue
+                raise
+        self._report_embed(vetores, items, "aembed", t0)
+        if single:
+            if not vetores:
+                raise classify(ValueError("o provider não devolveu nenhum embedding"), self.provider_name)
+            return vetores[0]
+        return vetores
 
     # ----- OCR / Document AI -----
     def ocr(self, source, *, pages=None, include_images: bool = False, **opts):
@@ -590,19 +770,33 @@ class LLM:
         return await self._arun("acomplete", messages, params, caps=caps, **extra)
 
     # ----- structured -----
-    def parse(self, prompt, schema, *, system=None, history=None, images=None, files=None, params=None, **variables) -> Completion:
+    def parse(self, prompt, schema, *, system=None, history=None, images=None, files=None,
+              tools=None, params=None, **variables) -> Completion:
         messages = self._messages(prompt, system, history, images, variables, files)
         caps = detect_capabilities(method="parse", images=images, files=files, guardrails=self.guardrails)
-        return self._run("parse", messages, params, caps=caps, schema=schema)
+        return self._run("parse", messages, params, caps=caps, schema=schema, **_parse_tools(tools))
 
-    async def aparse(self, prompt, schema, *, system=None, history=None, images=None, files=None, params=None, **variables) -> Completion:
+    async def aparse(self, prompt, schema, *, system=None, history=None, images=None, files=None,
+                     tools=None, params=None, **variables) -> Completion:
         messages = self._messages(prompt, system, history, images, variables, files)
         caps = detect_capabilities(method="aparse", images=images, files=files, guardrails=self.guardrails)
-        return await self._arun("aparse", messages, params, caps=caps, schema=schema)
+        return await self._arun("aparse", messages, params, caps=caps, schema=schema, **_parse_tools(tools))
 
     # ----- streaming (retry+fallback antes do 1º token) -----
+    def _report_stream(self, cand: "LLM", name: str, chunks: list[str], messages, caps, t0: float) -> None:
+        """Observabilidade do stream: reporta ao final, com o texto acumulado. Os
+        adapters não devolvem usage no streaming -> tokens/custo ficam vazios."""
+        if self._guarding or _obs.auto_observability() is None:
+            return
+        auto_report(
+            Completion(text="".join(chunks), model=cand.model, provider=cand.provider_name),
+            latency_ms=int((time.perf_counter() - t0) * 1000),
+            capabilities=[*caps, "streaming"], name=name, input=_summarize_input(messages),
+        )
+
     def stream(self, prompt, *, system=None, history=None, images=None, files=None, params=None, **variables) -> Iterator[str]:
         messages = self._messages(prompt, system, history, images, variables, files)
+        caps = detect_capabilities(method="stream", images=images, files=files, guardrails=self.guardrails)
         refusal = self._guard_input(messages)  # guard de output não se aplica a stream
         if refusal is not None:
             return iter((refusal.text,))
@@ -613,6 +807,7 @@ class LLM:
             self.debug.start(cand.provider_name, cand.model, messages, call_params)
             err: LLMError | None = None
             for attempt in range(cand.max_retries + 1):
+                t0 = time.perf_counter()
                 try:
                     gen = cand.provider.stream(messages, **call_params)
                     first = next(gen)
@@ -627,10 +822,14 @@ class LLM:
                         continue
                     break
                 else:
-                    def chained(first=first, gen=gen):
+                    def chained(first=first, gen=gen, cand=cand, t0=t0):
+                        chunks = [first]
                         yield first
-                        yield from gen
+                        for token in gen:
+                            chunks.append(token)
+                            yield token
                         self.debug.note("stream concluído")
+                        self._report_stream(cand, "stream", chunks, messages, caps, t0)
                     return chained()
             self.debug.error(err)  # type: ignore[arg-type]
             last = err
@@ -642,6 +841,7 @@ class LLM:
 
     async def astream(self, prompt, *, system=None, history=None, images=None, files=None, params=None, **variables) -> AsyncIterator[str]:
         messages = self._messages(prompt, system, history, images, variables, files)
+        caps = detect_capabilities(method="astream", images=images, files=files, guardrails=self.guardrails)
         refusal = await self._aguard_input(messages)  # guard de output não se aplica a stream
         if refusal is not None:
             yield refusal.text
@@ -654,6 +854,7 @@ class LLM:
             err: LLMError | None = None
             produced = False
             for attempt in range(cand.max_retries + 1):
+                t0 = time.perf_counter()
                 agen = cand.provider.astream(messages, **call_params)
                 try:
                     first = await agen.__anext__()
@@ -669,10 +870,13 @@ class LLM:
                     break
                 else:
                     produced = True
+                    chunks = [first]
                     yield first
                     async for token in agen:
+                        chunks.append(token)
                         yield token
                     self.debug.note("stream concluído")
+                    self._report_stream(cand, "astream", chunks, messages, caps, t0)
                     return
             if produced:
                 return
@@ -685,17 +889,67 @@ class LLM:
         raise last  # type: ignore[misc]
 
     # ----- helpers -----
-    def with_fallback(self, *llms: "LLM") -> "LLM":
+    def _clone(self) -> "LLM":
+        """Cópia rasa com as LISTAS próprias (mexer em `fallbacks`/`guardrails` do
+        clone não altera o original). Provider, cache e debug seguem compartilhados."""
         clone = LLM.__new__(LLM)
         clone.__dict__ = dict(self.__dict__)
-        clone.fallbacks = [*self.fallbacks, *llms]
+        clone.params = dict(self.params)
+        clone.fallbacks = list(self.fallbacks)
+        clone.guardrails = list(self.guardrails)
+        return clone
+
+    def with_fallback(self, *llms: "LLM") -> "LLM":
+        clone = self._clone()
+        clone.fallbacks.extend(llms)
         return clone
 
     def with_params(self, **overrides: Any) -> "LLM":
-        clone = LLM.__new__(LLM)
-        clone.__dict__ = dict(self.__dict__)
-        clone.params = {**self.params, **{k: v for k, v in overrides.items() if v is not None}}
+        """Clone com params alterados. `None` é ignorado (retrocompatível); para
+        REMOVER um param herdado use a sentinela: `with_params(temperature=REMOVE)`."""
+        clone = self._clone()
+        for k, v in overrides.items():
+            if v is REMOVE:
+                clone.params.pop(k, None)
+            elif v is not None:
+                clone.params[k] = v
         return clone
+
+    # ----- ciclo de vida (fecha os clientes HTTP do provider e dos fallbacks) -----
+    def close(self) -> None:
+        """Fecha os clientes nativos (sync) deste LLM e dos fallbacks. Idempotente."""
+        for cand in self._candidates():
+            fn = getattr(cand.provider, "close", None)
+            if callable(fn):
+                try:
+                    fn()
+                except Exception as e:  # fechar nunca deve derrubar a app
+                    _log.debug("close() de %s falhou: %s", cand.provider_name, e)
+
+    async def aclose(self) -> None:
+        """Fecha os clientes nativos (sync e async) deste LLM e dos fallbacks."""
+        for cand in self._candidates():
+            fn = getattr(cand.provider, "aclose", None) or getattr(cand.provider, "close", None)
+            if not callable(fn):
+                continue
+            try:
+                res = fn()
+                if asyncio.iscoroutine(res):
+                    await res
+            except Exception as e:
+                _log.debug("aclose() de %s falhou: %s", cand.provider_name, e)
+
+    def __enter__(self) -> "LLM":
+        return self
+
+    def __exit__(self, *exc: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> "LLM":
+        return self
+
+    async def __aexit__(self, *exc: Any) -> None:
+        await self.aclose()
 
     def __call__(self, prompt: str, **kwargs: Any) -> str:
         return self.complete(prompt, **kwargs).text

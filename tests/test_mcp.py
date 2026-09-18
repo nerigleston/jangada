@@ -433,7 +433,7 @@ async def test_aenter_converte_exceptiongroup_em_erro_da_lib(monkeypatch):
         raise grupo
         yield  # pragma: no cover
 
-    monkeypatch.setattr("mcp.client.streamable_http.streamablehttp_client", _quebra)
+    monkeypatch.setattr("mcp.client.streamable_http.streamablehttp_client", _quebra, raising=False)
 
     mcp_client = MCPClient("https://mcp.exemplo/mcp")
     with pytest.raises(APIConnectionError, match="HTTP 403") as exc_info:
@@ -454,7 +454,7 @@ async def test_aenter_repropaga_cancellederror_puro_sem_grupo(monkeypatch):
         raise asyncio.CancelledError()
         yield  # pragma: no cover
 
-    monkeypatch.setattr("mcp.client.streamable_http.streamablehttp_client", _cancela)
+    monkeypatch.setattr("mcp.client.streamable_http.streamablehttp_client", _cancela, raising=False)
 
     mcp_client = MCPClient("https://mcp.exemplo/mcp")
     with pytest.raises(asyncio.CancelledError):
@@ -500,6 +500,7 @@ async def test_aenter_converte_erro_que_so_aparece_no_aclose(monkeypatch):
     monkeypatch.setattr(
         "mcp.client.streamable_http.streamablehttp_client",
         lambda *a, **kw: _StreamCtxFalhaNoClose(),
+        raising=False,   # mcp 2.x removeu a grafia antiga; a lib a usa se existir
     )
     monkeypatch.setattr("mcp.ClientSession", _SessionQueFalhaNoInitialize)
 
@@ -634,12 +635,20 @@ async def test_keep_alive_conecta_sozinho_na_1a_chamada():
     assert [i.name for i in itens] == ["a"]
 
 
+from jangada_ai.errors import APIConnectionError as _APIConnErr
+
+
+class ConnectError(Exception):
+    """Mesmo NOME do httpx.ConnectError: a requisição nem saiu — é o único caso
+    em que o keep_alive repete um `call_tool` (não idempotente) sozinho."""
+
+
 async def test_keep_alive_reconecta_uma_vez_em_erro_de_conexao():
     from jangada_ai.mcp import MCPClient
 
     class _SessaoQuebrada:
         async def call_tool(self, name, args):
-            raise ConnectionError("caiu")
+            raise ConnectError("caiu")
 
     class _SessaoOk:
         async def call_tool(self, name, args):
@@ -667,7 +676,7 @@ async def test_keep_alive_reconecta_so_uma_vez_com_chamadas_concorrentes():
 
     class _SessaoQuebrada:
         async def call_tool(self, name, args):
-            raise ConnectionError("caiu")
+            raise ConnectError("caiu")
 
     class _SessaoOk:
         async def call_tool(self, name, args):
@@ -704,7 +713,7 @@ async def test_keep_alive_double_check_nao_reconecta_se_sessao_ja_foi_trocada():
     class _SessaoLentaQuebrada:
         async def call_tool(self, name, args):
             await liberar.wait()
-            raise ConnectionError("caiu")
+            raise ConnectError("caiu")
 
     class _SessaoOk:
         async def call_tool(self, name, args):
@@ -747,7 +756,7 @@ async def test_reconexao_usa_cooldown_para_nao_reconectar_em_fila(monkeypatch):
 
     class _SessaoQuebrada:
         async def call_tool(self, name, args):
-            raise ConnectionError("caiu")
+            raise ConnectError("caiu")
 
     mcp = mcp_mod.MCPClient("https://x", keep_alive=True)
     mcp._session = _SessaoQuebrada()
@@ -758,11 +767,11 @@ async def test_reconexao_usa_cooldown_para_nao_reconectar_em_fila(monkeypatch):
 
     mcp.reconnect = _reconnect_falha
 
-    with pytest.raises(RuntimeError):
+    with pytest.raises(_APIConnErr):
         await mcp.call_tool("f", {})
     assert len(tentativas) == 1
 
-    with pytest.raises(RuntimeError):
+    with pytest.raises(_APIConnErr):
         await mcp.call_tool("f", {})
     assert len(tentativas) == 1   # ainda no cooldown -- não tentou de novo
 
@@ -783,7 +792,7 @@ async def test_reconexao_lenta_ainda_usa_cooldown_com_chamadas_concorrentes(monk
     class _SessaoQuebrada:
         async def call_tool(self, name, args):
             await asyncio.sleep(0)
-            raise ConnectionError("caiu")
+            raise ConnectError("caiu")
 
     mcp = mcp_mod.MCPClient("https://x", keep_alive=True)
     mcp._session = _SessaoQuebrada()
@@ -799,7 +808,7 @@ async def test_reconexao_lenta_ainda_usa_cooldown_com_chamadas_concorrentes(monk
         *[mcp.call_tool("f", {}) for _ in range(5)], return_exceptions=True
     )
     assert len(tentativas) == 1   # só 1 tentativa de verdade
-    assert all(isinstance(r, RuntimeError) for r in resultados)
+    assert all(isinstance(r, _APIConnErr) for r in resultados)
 
 
 async def test_conexao_inicial_lenta_ainda_usa_cooldown_com_chamadas_concorrentes(monkeypatch):
@@ -823,7 +832,7 @@ async def test_conexao_inicial_lenta_ainda_usa_cooldown_com_chamadas_concorrente
         *[mcp.list_tools() for _ in range(5)], return_exceptions=True
     )
     assert len(tentativas) == 1
-    assert all(isinstance(r, RuntimeError) for r in resultados)
+    assert all(isinstance(r, _APIConnErr) for r in resultados)
 
 
 async def test_reconexao_tenta_de_novo_apos_cooldown_expirar(monkeypatch):
@@ -835,7 +844,7 @@ async def test_reconexao_tenta_de_novo_apos_cooldown_expirar(monkeypatch):
 
     class _SessaoQuebrada:
         async def call_tool(self, name, args):
-            raise ConnectionError("caiu")
+            raise ConnectError("caiu")
 
     mcp = mcp_mod.MCPClient("https://x", keep_alive=True)
     mcp._session = _SessaoQuebrada()
@@ -846,13 +855,13 @@ async def test_reconexao_tenta_de_novo_apos_cooldown_expirar(monkeypatch):
 
     mcp.reconnect = _reconnect_falha
 
-    with pytest.raises(RuntimeError):
+    with pytest.raises(_APIConnErr):
         await mcp.call_tool("f", {})
     assert len(tentativas) == 1
 
     await asyncio.sleep(0.02)   # espera o cooldown expirar
 
-    with pytest.raises(RuntimeError):
+    with pytest.raises(_APIConnErr):
         await mcp.call_tool("f", {})
     assert len(tentativas) == 2   # cooldown expirou -- tentou de novo
 
@@ -875,7 +884,7 @@ async def test_keep_alive_reconexao_falha_todas_recebem_erro_de_conexao_nao_attr
     class _SessaoQuebrada:
         async def call_tool(self, name, args):
             await asyncio.sleep(0)   # yield real -- dá tempo das 5 chamadas tentarem antes de qualquer reconexão terminar
-            raise ConnectionError("caiu")
+            raise ConnectError("caiu")
 
     mcp = mcp_mod.MCPClient("https://x", keep_alive=True)
     mcp._session = _SessaoQuebrada()
