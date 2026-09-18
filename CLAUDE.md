@@ -41,7 +41,9 @@ jangada_ai/
   message.py            # Message, Completion, TextPart, ImagePart, Image, AudioPart, Audio (tipos normalizados)
   files.py              # Document/to_part: extrai TEXTO de docx/pdf/csv/xlsx (vision só opt-in)
   detect.py             # detect_objects: bounding boxes (vision + structured), leitor de dimensões sem deps
-  tools.py              # Tool/to_tool: function calling (schema de função/Pydantic/dict)
+  tools.py              # Tool/to_tool: function calling (schema de função/Pydantic/dict); split_tools separa nativas
+  native_tools.py       # tools NATIVAS/server-side canônicas (web_search, code_execution, url_context, file_search...) + native_tool(provider, spec)
+  interactions.py       # GeminiInteractions: Interactions/Agents API do Gemini (Deep Research, background+polling) — camada específica
   prebuilt/             # ferramentas prontas (tavily_search, ...)
   mcp.py                # MCPServer/split_mcp (remoto) + MCPClient/run_agent (cliente próprio: tools/resources/prompts/roots/sampling)
   agents.py             # Agent/Squad (orquestração multi-agente) + RAGMemory + plan — compõe run_agent/Graph/RAG
@@ -64,6 +66,7 @@ jangada_ai/
     gemini.py           # adapter Gemini + Vertex AI (vertexai=True; async via client.aio)
     bedrock.py          # adapter AWS Bedrock (boto3 Converse API; async via asyncio.to_thread)
     mistral.py          # adapter Mistral (SDK oficial mistralai; OCR + Voxtral transcribe)
+    ollama.py           # adapter Ollama NATIVO (SDK ollama; local/Cloud; num_ctx/keep_alive/think; web_search/web_fetch)
     registry.py         # get_provider/register com loaders preguiçosos
 ```
 
@@ -100,6 +103,14 @@ e devolve `Completion`. Erros do SDK passam por `errors.classify()` e viram
   `usage`/`cost`. Preços são aproximados — não trate como fonte de billing.
 - **Default de failover** (`errors.DEFAULT_FAILOVER`): rate limit, timeout,
   connection, 5xx, 404. NÃO inclua auth nem bad_request por padrão.
+- **Contrato de usage.** `input_tokens` = TOTAL de input (inclui cache);
+  opcionais `cache_read_tokens`/`cache_write_tokens` (subconjuntos do input),
+  `reasoning_tokens` (subconjunto de `output_tokens`, só informativo),
+  `server_tool_requests`. `compute_cost` precifica cache e nunca cobra reasoning 2×.
+- **Contratos de SDK testados.** `tests/test_sdk_contracts.py` introspecta os SDKs
+  reais; o CI roda com todos os extras na versão mais recente (`sdk-latest.yml`).
+  Mockar o cliente NÃO pega quebra de assinatura — ao usar um parâmetro novo de
+  SDK, adicione-o ali.
 - **Normalização por modelo.** Os adapters chamam `profiles.apply_profile()`
   ao montar o payload, para tratar quirks específicas de modelo (ex.: gpt-5
   não aceita `temperature` e usa `max_completion_tokens`; gemini-3.x descarta
@@ -213,6 +224,21 @@ retorno de sucesso de `_run`/`_arun` — stream não tem output guard). Ao barra
 (structured output via `parse`). **Reentrância**: a flag `LLM._guarding` impede
 que o judge — quando é o próprio modelo principal — dispare os guards de novo.
 `GuardrailError` está em `errors.py` mas NÃO entra em TRANSIENT/DEFAULT_FAILOVER.
+
+## Tools nativas (native_tools.py)
+
+`tools=[web_search(), code_execution(), minha_funcao]` mistura tools **server-side**
+(executadas pelo provider) com function tools. `NativeTool(kind, options,
+provider_overrides)`; cada adapter declara `native_tool_kinds` e traduz (Gemini:
+um `types.Tool` por nativa + `include_server_side_tool_invocations` ao misturar;
+Anthropic: `web_search_2025…`/`web_fetch_…`/`code_execution_…`, `pause_turn`
+automático; OpenAI/Azure: **Responses API**). `native_tool(provider, spec)` é o
+escape hatch (passa o objeto nativo cru). Saída normalizada:
+`Completion.citations`, `.server_tool_calls`, `usage["server_tool_requests"]`.
+**Invariante**: blocos que a API exige de volta (Anthropic `encrypted_content`,
+Gemini `tool_call`/`tool_response`+`thought_signature`, output items OpenAI) ficam
+em `Completion.metadata` → `Message.metadata` (via `assistant_message()`) e são
+reenviados INTACTOS. Contratos por provider: `maintenance/native-tools.md`.
 
 ## Vision
 

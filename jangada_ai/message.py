@@ -9,6 +9,13 @@ from typing import Any, Literal, Union
 
 Role = Literal["system", "user", "assistant", "tool"]
 
+# Formatos que o `mimetypes` de alguns Pythons/SOs não conhece (cairiam em image/png).
+_IMAGE_MIMES = {
+    ".webp": "image/webp", ".heic": "image/heic", ".heif": "image/heif",
+    ".avif": "image/avif", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+    ".png": "image/png", ".gif": "image/gif",
+}
+
 
 @dataclass
 class TextPart:
@@ -38,7 +45,7 @@ class Image:
     @staticmethod
     def from_path(path: str | pathlib.Path) -> ImagePart:
         p = pathlib.Path(path)
-        mime = mimetypes.guess_type(str(p))[0] or "image/png"
+        mime = _IMAGE_MIMES.get(p.suffix.lower()) or mimetypes.guess_type(str(p))[0] or "image/png"
         return ImagePart(data=p.read_bytes(), mime_type=mime)
 
     @staticmethod
@@ -119,8 +126,14 @@ Content = Union[str, list[Union[TextPart, ImagePart, ToolCallPart, ToolResultPar
 
 @dataclass
 class Message:
+    """Mensagem normalizada. `metadata` é um saco OPACO de dados do provider que
+    precisam voltar intactos no histórico (ex.: blocos de tools nativas da
+    Anthropic com `encrypted_content`, parts `tool_call`/`executable_code` do
+    Gemini, output items da Responses API). A lib só preserva; quem lê e escreve
+    as chaves é o adapter. `Completion.assistant_message()` preenche sozinho."""
     role: Role
     content: Content
+    metadata: dict[str, Any] = field(default_factory=dict)
 
     @staticmethod
     def tool_results(*results: ToolResultPart) -> "Message":
@@ -152,6 +165,35 @@ def _json_dumps(obj: Any) -> str:
     return json.dumps(obj, ensure_ascii=False, default=str)
 
 
+@dataclass
+class Citation:
+    """Fonte citada por uma tool nativa (busca/leitura de URL/arquivo). `start`/
+    `end` são offsets no `Completion.text` quando o provider informa; `source` é
+    o tipo de origem (`"web"`, `"maps"`, `"file"`, ...)."""
+    url: str | None
+    title: str | None = None
+    cited_text: str | None = None
+    start: int | None = None
+    end: int | None = None
+    source: str | None = None
+
+
+@dataclass
+class ServerToolCall:
+    """Uma execução de tool NATIVA feita pelo provider (busca, código, leitura de
+    URL...). Informativo — a lib não executa nada. `type` é o tipo nativo
+    (`"web_search"`, `"code_execution"`, `"google_search"`...); `input`/`output`
+    trazem o que o provider expôs (query, código, stdout, resultados)."""
+    type: str
+    input: Any = None
+    output: Any = None
+    id: str | None = None
+
+    @property
+    def name(self) -> str:  # compat com traces que leem `call.name`
+        return self.type
+
+
 class EmbeddingResult(list[list[float]]):
     """Vetores com metadados opcionais, mantendo compatibilidade com ``list``."""
 
@@ -176,15 +218,24 @@ class Completion:
     cost: float | None = None
     tool_calls: list[ToolCall] = field(default_factory=list)
     finish_reason: str | None = None
+    cached: bool = False  # True quando veio do cache do LLM (cost=0.0: não foi pago de novo)
+    # tools nativas (server-side): fontes citadas e execuções feitas pelo provider
+    citations: list[Citation] = field(default_factory=list)
+    server_tool_calls: list[ServerToolCall] = field(default_factory=list)
+    # dados opacos do provider que precisam voltar no histórico (ver Message.metadata)
+    metadata: dict[str, Any] = field(default_factory=dict)
 
     def assistant_message(self) -> Message:
-        """Reconstrói a mensagem do assistant (texto + tool calls) para o histórico."""
+        """Reconstrói a mensagem do assistant (texto + tool calls) para o histórico.
+
+        Carrega `metadata` (blocos nativos: tools server-side, encrypted_content,
+        thought signatures...) para o adapter reenviar tudo intacto no próximo turno."""
         parts: list[Any] = []
         if self.text:
             parts.append(TextPart(self.text))
         for tc in self.tool_calls:
             parts.append(ToolCallPart(id=tc.id, name=tc.name, args=tc.args, metadata=tc.metadata))
-        return Message("assistant", parts if parts else self.text)
+        return Message("assistant", parts if parts else self.text, metadata=dict(self.metadata))
 
     def __str__(self) -> str:  # pragma: no cover
         return self.text

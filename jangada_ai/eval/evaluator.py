@@ -129,8 +129,13 @@ class Evaluator:
 
         def _to_result(comp: Any) -> EvalResult:
             v = comp.parsed
+            if v is None:  # recusa/guardrail/resposta vazia: sem veredito
+                raise ValueError("o judge não devolveu um veredito estruturado")
+            score = float(v.score)
+            if score != score:  # NaN
+                raise ValueError("o judge devolveu score NaN")
             return EvalResult(
-                score=float(v.score),
+                score=min(1.0, max(0.0, score)),  # o prompt pede 0..1; clamp defensivo
                 comment=getattr(v, "reason", None),
                 metadata={"cost": getattr(comp, "cost", None)},
             )

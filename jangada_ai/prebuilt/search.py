@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 import urllib.parse
 
 from ._http import ToolError, request_json
@@ -15,6 +16,9 @@ def wikipedia_search(query: str, lang: str = "pt", max_chars: int = 2000) -> str
     lang: idioma da Wikipedia (ex.: "pt", "en").
     max_chars: limite do resumo retornado.
     """
+    lang = str(lang or "pt").strip().lower()
+    if not re.fullmatch(r"[a-z]{2,3}(-[a-z]{2,4})?", lang):  # vai no HOST: não aceita nada além do código
+        return f"Erro ao buscar na Wikipedia: idioma inválido ({lang!r}); use um código como 'pt' ou 'en'."
     params = urllib.parse.urlencode({
         "action": "query", "format": "json", "generator": "search",
         "gsrsearch": query, "gsrlimit": 1, "prop": "extracts",

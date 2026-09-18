@@ -14,7 +14,7 @@ from __future__ import annotations
 import math
 import re
 from abc import ABC, abstractmethod
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Literal
 
 Mode = Literal["vector", "text", "hybrid"]
@@ -42,7 +42,19 @@ def content_hash(text: str) -> str:
     """Hash estável do conteúdo de um chunk (para dedup/indexação incremental)."""
     import hashlib
 
-    return hashlib.sha1(text.encode("utf-8")).hexdigest()
+    # SHA-1 só para dedup (não é uso criptográfico) — NÃO troque o algoritmo: os
+    # hashes já estão gravados nos bancos dos usuários.
+    return hashlib.sha1(text.encode("utf-8"), usedforsecurity=False).hexdigest()
+
+
+def chunk_key(chunk: Chunk) -> Any:
+    """Identidade ESTÁVEL de um chunk entre buscas (pgvector/Mongo criam um
+    objeto novo por linha a cada busca — `id(obj)` não serve)."""
+    if chunk.id:
+        return ("id", chunk.id)
+    if chunk.hash:
+        return ("hash", chunk.document_id, chunk.hash)
+    return ("content", chunk.document_id, chunk.content)
 
 
 @dataclass
@@ -63,12 +75,16 @@ def _rrf(
     rrf_k: int = 60, weights: tuple[float, float] = (1.0, 1.0),
 ) -> list[SearchResult]:
     """Funde dois rankings por Reciprocal Rank Fusion (com pesos por ranking)."""
-    scores: dict[int, float] = {}
-    ref: dict[int, Chunk] = {}
+    scores: dict[Any, float] = {}
+    ref: dict[Any, Chunk] = {}
     for ranking, w in ((vec, weights[0]), (txt, weights[1])):
+        vistos: set[Any] = set()
         for rank, chunk in enumerate(ranking):
-            key = id(chunk)
-            ref[key] = chunk
+            key = chunk_key(chunk)
+            if key in vistos:  # duplicata dentro do MESMO ranking não soma 2x
+                continue
+            vistos.add(key)
+            ref.setdefault(key, chunk)
             scores[key] = scores.get(key, 0.0) + w / (rrf_k + rank)
     ordenado = sorted(scores.items(), key=lambda kv: kv[1], reverse=True)
     return [SearchResult(chunk=ref[key], score=s) for key, s in ordenado[:k]]
@@ -107,6 +123,11 @@ class VectorStore(ABC):
         rrf_k: int = 60,
         weights: tuple[float, float] = (1.0, 1.0),
     ) -> list[SearchResult]:
+        """Busca por modo. `min_score` é sempre comparado com o score REAL da
+        busca: no `vector` a similaridade, no `text` o score lexical e, no
+        `hybrid`, a **similaridade vetorial** — aplicado ANTES da fusão (o score
+        RRF é ~0,03 e não serve de limiar). No híbrido com `min_score`, só entra
+        quem aparece no ranking vetorial com similaridade >= `min_score`."""
         if mode == "vector":
             if embedding is None:
                 raise ValueError("modo 'vector' exige embedding")
@@ -120,7 +141,11 @@ class VectorStore(ABC):
                 raise ValueError("modo 'hybrid' exige embedding e query")
             vec = self._vector_search(embedding, k * 2, filter)
             txt = self._text_search(query, k * 2, filter)
-            res = _rrf([c for c, _ in vec], [c for c, _ in txt], k, rrf_k, weights)
+            if min_score is not None:
+                vec = [(c, s) for c, s in vec if s is not None and s >= min_score]
+                ok = {chunk_key(c) for c, _ in vec}
+                txt = [(c, s) for c, s in txt if chunk_key(c) in ok]
+            return _rrf([c for c, _ in vec], [c for c, _ in txt], k, rrf_k, weights)
         if min_score is not None:
             res = [r for r in res if r.score >= min_score]
         return res[:k]
@@ -202,13 +227,19 @@ class InMemoryVectorStore(VectorStore):
                 atual.metadata = dict(novo.metadata)
                 atual.index = novo.index
 
+    @staticmethod
+    def _copia(c: Chunk) -> Chunk:
+        # devolve CÓPIA: quem consome o resultado (parent_document/compress)
+        # não pode corromper o índice guardado.
+        return replace(c, metadata=dict(c.metadata))
+
     def _vector_search(self, embedding, k, filter=None):
         com_vetor = [
             (c, cosine(embedding, c.embedding))
             for c in self._chunks if c.embedding and self._matches(c, filter)
         ]
         com_vetor.sort(key=lambda cs: cs[1], reverse=True)
-        return com_vetor[:k]
+        return [(self._copia(c), s) for c, s in com_vetor[:k]]
 
     def _text_search(self, query, k, filter=None):
         cand = [c for c in self._chunks if self._matches(c, filter)]
@@ -218,10 +249,20 @@ class InMemoryVectorStore(VectorStore):
             from rank_bm25 import BM25Okapi
         except ImportError:
             return self._text_search_naive(cand, query, k)
-        bm25 = BM25Okapi([tokenize(c.content) for c in cand])
-        scores = bm25.get_scores(tokenize(query))
+        corpus = [tokenize(c.content) for c in cand]
+        termos = tokenize(query)
+        if not termos or not any(corpus):  # BM25Okapi divide por zero com corpus vazio
+            return []
+        try:
+            bm25 = BM25Okapi(corpus)
+            scores = bm25.get_scores(termos)
+        except ZeroDivisionError:
+            return self._text_search_naive(cand, query, k)
         ranked = sorted(zip(cand, scores), key=lambda cs: cs[1], reverse=True)
-        return [(c, float(s)) for c, s in ranked[:k] if s > 0]
+        achados = [(self._copia(c), float(s)) for c, s in ranked[:k] if s > 0]
+        # BM25 dá IDF<=0 quando o termo está em metade+ de um corpus minúsculo:
+        # cai na contagem de termos para não devolver vazio com match óbvio.
+        return achados or self._text_search_naive(cand, query, k)
 
     @staticmethod
     def _text_search_naive(cand: list[Chunk], query: str, k: int) -> Scored:
@@ -229,7 +270,7 @@ class InMemoryVectorStore(VectorStore):
         marcados = [(c, float(sum(tokenize(c.content).count(t) for t in termos))) for c in cand]
         marcados = [(c, s) for c, s in marcados if s > 0]
         marcados.sort(key=lambda cs: cs[1], reverse=True)
-        return marcados[:k]
+        return [(InMemoryVectorStore._copia(c), s) for c, s in marcados[:k]]
 
 
 def vector_store(url: str | None = None, **kwargs: Any) -> VectorStore:

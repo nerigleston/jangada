@@ -10,6 +10,7 @@ Usa a MESMA config da observabilidade automática:
 from __future__ import annotations
 
 import json
+import math
 import os
 import urllib.error
 import urllib.request
@@ -30,8 +31,26 @@ def _config() -> tuple[str, str]:
     return key, endpoint
 
 
+def _plain(value: Any) -> Any:
+    """Converte recursivamente para tipos JSON puros. NaN/±inf viram `None`
+    (JSON não tem NaN); datetime/bytes/objetos viram `str`."""
+    if value is None or isinstance(value, (bool, int, str)):
+        return value
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, dict):
+        return {str(k): _plain(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple, set)):
+        return [_plain(v) for v in value]
+    if hasattr(value, "model_dump"):
+        return _plain(value.model_dump(mode="json"))
+    if isinstance(value, bytes):
+        return value.decode("utf-8", errors="replace")
+    return str(value)
+
+
 def _json_safe(value: Any) -> Any:
-    """Torna a saída serializável: `Completion` → {text, parsed}; resto → JSON ou str."""
+    """Torna a saída serializável: `Completion` → {text, parsed}; resto → JSON puro."""
     if value is None:
         return None
     parsed = getattr(value, "parsed", None)
@@ -41,15 +60,9 @@ def _json_safe(value: Any) -> Any:
         if text is not None:
             out["text"] = text
         if parsed is not None:
-            out["parsed"] = (
-                parsed.model_dump() if hasattr(parsed, "model_dump") else parsed
-            )
+            out["parsed"] = _plain(parsed)
         return out
-    try:
-        json.dumps(value)
-        return value
-    except (TypeError, ValueError):
-        return str(value)
+    return _plain(value)
 
 
 def build_experiment_payload(
@@ -58,29 +71,29 @@ def build_experiment_payload(
     runs = []
     for r in result.runs:
         run: dict[str, Any] = {
-            "inputs": r.get("inputs"),
+            "inputs": _json_safe(r.get("inputs")),
             "output": _json_safe(r.get("output")),
             "reference": _json_safe(r.get("reference")),
             "scores": [
-                {"evaluatorKey": k, "score": v}
+                {"evaluatorKey": k, "score": _plain(v)}
                 for k, v in r.get("scores", {}).items()
-                if v is not None
+                if _plain(v) is not None
             ],
         }
         # campos opcionais: só envia quando houver valor (o backend não aceita null)
         for key in ("traceId", "costUsd", "latencyMs", "error"):
-            if r.get(key) is not None:
-                run[key] = r[key]
+            if _plain(r.get(key)) is not None:
+                run[key] = _plain(r[key])
         runs.append(run)
     payload: dict[str, Any] = {
         "name": result.name or "experiment",
-        "aggregate": result.aggregate,
+        "aggregate": _plain(result.aggregate),
         "runs": runs,
     }
     if dataset_name:
         payload["datasetName"] = dataset_name
     if target:
-        payload["target"] = target
+        payload["target"] = _plain(target)
     return payload
 
 
@@ -94,7 +107,7 @@ def push_experiment(
     """POST /v1/experiments. Levanta em falha (use `try_push` para best-effort)."""
     key, endpoint = _config()
     payload = build_experiment_payload(result, dataset_name=dataset_name, target=target)
-    data = json.dumps(payload).encode("utf-8")
+    data = json.dumps(payload, allow_nan=False).encode("utf-8")
     req = urllib.request.Request(
         f"{endpoint}/v1/experiments",
         data=data,

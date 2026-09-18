@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic import BaseModel, Field
 
 from .errors import LLMError
-from .message import Completion, Message, TextPart
+from .message import Completion, Message, TextPart, ToolResultPart
 
 if TYPE_CHECKING:  # evita import de client (ciclo); o judge é duck-typed
     from .client import LLM
@@ -56,9 +56,36 @@ def _content_text(content: Any) -> str:
     return " ".join(p.text for p in content if isinstance(p, TextPart))
 
 
-def _user_text(messages: list[Message]) -> str:
-    """Concatena o texto das mensagens do usuário (o que será classificado/barrado)."""
-    return "\n".join(_content_text(m.content) for m in messages if m.role == "user").strip()
+def _tool_text(content: Any) -> str:
+    if isinstance(content, str):
+        return content
+    return " ".join(str(p.content) for p in content if isinstance(p, ToolResultPart))
+
+
+def _novas(messages: list[Message], check_history: bool) -> list[Message]:
+    """O que é NOVO nesta chamada: tudo depois da última fala do assistant (a
+    última mensagem do usuário e/ou resultados de tool). Com `check_history=True`,
+    o histórico inteiro — comportamento antigo, em que um termo bloqueado lá
+    atrás barrava a conversa para sempre."""
+    if check_history:
+        return list(messages)
+    ultimo = max((i for i, m in enumerate(messages) if m.role == "assistant"), default=-1)
+    return list(messages[ultimo + 1:])
+
+
+def _user_text(messages: list[Message], check_history: bool = False) -> str:
+    """Texto do usuário a classificar/barrar (por padrão, só a fala nova)."""
+    return "\n".join(
+        _content_text(m.content) for m in _novas(messages, check_history) if m.role == "user"
+    ).strip()
+
+
+def _tool_results_text(messages: list[Message], check_history: bool = False) -> str:
+    """Texto dos resultados de tool novos (conteúdo externo — pode trazer injeção).
+    Passa só pela blocklist: o judge de escopo classifica pedidos do usuário."""
+    return "\n".join(
+        _tool_text(m.content) for m in _novas(messages, check_history) if m.role == "tool"
+    ).strip()
 
 
 class Guardrail:
@@ -107,6 +134,9 @@ class ScopeGuard(Guardrail):
     - ``raise_on_block``: se ``True``, levanta ``GuardrailError`` em vez de recusar.
     - ``fail_closed``: se o judge falhar/for inconclusivo, ``True`` barra (seguro),
       ``False`` (padrão) libera (disponibilidade).
+    - ``check_history``: ``False`` (padrão) checa só o que é novo na chamada (a
+      última fala do usuário e resultados de tool após a última resposta);
+      ``True`` revalida o histórico inteiro a cada chamada.
     """
 
     def __init__(
@@ -120,6 +150,7 @@ class ScopeGuard(Guardrail):
         instruction: str | None = None,
         raise_on_block: bool = False,
         fail_closed: bool = False,
+        check_history: bool = False,
     ) -> None:
         if check not in ("input", "output", "both"):
             raise ValueError("check deve ser 'input', 'output' ou 'both'.")
@@ -132,6 +163,7 @@ class ScopeGuard(Guardrail):
         self.instruction = instruction or _DEFAULT_INSTRUCTION
         self.raise_on_block = raise_on_block
         self.fail_closed = fail_closed
+        self.check_history = check_history
 
     # --- blocklist (determinística) ---
     def _blocked(self, text: str) -> str | None:
@@ -158,10 +190,13 @@ class ScopeGuard(Guardrail):
     def check_input(self, messages: list[Message], judge: "LLM | None") -> GuardResult:
         if not self.check_in:
             return GuardResult(True)
-        text = _user_text(messages)
+        text = _user_text(messages, self.check_history)
         hit = self._blocked(text)
         if hit:
             return GuardResult(False, f"termo bloqueado: {hit}")
+        hit = self._blocked(_tool_results_text(messages, self.check_history))
+        if hit:
+            return GuardResult(False, f"termo bloqueado em resultado de tool: {hit}")
         if not self.scope or not text:
             return GuardResult(True)
         j = self.judge or judge
@@ -195,10 +230,13 @@ class ScopeGuard(Guardrail):
     async def acheck_input(self, messages: list[Message], judge: "LLM | None") -> GuardResult:
         if not self.check_in:
             return GuardResult(True)
-        text = _user_text(messages)
+        text = _user_text(messages, self.check_history)
         hit = self._blocked(text)
         if hit:
             return GuardResult(False, f"termo bloqueado: {hit}")
+        hit = self._blocked(_tool_results_text(messages, self.check_history))
+        if hit:
+            return GuardResult(False, f"termo bloqueado em resultado de tool: {hit}")
         if not self.scope or not text:
             return GuardResult(True)
         j = self.judge or judge

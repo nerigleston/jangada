@@ -19,13 +19,18 @@ Usa a MESMA config da observabilidade (chave do projeto + endpoint):
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import os
+import urllib.error
 import urllib.parse
 import urllib.request
 from typing import Any
 
+from .errors import APIConnectionError, classify
 from .template import Template
+
+_PROVIDER = "jangada-prompts"
 
 
 def _config() -> tuple[str, str]:
@@ -49,8 +54,20 @@ def _request(method: str, path: str, body: dict | None = None, timeout: float = 
         headers={"content-type": "application/json", "x-api-key": key},
         method=method,
     )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return json.loads(resp.read().decode("utf-8") or "{}")
+    # Erros do urllib nunca escapam crus: HTTP vira o LLMError do status (404 ->
+    # NotFoundError, 401 -> AuthenticationError...), rede/timeout vira APIConnectionError.
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8") or "{}")
+    except urllib.error.HTTPError as e:
+        e.status_code = e.code  # type: ignore[attr-defined]  # classify() lê status_code
+        raise classify(e, _PROVIDER) from e
+    except (urllib.error.URLError, TimeoutError, OSError) as e:
+        raise APIConnectionError(
+            f"falha de rede ao falar com o prompt registry: {e}", provider=_PROVIDER
+        ) from e
+    except ValueError as e:  # JSON inválido na resposta
+        raise classify(e, _PROVIDER) from e
 
 
 class PromptVersion:
@@ -106,3 +123,22 @@ class PromptVersion:
             "POST", f"/v1/prompts/{urllib.parse.quote(name)}/versions", body, timeout=timeout
         )
         return cls(name, data["version"], template, data.get("tag"))
+
+    # -- async (paridade): o registry usa urllib bloqueante -> roda em thread --
+
+    @classmethod
+    async def apull(cls, name: str, *, tag: str | None = None, timeout: float = 10.0) -> "PromptVersion":
+        """Versão async de :meth:`pull` (não bloqueia o event loop)."""
+        return await asyncio.to_thread(cls.pull, name, tag=tag, timeout=timeout)
+
+    @classmethod
+    async def apush(
+        cls,
+        name: str,
+        template: str,
+        *,
+        tag: str | None = None,
+        timeout: float = 10.0,
+    ) -> "PromptVersion":
+        """Versão async de :meth:`push` (não bloqueia o event loop)."""
+        return await asyncio.to_thread(cls.push, name, template, tag=tag, timeout=timeout)

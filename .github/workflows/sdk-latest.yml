@@ -1,0 +1,35 @@
+name: SDKs mais recentes (contrato)
+
+# Pega cedo quebra de SDK (ex.: anthropic>=1.0 removeu `temperature` da
+# assinatura). Instala TODOS os extras na versão mais recente e roda a suíte
+# inteira (sem rede) + os testes de contrato. Não precisa de chave.
+on:
+  schedule:
+    - cron: "0 7 * * *"   # diário, 07:00 UTC
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  latest:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.14"]
+        mcp: ["mcp<2", "mcp>=2,<3"]
+    name: sdks-latest (py${{ matrix.python-version }}, ${{ matrix.mcp }})
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Instala todos os extras (mais recentes)
+        run: |
+          python -m pip install --upgrade pip
+          pip install --upgrade -e ".[dev,all,rag,rerank]" "${{ matrix.mcp }}"
+          pip list | grep -iE "^(anthropic|openai|groq|google-genai|mistralai|boto3|ollama|mcp|cohere|voyageai) "
+      - name: Suíte + contratos de SDK
+        run: python -m pytest -q

@@ -1,13 +1,13 @@
 [project]
 name = "jangada-ai"
-version = "1.8.8"
+version = "1.9.0"
 description = "Camada fina e adaptável sobre SDKs de LLM: texto e vision, async, structured output, fluxos e fallback por erro"
 requires-python = ">=3.10"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Neri", email = "neri@lizardti.com" }]
-keywords = ["llm", "anthropic", "openai", "groq", "gemini", "mistral", "openrouter", "azure-openai", "bedrock", "vertex-ai", "deepseek", "claude", "structured-output", "vision", "ocr", "fallback"]
+keywords = ["llm", "anthropic", "openai", "groq", "gemini", "mistral", "openrouter", "azure-openai", "bedrock", "vertex-ai", "deepseek", "ollama", "web-search", "grounding", "claude", "structured-output", "vision", "ocr", "fallback"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
@@ -16,6 +16,7 @@ classifiers = [
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
     "Topic :: Software Development :: Libraries :: Python Modules",
 ]
@@ -32,26 +33,30 @@ Maintainer = "https://nerifilho.com.br"
 anthropic = ["anthropic>=0.79"]
 openai = ["openai>=1.66"]
 groq = ["groq>=0.11"]
-gemini = ["google-genai>=1.0"]
+gemini = ["google-genai>=1.21"]  # Interactions API (GeminiInteractions) exige >=2.3
 mistral = ["mistralai>=1.0"]
+ollama = ["ollama>=0.6"]
 # Azure OpenAI reusa o extra `openai`; Vertex AI reusa `gemini`.
 bedrock = ["boto3>=1.34"]
-files = ["pypdf>=4.0", "python-docx>=1.1", "openpyxl>=3.1"]
+files = ["pypdf>=4.0", "python-docx>=1.1", "openpyxl>=3.1", "pypdfium2>=4.0"]  # pypdfium2: PDF em mode="vision"
 rag = ["psycopg[binary]>=3.1", "pymongo>=4.6", "rank-bm25>=0.2"]
 rerank = ["cohere>=5.0", "voyageai>=0.2"]
-mcp = ["mcp>=1.0,<2"]
+mcp = ["mcp>=1.0,<3"]
 a2a = ["starlette>=0.37"]
-dev = ["pytest>=8.0", "pytest-asyncio>=0.23", "pypdf>=4.0", "python-docx>=1.1", "openpyxl>=3.1", "reportlab>=4.0", "rank-bm25>=0.2", "starlette>=0.37", "httpx>=0.27"]
+dev = ["pytest>=8.0", "pytest-asyncio>=0.23", "pypdf>=4.0", "python-docx>=1.1", "openpyxl>=3.1", "reportlab>=4.0", "rank-bm25>=0.2", "starlette>=0.37", "httpx>=0.27", "ollama>=0.6", "pypdfium2>=4.0"]
 all = [
     "anthropic>=0.79",
     "openai>=1.66",
     "groq>=0.11",
-    "google-genai>=1.0",
+    "google-genai>=1.21",
     "mistralai>=1.0",
+    "ollama>=0.6",
     "boto3>=1.34",
     "pypdf>=4.0",
     "python-docx>=1.1",
     "openpyxl>=3.1",
+    "pypdfium2>=4.0",
+    "mcp>=1.0,<3",
     "starlette>=0.37",
 ]
 

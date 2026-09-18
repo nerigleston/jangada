@@ -85,6 +85,12 @@ def _deepseek() -> type[Provider]:
     return DeepSeekProvider
 
 
+def _ollama() -> type[Provider]:
+    from .ollama import OllamaProvider
+
+    return OllamaProvider
+
+
 register("anthropic", _anthropic)
 register("openai", _openai)
 register("groq", _groq)
@@ -95,3 +101,4 @@ register("bedrock", _bedrock)    # AWS Bedrock (Converse API)
 register("vertex", _vertex)      # Vertex AI (Gemini no Google Cloud)
 register("mistral", _mistral)    # Mistral (SDK oficial mistralai)
 register("deepseek", _deepseek)  # DeepSeek (chat.completions compatível, base_url próprio)
+register("ollama", _ollama)      # Ollama local (localhost:11434) ou Cloud (host="https://ollama.com")

@@ -10,6 +10,12 @@ def chunk_text(text: str, size: int = 1000, overlap: int = 200) -> list[str]:
     if size <= 0:
         raise ValueError("size deve ser > 0")
     if overlap < 0 or overlap >= size:
+        import warnings
+
+        warnings.warn(
+            f"chunk_text: overlap={overlap} inválido para size={size}; usando {size // 5}",
+            stacklevel=2,
+        )
         overlap = size // 5
     text = text.strip()
     if not text:
@@ -30,5 +36,10 @@ def chunk_text(text: str, size: int = 1000, overlap: int = 200) -> list[str]:
         if end >= n:
             break
         prox = end - overlap
+        if prox > start:
+            # alinha o início do overlap a um limite de palavra (não começa no meio)
+            sp = text.find(" ", prox, end)
+            if prox > 0 and not text[prox - 1].isspace() and sp != -1:
+                prox = sp + 1
         start = prox if prox > start else end  # garante progresso
     return chunks

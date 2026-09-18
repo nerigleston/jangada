@@ -15,10 +15,10 @@
 </div>
 
 Uma camada fina e adaptável sobre os SDKs de LLM. Uma jangada leve que te leva
-entre **Anthropic, OpenAI, Groq, Gemini e Mistral** sem trocar o leme: você muda `provider / model / api_key` e o resto do código continua igual.
+entre **Anthropic, OpenAI, Groq, Gemini, Mistral, Ollama** (e Bedrock, Azure, Vertex, OpenRouter, DeepSeek) sem trocar o leme: você muda `provider / model / api_key` e o resto do código continua igual.
 
 ```bash
-pip install "jangada-ai[anthropic]"     # ou [openai] / [groq] / [gemini] / [mistral] / [all]
+pip install "jangada-ai[anthropic]"     # ou [openai] / [groq] / [gemini] / [mistral] / [ollama] / [all]
 ```
 
 ```python
@@ -71,6 +71,7 @@ Se você precisa de um **gateway self-hosted com múltiplos times, budgets e vir
 - [Structured output](#structured-output)
 - [Vision](#vision)
 - [Tools (function calling)](#tools-function-calling)
+- [Tools nativas (web search, code execution...)](#tools-nativas-web-search-code-execution)
 - [MCP](#mcp-model-context-protocol)
 - [Detecção de objetos](#detecção-de-objetos)
 - [RAG](#rag-embeddings--busca-vetorialhíbrida)
@@ -82,6 +83,7 @@ Se você precisa de um **gateway self-hosted com múltiplos times, budgets e vir
 - [Fluxos (sequencial)](#fluxos-sequencial)
 - [Orquestração (Graph)](#orquestração-graph-roteamento--paralelo)
 - [Agentes & times (Agent/Squad)](#agentes--times-agentsquad)
+- [Gemini Interactions / Deep Research](#gemini-interactions--deep-research)
 - [Guardrails (escopo)](#guardrails-escopo)
 - [Cache de respostas](#cache-de-respostas)
 - [Servindo a jangada como servidor MCP](#servindo-a-jangada-como-servidor-mcp)
@@ -175,11 +177,12 @@ global ou por projeto — ver o README de lá).
 pip install -e ".[anthropic]"        # só Claude
 pip install -e ".[openai,groq]"      # OpenAI + Groq
 pip install -e ".[all]"              # todos
+pip install -e ".[ollama]"           # Ollama (local ou Cloud)
 pip install -e ".[files]"            # ler docx/pdf/csv/xlsx
 pip install -e ".[dev]"              # ambiente de testes (pytest + libs)
 ```
 
-**Atenção:** o extra `[all]` traz todos os providers + `files`, mas **não inclui** `rag` nem `mcp` — esses entram à parte, ex.: `pip install "jangada-ai[all,rag,mcp]"`.
+**Atenção:** o extra `[all]` traz todos os providers (inclui Ollama) + `files` + `mcp`, mas **não inclui** `rag` nem `rerank` (drivers de banco) — esses entram à parte, ex.: `pip install "jangada-ai[all,rag]"`.
 
 ## Chaves de API e `.env`
 
@@ -296,6 +299,28 @@ for call in comp.tool_calls:                                    # você executa
 
 Baixo nível (você executa e reenvia). `tools=` aceita função/Pydantic/dict.
 Tools prontas em `jangada_ai.prebuilt` (ex.: `tavily_search`). Veja [docs/tools.md](https://github.com/nerigleston/jangada-docs/blob/main/docs/tools.md).
+
+## Tools nativas (web search, code execution...)
+
+Ferramentas que o **próprio provider executa** (busca na web, execução de código,
+leitura de URL, file search, Maps...) com **uma API só** — misturáveis com as suas
+funções na mesma lista:
+
+```python
+from jangada_ai import LLM, web_search, code_execution
+
+llm = LLM("gemini", "gemini-3.8-flash")        # ou anthropic, openai, groq, mistral, bedrock, ollama...
+comp = llm.complete("Qual a Selic hoje? Calcule o juro de 1 ano sobre R$ 10 mil.",
+                    tools=[web_search(), code_execution(), get_weather])
+print(comp.text)
+for c in comp.citations:                       # fontes, normalizadas entre providers
+    print(c.title, c.url)
+```
+
+Sem equivalente canônico? `native_tool(provider, spec)` repassa o objeto nativo do SDK
+cru (ex.: `native_tool("gemini", types.Tool(google_search=...))`). Os blocos que a API
+exige de volta no histórico são preservados por `comp.assistant_message()`, e a taxa por
+busca entra em `comp.cost`. Veja [docs/native-tools.md](https://github.com/nerigleston/jangada-docs/blob/main/docs/native-tools.md).
 
 ## MCP (Model Context Protocol)
 
@@ -534,9 +559,24 @@ squad = Squad([pesquisador, escritor], manager=Agent(LLM("openai", "gpt-4o-mini"
 - **Memória de longo prazo:** `RAGMemory` (sobre um `RAG` do `jangada_ai.rag`) via `Agent(..., memory=RAGMemory(rag))` — `recall` busca, `remember` indexa.
 - **MCP como tools do agente:** `Agent(..., mcp_client=MCPClient(...))`, disponível no `arun` (async).
 - **Planejamento:** `plan(llm, goal)` decompõe um objetivo em lista de tarefas (structured output).
-- **A2A:** `agent.card()` gera os metadados no vocabulário do Agent Card A2A (`name`, `skills`, `capabilities`...) prontos para servir em `GET /.well-known/agent.json` — a lib não fala o protocolo A2A por HTTP, só entrega os metadados.
+- **A2A:** `agent.card()` gera o Agent Card (com `protocolVersion`/`preferredTransport`) e `jangada_ai.a2a` (`A2AHandler` + `build_a2a_app`, extra `[a2a]`) serve o agente por HTTP/JSON-RPC, com o card em `/.well-known/agent-card.json` (e a rota legada `agent.json`).
 
 Veja [docs/agents.md](https://github.com/nerigleston/jangada/blob/master/docs/agents.md).
+
+## Gemini Interactions / Deep Research
+
+Camada fina sobre a **Interactions API** do Gemini (agentes gerenciados como o Deep
+Research, background + polling, loop de function calling):
+
+```python
+from jangada_ai import GeminiInteractions
+
+gi = GeminiInteractions()                                   # GEMINI_API_KEY
+res = gi.deep_research("Panorama do mercado de pagamentos instantâneos no Brasil em 2026")
+print(res.text)
+```
+
+Preview; exige `google-genai>=2.3`. Veja [docs/interactions.md](https://github.com/nerigleston/jangada/blob/master/docs/interactions.md).
 
 ## Guardrails (escopo)
 

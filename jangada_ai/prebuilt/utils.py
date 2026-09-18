@@ -12,11 +12,31 @@ _OPS = {
 }
 
 
+_MAX_EXPOENTE = 1000      # |expoente| máximo em `**`
+_MAX_DIGITOS = 10_000     # tamanho máximo de um inteiro intermediário/final
+
+
+def _checa(v):
+    if isinstance(v, float) and v in (float("inf"), float("-inf")):
+        raise OverflowError
+    if isinstance(v, int) and not isinstance(v, bool) and abs(v) >= 10 ** _MAX_DIGITOS:
+        raise ValueError(f"resultado grande demais (mais de {_MAX_DIGITOS} dígitos)")
+    return v
+
+
 def _eval(node: ast.AST) -> float:
-    if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
+    if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) \
+            and not isinstance(node.value, bool):
         return node.value
     if isinstance(node, ast.BinOp) and type(node.op) in _OPS:
-        return _OPS[type(node.op)](_eval(node.left), _eval(node.right))
+        esq, dir_ = _eval(node.left), _eval(node.right)
+        if isinstance(node.op, ast.Pow):
+            if abs(dir_) > _MAX_EXPOENTE:
+                raise ValueError(f"expoente grande demais (máx. {_MAX_EXPOENTE})")
+            if isinstance(esq, int) and isinstance(dir_, int) and dir_ > 0 \
+                    and abs(esq) > 1 and dir_ * len(str(abs(esq))) > _MAX_DIGITOS * 2:
+                raise ValueError(f"resultado grande demais (mais de {_MAX_DIGITOS} dígitos)")
+        return _checa(_OPS[type(node.op)](esq, dir_))
     if isinstance(node, ast.UnaryOp) and type(node.op) in _OPS:
         return _OPS[type(node.op)](_eval(node.operand))
     raise ValueError("expressão não permitida (só aritmética)")
@@ -29,8 +49,14 @@ def calculator(expression: str) -> str:
     expression: a expressão, ex.: "(2 + 3) * 4 ** 2".
     """
     try:
-        tree = ast.parse(expression, mode="eval")
+        if len(str(expression)) > 1000:
+            raise ValueError("expressão longa demais")
+        tree = ast.parse(str(expression), mode="eval")
         return str(_eval(tree.body))
+    except OverflowError:
+        return "Erro ao calcular: resultado grande demais para representar."
+    except (RecursionError, MemoryError):
+        return "Erro ao calcular: expressão complexa demais."
     except (SyntaxError, ValueError, ZeroDivisionError, KeyError, TypeError) as e:
         return f"Erro ao calcular: {e}"
 

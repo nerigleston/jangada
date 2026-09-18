@@ -128,7 +128,8 @@ def test_export_roundtrip_preserva_precedencia():
     # (inclusive específico-vence-genérico, ex.: gpt-4o-mini vs gpt-4o).
     snap = export_prices()
     assert snap["version"] == 1
-    assert load_prices(snap) == len(snap["token"]) + len(snap["audio"])
+    assert load_prices(snap) == (len(snap["token"]) + len(snap["audio"])
+                                 + len(snap.get("tool_fees", [])))
     assert price_for("gpt-4o-mini") == (0.15, 0.60)
     assert price_for("gpt-4o") == (2.50, 10.00)
 

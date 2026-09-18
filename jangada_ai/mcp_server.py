@@ -44,11 +44,31 @@ def _stringify(out: Any) -> str:
 def _agent_tool(agent: Any) -> Callable[..., Any]:
     async def ask(question: str) -> str:
         """Faz uma pergunta ao agente; ele decide as ferramentas e responde."""
-        res = agent.arun(question) if hasattr(agent, "arun") else agent.run(question)
-        res = await res if inspect.isawaitable(res) else res
+        if hasattr(agent, "arun"):
+            res = agent.arun(question)
+            res = await res if inspect.isawaitable(res) else res
+        else:  # agente só-sync: fora do event loop, pra não travar as outras sessões
+            res = await _run_sync(agent.run, question)
         return _stringify(res)
 
     return ask
+
+
+async def _run_sync(fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+    """Roda uma função SÍNCRONA numa thread — uma tool que faz I/O bloqueante
+    (ex.: `requests.get`) não pode parar o event loop de todas as sessões."""
+    import functools
+
+    import anyio
+
+    return await anyio.to_thread.run_sync(functools.partial(fn, *args, **kwargs))
+
+
+async def _executar(fn: Callable[..., Any], arguments: dict | None) -> Any:
+    if inspect.iscoroutinefunction(fn):
+        return await fn(**(arguments or {}))
+    out = await _run_sync(fn, **(arguments or {}))
+    return await out if inspect.isawaitable(out) else out
 
 
 def _collect(tools: list[Any] | None, agent: Any) -> tuple[list[Tool], dict[str, Callable]]:
@@ -83,26 +103,83 @@ def build_mcp_server(name: str = "jangada", *, tools: list[Any] | None = None, a
         raise ImportError('Instale: pip install "jangada-ai[mcp]"') from exc
 
     specs, funcs = _collect(tools, agent)
-    server = Server(name)
 
-    @server.list_tools()
-    async def _list_tools() -> list[Any]:
+    def _tools() -> list[Any]:
         return [
             mt.Tool(name=s.name, description=s.description, inputSchema=s.parameters)
             for s in specs
         ]
 
-    @server.call_tool()
-    async def _call_tool(tool_name: str, arguments: dict | None) -> list[Any]:
+    async def _run_tool(tool_name: str, arguments: dict | None) -> list[Any]:
         fn = funcs.get(tool_name)
         if fn is None:
             raise ValueError(f"ferramenta desconhecida: {tool_name}")
-        out = fn(**(arguments or {}))
-        if inspect.isawaitable(out):
-            out = await out
+        out = await _executar(fn, arguments)
         return [mt.TextContent(type="text", text=_stringify(out))]
 
-    return server
+    if hasattr(Server, "list_tools"):  # mcp 1.x: handlers por decorator
+        server = Server(name)
+
+        @server.list_tools()
+        async def _list_tools() -> list[Any]:
+            return _tools()
+
+        @server.call_tool()
+        async def _call_tool(tool_name: str, arguments: dict | None) -> list[Any]:
+            return await _run_tool(tool_name, arguments)
+
+        return server
+
+    # mcp 2.x: handlers no construtor, recebem (ctx, params) e devolvem o Result
+    async def _on_list_tools(ctx: Any, params: Any) -> Any:
+        return mt.ListToolsResult(tools=_tools())
+
+    async def _on_call_tool(ctx: Any, params: Any) -> Any:
+        try:
+            content = await _run_tool(params.name, params.arguments)
+        except Exception as exc:  # erro da tool vira resultado isError (como no 1.x)
+            return mt.CallToolResult(
+                content=[mt.TextContent(type="text", text=str(exc))], isError=True)
+        return mt.CallToolResult(content=content)
+
+    return Server(name, on_list_tools=_on_list_tools, on_call_tool=_on_call_tool)
+
+
+def _security(security_settings: Any, allowed_hosts: list[str] | None,
+              allowed_origins: list[str] | None) -> Any:
+    """Proteção contra DNS rebinding do transporte HTTP. `security_settings`
+    (um `TransportSecuritySettings` do `mcp`) tem prioridade; senão, monta a
+    partir de `allowed_hosts`/`allowed_origins`."""
+    if security_settings is not None or (allowed_hosts is None and allowed_origins is None):
+        return security_settings
+    from mcp.server.transport_security import TransportSecuritySettings
+
+    return TransportSecuritySettings(
+        enable_dns_rebinding_protection=True,
+        allowed_hosts=list(allowed_hosts or []),
+        allowed_origins=list(allowed_origins or []),
+    )
+
+
+def _bearer_guard(app: Any, token: str) -> Any:
+    """Middleware ASGI mínimo: exige `Authorization: Bearer <token>`."""
+    import hmac
+
+    esperado = f"Bearer {token}".encode()
+
+    async def guarded(scope, receive, send):
+        if scope.get("type") == "http":
+            recebido = dict(scope.get("headers") or []).get(b"authorization", b"")
+            if not hmac.compare_digest(recebido, esperado):
+                await send({"type": "http.response.start", "status": 401, "headers": [
+                    (b"content-type", b"application/json"),
+                    (b"www-authenticate", b"Bearer"),
+                ]})
+                await send({"type": "http.response.body", "body": b'{"error":"unauthorized"}'})
+                return
+        await app(scope, receive, send)
+
+    return guarded
 
 
 def build_mcp_app(
@@ -113,12 +190,23 @@ def build_mcp_app(
     path: str = "/mcp",
     json_response: bool = True,
     stateless: bool = False,
+    auth_token: str | None = None,
+    security_settings: Any = None,
+    allowed_hosts: list[str] | None = None,
+    allowed_origins: list[str] | None = None,
 ):
     """App ASGI (Starlette) que serve o MCP por **streamable-HTTP** no `path`.
 
     Para montar num servidor próprio (FastAPI/Starlette) ou rodar com uvicorn.
-    Requer `starlette` (e um servidor ASGI como `uvicorn`)."""
+    Requer `starlette` (e um servidor ASGI como `uvicorn`).
+
+    Segurança (opcional, recomendado fora de localhost): `auth_token=` exige
+    `Authorization: Bearer <token>` (401 sem ele); `allowed_hosts=`/
+    `allowed_origins=` (ou um `security_settings=TransportSecuritySettings(...)`)
+    ligam a proteção contra DNS rebinding do SDK. Sem nenhum dos dois, o
+    endpoint fica ABERTO — só exponha em rede confiável."""
     import contextlib
+    import warnings
 
     try:
         from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
@@ -127,9 +215,18 @@ def build_mcp_app(
     except ImportError as exc:
         raise ImportError('Instale: pip install "jangada-ai[mcp]" (mcp + starlette)') from exc
 
+    if agent is not None and getattr(agent, "memory", None) is not None:
+        warnings.warn(
+            "serve_mcp/build_mcp_app: o `agent` tem `memory` e é COMPARTILHADO por "
+            "todos os clientes HTTP — o que um cliente disser pode aparecer para outro. "
+            "Use um agente sem memória (ou uma instância por tenant).",
+            stacklevel=2,
+        )
+
     server = build_mcp_server(name, tools=tools, agent=agent)
     manager = StreamableHTTPSessionManager(
-        app=server, json_response=json_response, stateless=stateless
+        app=server, json_response=json_response, stateless=stateless,
+        security_settings=_security(security_settings, allowed_hosts, allowed_origins),
     )
 
     async def _handle(scope, receive, send):
@@ -140,7 +237,8 @@ def build_mcp_app(
         async with manager.run():
             yield
 
-    return Starlette(routes=[Mount(path, app=_handle)], lifespan=lifespan)
+    handler = _bearer_guard(_handle, auth_token) if auth_token else _handle
+    return Starlette(routes=[Mount(path, app=handler)], lifespan=lifespan)
 
 
 def serve_mcp(
@@ -152,6 +250,10 @@ def serve_mcp(
     host: str = "127.0.0.1",
     port: int = 8000,
     path: str = "/mcp",
+    auth_token: str | None = None,
+    security_settings: Any = None,
+    allowed_hosts: list[str] | None = None,
+    allowed_origins: list[str] | None = None,
 ) -> None:
     """Sobe o servidor MCP (bloqueante).
 
@@ -159,7 +261,9 @@ def serve_mcp(
     - `transport="streamable-http"`: sobe via uvicorn em `host:port` no `path`
       (precisa de `starlette` + `uvicorn`).
 
-    Reúne tools (funções) e/ou um `agent` (vira a tool `ask`)."""
+    Reúne tools (funções) e/ou um `agent` (vira a tool `ask`). No HTTP,
+    `auth_token=`/`allowed_hosts=`/`allowed_origins=`/`security_settings=` são
+    repassados ao `build_mcp_app` (veja lá)."""
     if transport == "stdio":
         import anyio
 
@@ -177,7 +281,11 @@ def serve_mcp(
     if transport in ("http", "streamable-http"):
         import uvicorn
 
-        app = build_mcp_app(name, tools=tools, agent=agent, path=path)
+        app = build_mcp_app(
+            name, tools=tools, agent=agent, path=path, auth_token=auth_token,
+            security_settings=security_settings, allowed_hosts=allowed_hosts,
+            allowed_origins=allowed_origins,
+        )
         uvicorn.run(app, host=host, port=port)
         return
 

@@ -37,8 +37,12 @@ class Debugger:
             return
         self._emit(f"┌─ [{self.name}] {provider}/{model}")
         for m in messages:
-            content = m.content if isinstance(m.content, str) else "[texto + imagem]"
-            self._emit(f"│  {m.role}: {_preview(content)}")
+            if isinstance(m, str):  # runners de áudio passam um rótulo ("<audio: x.mp3>")
+                self._emit(f"│  {_preview(m)}")
+                continue
+            content = getattr(m, "content", None)
+            content = content if isinstance(content, str) else "[texto + imagem]"
+            self._emit(f"│  {getattr(m, 'role', '?')}: {_preview(content)}")
         if params:
             self._emit("│  params: " + ", ".join(f"{k}={v}" for k, v in params.items()))
 

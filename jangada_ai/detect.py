@@ -79,7 +79,37 @@ class DetectionResult:
 # ---------------- leitura de dimensões sem dependência ----------------
 
 def image_size(data: bytes) -> tuple[int, int]:
-    """(largura, altura) a partir dos bytes. Suporta PNG, JPEG, GIF, BMP, WEBP."""
+    """(largura, altura) a partir dos bytes. Suporta PNG, JPEG, GIF, BMP, WEBP.
+
+    Sempre levanta `ValueError` (nunca `struct.error`/`IndexError` crus) em bytes
+    truncados/corrompidos ou formato sem leitor (HEIC/AVIF/TIFF)."""
+    try:
+        w, h = _image_size(data)
+    except (struct.error, IndexError) as e:
+        raise ValueError(
+            "Imagem truncada ou corrompida: não foi possível ler as dimensões "
+            f"({type(e).__name__}). Passe image_size=(largura, altura)."
+        ) from e
+    if w <= 0 or h <= 0:
+        raise ValueError(
+            f"Dimensões inválidas lidas da imagem ({w}x{h}). "
+            "Passe image_size=(largura, altura)."
+        )
+    return w, h
+
+
+def _formato_sem_leitor(data: bytes) -> str | None:
+    if data[4:8] == b"ftyp":
+        marca = data[8:12]
+        if marca in (b"avif", b"avis"):
+            return "AVIF"
+        return "HEIC/HEIF"
+    if data[:4] in (b"II*\x00", b"MM\x00*"):
+        return "TIFF"
+    return None
+
+
+def _image_size(data: bytes) -> tuple[int, int]:
     if data[:8] == b"\x89PNG\r\n\x1a\n":
         w, h = struct.unpack(">II", data[16:24])
         return w, h
@@ -93,6 +123,12 @@ def image_size(data: bytes) -> tuple[int, int]:
         return _webp_size(data)
     if data[:2] == b"\xff\xd8":  # JPEG
         return _jpeg_size(data)
+    fmt = _formato_sem_leitor(data)
+    if fmt:
+        raise ValueError(
+            f"Formato {fmt} não tem leitor de dimensões embutido. Converta para "
+            "PNG/JPEG/WEBP ou passe image_size=(largura, altura)."
+        )
     raise ValueError(
         "Não foi possível ler as dimensões da imagem (formato não reconhecido). "
         "Passe image_size=(largura, altura)."
@@ -251,8 +287,9 @@ def detect_objects_full(
     caixas **e** o `Completion` (custo/uso) — para fechar o acumulador por job."""
     part = _as_part(image)
     text = _build_prompt(prompt, target, max_objects, instructions)
+    # dimensões ANTES da chamada paga: imagem ilegível falha sem gastar tokens
+    w, h = _validated_size(image_size, part)
     comp = llm.parse(text, _DetectionList, images=[part], params=params)
-    w, h = image_size or image_size_of(part)
     return DetectionResult(_convert(_parse_detections(comp), w, h), comp)
 
 
@@ -289,9 +326,21 @@ async def adetect_objects_full(
     """Versão async de :func:`detect_objects_full`."""
     part = _as_part(image)
     text = _build_prompt(prompt, target, max_objects, instructions)
+    w, h = _validated_size(image_size, part)  # antes da chamada paga
     comp = await llm.aparse(text, _DetectionList, images=[part], params=params)
-    w, h = image_size or image_size_of(part)
     return DetectionResult(_convert(_parse_detections(comp), w, h), comp)
+
+
+def _validated_size(size: tuple[int, int] | None, part: ImagePart) -> tuple[int, int]:
+    if size is None:
+        return image_size_of(part)
+    try:
+        w, h = int(size[0]), int(size[1])
+    except (TypeError, ValueError, IndexError) as e:
+        raise ValueError(f"image_size deve ser (largura, altura); recebido: {size!r}") from e
+    if w <= 0 or h <= 0:
+        raise ValueError(f"image_size deve ter valores positivos; recebido: {size!r}")
+    return w, h
 
 
 def image_size_of(part: ImagePart) -> tuple[int, int]:

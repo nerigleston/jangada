@@ -63,6 +63,23 @@ espalhar `if`s.
 
 Veja [Providers](providers.md) e [Estendendo](extending.md).
 
+## O que mudou na 1.9.0
+
+- **`profile_model=`**: quando o `model` não é o nome real do modelo (ex.: o nome do
+  deployment na Azure), diga qual é o modelo base para a lib aplicar as regras
+  certas: `LLM("azure", "meu-deploy", profile_model="gpt-5")` tira `temperature` e
+  usa `max_completion_tokens`, como no gpt-5. Não é enviado ao SDK.
+- **Aliases de perfil**: `vertex` herda as regras do `gemini` e `azure` as do
+  `openai`. Para um provider seu: `jangada_ai.profiles.register_alias("meu", "openai")`.
+- **Série o (o1/o3/o4)**: `max_tokens` vira `max_completion_tokens` e sampling é
+  removido, como no gpt-5.
+- **`thinking_budget` no Gemini 3.x** é graduado: até 1024 → `LOW`, até 8192 →
+  `MEDIUM` (só nos modelos Flash), acima → `HIGH`. No `gemini-2.5-pro`,
+  `thinking_level="MINIMAL"` vira 128 (o mínimo aceito), não 0.
+- **Remover um parâmetro** de um `LLM` derivado: `llm.with_params(temperature=REMOVE)`
+  (`from jangada_ai import REMOVE`); `None` continua sendo ignorado.
+- `max_retries` negativo levanta `ValueError` na criação do `LLM`.
+
 ## Exemplo
 
 [`examples/model_profiles_example.py`](https://raw.githubusercontent.com/nerigleston/jangada/master/examples/model_profiles_example.py) — script executável.
