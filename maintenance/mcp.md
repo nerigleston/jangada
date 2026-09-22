@@ -9,7 +9,7 @@
 2. **Próprio** (`MCPClient` + `run_agent`, extra `[mcp]` = pacote oficial `mcp`):
    cliente MCP da jangada (URL streamable-http ou stdio) + loop de agente que
    lista as tools e roda o ciclo via `tools=` — **funciona em qualquer provider**.
-   Depende de `mcp>=1.0`; o agente usa `acomplete(None, history=..., tools=...)`
+   Depende de `mcp>=1.0,<3` (1.x **e** 2.x); o agente usa `acomplete(None, history=..., tools=...)`
    (prompt=None = continua só do histórico).
 
 ## Pesquisar SEMPRE antes de mexer (muda rápido, é beta)
@@ -21,16 +21,32 @@
   `sse_client(url, headers=None, timeout=5, sse_read_timeout=300, ...)` → 2-tupla
   `(read, write)`; `streamablehttp_client(url, headers=None, timeout=30, ...)` →
   3-tupla. https://github.com/modelcontextprotocol/python-sdk
-  - ⚠️ **`mcp` 2.0.0 virou GA em 2026-07-28.** O `pyproject.toml` pina `mcp>=1.0,<2`
-    (proposital — a série 1.x é a suportada). **Não destravar o pin sem reescrever
-    o `MCPClient`**: por relatos da migração, na v2 o `ClientSession` é construído
-    só com `(read_stream, write_stream)` e os callbacks
-    (`sampling_callback`/`list_roots_callback`/`elicitation_callback`/`logging_callback`)
-    saíram do construtor; import paths (`mcp.client.streamable_http`,
-    `mcp.client.stdio`) também podem ter mudado. Hoje a jangada passa esses callbacks
-    **no `ClientSession.__init__`** (`mcp.py`) — funciona na 1.x, quebraria na v2.
-    Reconfirmar as assinaturas exatas via Context7 antes de qualquer migração.
-    Fonte: py.sdk.modelcontextprotocol.io/whats-new (v2 GA 2026-07-28).
+  - ✅ **`mcp` 2.x SUPORTADO desde a v1.9.0** (auditoria de 2026-09-18). O
+    `pyproject.toml` agora pina **`mcp>=1.0,<3`** — a série 1.x **e** a 2.x
+    funcionam (o `<3` deixa a 3.0 de fora até reconfirmar). ⚠️ **A nota anterior
+    aqui estava desatualizada** (dizia pin `<2` e "não destravar sem reescrever o
+    MCPClient"): o `MCPClient` FOI reescrito para detectar a versão pela
+    **assinatura real** em runtime, não pelo número de versão. Pontos de compat
+    que o código já trata (confira estes ao mexer / migrar para a 3.x):
+    - **`read_timeout_seconds`**: `timedelta` no 1.x, `float` no 2.x
+      (`_read_timeout` decide pela anotação da assinatura de `ClientSession`).
+    - **Transporte streamable-http**: `streamablehttp_client(url, headers=, timeout=)`
+      no 1.x; no 2.x a grafia virou `streamable_http_client(url, http_client=)` e a
+      antiga foi **removida** — headers/timeout vão num `httpx.AsyncClient` próprio
+      criado por `create_mcp_http_client`. `_abrir_streamable_http` prefere a grafia
+      antiga quando existe (aceita headers/timeout direto).
+    - **Paginação de `list_*`**: `list_*(cursor)` no 1.x vs
+      `list_*(params=PaginatedRequestParams)` (keyword-only) no 2.x
+      (`_args_cursor` decide pela assinatura real da sessão).
+    - **Campos do payload**: camelCase no 1.x (`nextCursor`/`isError`/`inputSchema`)
+      vs snake_case no 2.x — lidos com fallback (`_attr`).
+    - **Recusa HTTP (401/403…)**: no 2.x chega como `MCPError(-32603)` sem o status;
+      um event hook anota o último status visto para o `_connection_error`.
+    - Os callbacks de cliente (`sampling_callback`/`list_roots_callback`/
+      `elicitation_callback`/`logging_callback`) seguem indo no `ClientSession(...)`
+      via `_session_callbacks` e são aceitos na 2.x instalada.
+    Fonte: código `jangada_ai/mcp.py` (v1.9.0); py.sdk.modelcontextprotocol.io/whats-new
+    (v2 GA 2026-07-28).
 
 ### Primitivos completos no `MCPClient` (verificado na API instalada)
 O `MCPClient` cobre todos os primitivos, não só tools:
@@ -93,12 +109,18 @@ MCPToolset + migration guide). O caminho OpenAI (Responses API) usa `allowed_too
 que **é** campo válido lá — não afetado.
 
 ---
-_Última verificação: 2026-08-31 (WebFetch platform.claude.com +
-py.sdk.modelcontextprotocol.io; **Context7 indisponível** nesta sessão). Header beta
-MCP da Anthropic **reconfirmado sem mudança** (`mcp-client-2025-11-20`). Novidade:
-`mcp` 2.0.0 GA em 2026-07-28 — pin `<2` mantido de propósito (ver aviso na seção
-"Pesquisar SEMPRE"). Verificação anterior 2026-07-02. Header beta MCP da Anthropic
-**reconfirmado** em
+_Última verificação: 2026-09-22 (manutenção diária; revisão do código-fonte
+`jangada_ai/mcp.py` da v1.9.0; **Context7 indisponível** nesta sessão). **Correção
+de drift do guia**: a nota que dizia pin `mcp>=1.0,<2` e "não destravar sem
+reescrever o MCPClient" estava DESATUALIZADA — a auditoria da v1.9.0 (2026-09-18)
+reescreveu o `MCPClient` para suportar `mcp` 1.x **e** 2.x (detecção por assinatura
+real em runtime) e ampliou o pin para **`mcp>=1.0,<3`** (confirmado em
+`pyproject.toml`). Seção "Pesquisar SEMPRE" atualizada com os pontos de compat que
+o código já trata (`read_timeout_seconds`, `streamable_http_client`, paginação
+`list_*`, camelCase↔snake_case, recusa HTTP via `MCPError`). Header beta MCP da
+Anthropic segue `mcp-client-2025-11-20` (não reconfirmado na web nesta rodada —
+sem mudança de código no adapter). Verificação anterior 2026-08-31. Header beta
+MCP da Anthropic **reconfirmado** em
 `anthropic-beta: mcp-client-2025-11-20` (ativo; o `2025-04-04` está deprecado) —
 fonte: platform.claude.com/docs/en/agents-and-tools/mcp-connector. **Bug corrigido**:
 allowlist do `mcp_toolset` migrada de `allowed_tools` (shape antigo) para
