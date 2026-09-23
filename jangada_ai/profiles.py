@@ -128,14 +128,17 @@ def _gemini25_thinking(params: dict[str, Any], model: str = "") -> list[str]:
 
 
 # ---------- regras embutidas ----------
-# OpenAI: modelos da família gpt-5 de raciocínio (exclui as variantes *-chat-*).
+# OpenAI: modelos de raciocínio da família gpt-5 EM DIANTE (gpt-5.x, gpt-6-*,
+# ...), exceto as variantes *-chat-*. Antes a regra só casava `gpt-5`: o
+# gpt-6-sol recebia `max_tokens` e a API devolvia 400 ("Use
+# 'max_completion_tokens' instead") — achado no Jangada Studio, set/2026.
 register_profile(
     "openai",
-    r"^gpt-5(?!.*chat)",
+    r"^gpt-(?:[5-9]|[1-9]\d)(?!\d)(?!.*chat)",
     Profile(
         drop=("temperature", "top_p", "presence_penalty", "frequency_penalty", "logprobs", "logit_bias", "n"),
         rename={"max_tokens": "max_completion_tokens"},
-        note="modelo de raciocínio gpt-5",
+        note="modelo de raciocínio gpt-5+",
     ),
 )
 

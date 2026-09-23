@@ -8,6 +8,21 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.9.1] — 2026-09-23
+
+Correções achadas usando a lib no Jangada Studio, com modelos novos da OpenAI.
+
+### Corrigido
+- **`gpt-6-*` (e qualquer `gpt-N` a partir do 5) recebiam `max_tokens`** e a API
+  devolvia 400 ("Use 'max_completion_tokens' instead"). A regra de perfil do
+  gpt-5 agora cobre a família inteira (`gpt-5.x`, `gpt-6-*`…), mantendo de fora
+  as variantes `*-chat-*`.
+- **Modelos que recusam function tools no chat.completions** (ex.:
+  `gpt-5.6-luna`: "Function tools with reasoning_effort are not supported …
+  use /v1/responses") agora funcionam: na primeira recusa a OpenAI/Azure troca
+  para a Responses API e lembra do modelo, e as próximas chamadas com `tools=`
+  já vão direto (sync e async). Groq e demais sem Responses API não mudam.
+
 ## [1.9.0] — 2026-09-18
 
 Release de auditoria completa do código (≈90 achados corrigidos) + três

@@ -6,7 +6,14 @@
 ## Pesquisar periodicamente
 
 - [ ] **Novos modelos de raciocínio / "thinking"** e o que eles rejeitam ou renomeiam:
-  - OpenAI gpt-5*: rejeita `temperature`, usa `max_completion_tokens`.
+  - OpenAI gpt-5 **em diante** (regex `^gpt-(?:[5-9]|[1-9]\d)(?!\d)(?!.*chat)`):
+    rejeita `temperature`, usa `max_completion_tokens`. Quando sair uma família
+    nova (gpt-7…), confirmar que o contrato ainda é esse.
+  - OpenAI: modelos que **recusam function tools no chat.completions** e pedem
+    `/v1/responses` (ex.: gpt-5.6-luna, set/2026). Não é regra de profile: o
+    `openai_compat` detecta a recusa, troca para a Responses API e memoriza o
+    modelo (`_TOOLS_VIA_RESPONSES`). Checar se a mensagem de erro da OpenAI ainda
+    cita `/v1/responses` — é o gatilho da troca.
   - Gemini 3.x: descarta `temperature`/`top_p`/`top_k`; SÓ aceita `thinking_level`.
   - Gemini 2.5: SÓ aceita `thinking_budget` (int). Misturar level+budget dá 400.
 - [ ] Mudança de **param de "thinking"/reasoning** (nome, valores aceitos).
