@@ -105,6 +105,10 @@ jobs:
           path: dist/
       - name: Publica no PyPI (Trusted Publishing)
         uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          # Dois pushes seguidos na master antes da tag existir disparam dois
+          # publish da mesma versão; o segundo só confirma que já está lá.
+          skip-existing: true
 
   # Após publicar a partir da master, cria/empurra a tag vX.Y.Z para registro.
   tag:
