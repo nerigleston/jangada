@@ -60,7 +60,7 @@ Relacionado: [Matriz de capacidades](capabilities.md),
   os demais modelos Claude seguem no tool-forcing de sempre. É transparente: você
   chama `LLM("anthropic", "claude-opus-5-5").parse(...)` normalmente.
 - **`complete(tools=…, tool_choice="required"` (ou `"any"`/nome) no Opus 5.5 / Fable
-  5.1** agora levanta `UnsupportedError` claro (a API rejeitaria com 400). Use
+  5.1 / Mythos 5.1** agora levanta `UnsupportedError` claro (a API rejeitaria com 400). Use
   `tool_choice="auto"` — se quiser garantir o schema dos argumentos, a lib já aplica
   strict tool use no caminho de `parse`.
 
