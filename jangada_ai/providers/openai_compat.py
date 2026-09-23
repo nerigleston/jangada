@@ -88,6 +88,12 @@ def _has_native(params) -> bool:
     return any(isinstance(t, NativeTool) for t in params.get("tools") or [])
 
 
+# Modelos que recusaram function tools no chat.completions e pediram a
+# Responses API. Aprendido em runtime (a lista da OpenAI muda sem aviso);
+# vale para o processo inteiro.
+_TOOLS_VIA_RESPONSES: set[str] = set()
+
+
 class _OpenAICompatible(Provider):
     sdk_module = "openai"
     sync_class = "OpenAI"
@@ -184,7 +190,28 @@ class _OpenAICompatible(Provider):
                                provider=self.name)
 
     def _use_responses(self, params) -> bool:
-        return bool(params.get("mcp_servers")) or (self.native_via_responses and _has_native(params))
+        return (
+            bool(params.get("mcp_servers"))
+            or (self.native_via_responses and _has_native(params))
+            or (self.native_via_responses and bool(params.get("tools")) and self.model in _TOOLS_VIA_RESPONSES)
+        )
+
+    def _pede_responses(self, e: Exception, params) -> bool:
+        """A API recusou function tools no chat.completions e mandou usar a
+        Responses API (ex.: gpt-5.6-luna: "Function tools with reasoning_effort
+        are not supported ... use /v1/responses"). Só vale para quem tem a
+        Responses API (OpenAI/Azure) e quando há tools na chamada."""
+        return (
+            self.native_via_responses
+            and bool(params.get("tools"))
+            and "/v1/responses" in str(e)
+        )
+
+    def _lembra_responses(self) -> None:
+        # Lembra o modelo: as próximas chamadas com tools já vão direto.
+        _TOOLS_VIA_RESPONSES.add(self.model)
+        _log.info("%s: %s exige a Responses API para function tools — usando dela em diante",
+                  self.name, self.model)
 
     # canonical -> nativo. top_k não existe no chat.completions da OpenAI/Groq.
     # tools/tool_choice são extraídos aqui (não passam pelo _translate).
@@ -724,6 +751,9 @@ class _OpenAICompatible(Provider):
         try:
             resp = self.client.chat.completions.create(**kw)
         except Exception as e:
+            if self._pede_responses(e, params):
+                self._lembra_responses()
+                return self.complete(messages, **params)
             raise classify(e, self.name) from e
         return self._completion(resp)
 
@@ -739,6 +769,9 @@ class _OpenAICompatible(Provider):
         try:
             resp = await self.aclient.chat.completions.create(**kw)
         except Exception as e:
+            if self._pede_responses(e, params):
+                self._lembra_responses()
+                return await self.acomplete(messages, **params)
             raise classify(e, self.name) from e
         return self._completion(resp)
 
