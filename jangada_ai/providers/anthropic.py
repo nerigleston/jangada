@@ -1,12 +1,15 @@
 """Provider Anthropic (Claude): texto, vision, streaming e structured via tool-forcing.
 
 Structured output usa a estratégia de forçar uma ferramenta cujo input_schema é
-o JSON Schema do modelo Pydantic — confiável em todos os modelos Claude.
+o JSON Schema do modelo Pydantic. Nos modelos que REJEITAM forced tool use (Opus
+5.5, Fable 5.1 — ver `_NO_FORCED_TOOLS`) o `parse` cai para `tool_choice="auto"`
++ strict tool use, que é a migração recomendada oficialmente.
 """
 from __future__ import annotations
 
 import json
 import logging
+import re
 from collections.abc import AsyncIterator, Iterator
 from typing import Any
 
@@ -40,6 +43,29 @@ _NATIVE_VERSIONS = {
 }
 # blocos de conteúdo que a lib entende sem preservação especial
 _PLAIN_BLOCKS = {"text", "tool_use", "thinking", "redacted_thinking"}
+
+# Modelos que REJEITAM forced tool use: `tool_choice` do tipo "tool"/"any" retorna
+# 400 invalid_request_error ("tool_choice: type 'tool' and 'any' are not supported
+# for this model"). Nesses modelos o structured output usa `tool_choice="auto"` +
+# strict tool use — a migração recomendada oficialmente. Breaking change do Opus 5.5
+# (e Fable 5.1), anunciado em 2026-09-22. Fonte:
+# platform.claude.com/docs/en/models/opus-5-5/whats-new-opus-5-5
+_NO_FORCED_TOOLS = re.compile(r"(?:opus-5[.-]5|fable-5[.-]1)")
+
+
+def _strict_schema(node: Any) -> Any:
+    """strict tool use exige `additionalProperties: false` em TODO objeto (o Pydantic
+    não adiciona). Recursivo, inclui `$defs` de modelos aninhados. NÃO reescreve
+    `required` — a Anthropic aceita campos opcionais no strict (a doc oficial mostra
+    campos fora de `required`), diferente do strict json_schema da OpenAI."""
+    if isinstance(node, dict):
+        out = {k: _strict_schema(v) for k, v in node.items()}
+        if out.get("type") == "object" and "additionalProperties" not in out:
+            out["additionalProperties"] = False
+        return out
+    if isinstance(node, list):
+        return [_strict_schema(x) for x in node]
+    return node
 
 
 def _dump_block(b: Any) -> dict[str, Any]:
@@ -229,6 +255,10 @@ class AnthropicProvider(Provider):
             return {"type": tc}
         return {"type": "tool", "name": tc}
 
+    def _forbids_forced_tools(self) -> bool:
+        """True para modelos que rejeitam forced tool use (Opus 5.5, Fable 5.1)."""
+        return bool(_NO_FORCED_TOOLS.search(self.model or ""))
+
     def _kwargs(self, messages, params) -> dict[str, Any]:
         system, convo = self._split(messages)
         native = self._translate(params)
@@ -250,7 +280,14 @@ class AnthropicProvider(Provider):
         if params.get("tools"):
             kw["tools"] = self._format_tools(params["tools"])
             if params.get("tool_choice") is not None:
-                kw["tool_choice"] = self._native_tool_choice(params["tool_choice"])
+                tc = self._native_tool_choice(params["tool_choice"])
+                if self._forbids_forced_tools() and tc.get("type") in ("any", "tool"):
+                    raise UnsupportedError(
+                        f"{self.model} não suporta forced tool use "
+                        f"(tool_choice={params['tool_choice']!r}) — a API retorna 400. "
+                        "Use tool_choice='auto' (com strict tool use, se quiser garantir "
+                        "o schema) ou structured output via parse().", provider=self.name)
+                kw["tool_choice"] = tc
             container = self._container_from(messages, params["tools"])
             if container:
                 kw["container"] = container
@@ -388,17 +425,28 @@ class AnthropicProvider(Provider):
 
     def _tool_kwargs(self, messages, schema, params) -> dict[str, Any]:
         kw = self._kwargs(messages, params)
-        kw["tools"] = [
-            {
-                "name": "extract",
-                "description": f"Retorne um objeto {schema.__name__} estruturado.",
-                "input_schema": schema.model_json_schema(),
-            }
-        ]
-        kw["tool_choice"] = {"type": "tool", "name": "extract"}
-        # tool_choice forçado é incompatível com extended thinking (400): desliga.
+        extract: dict[str, Any] = {
+            "name": "extract",
+            "description": f"Retorne um objeto {schema.__name__} estruturado.",
+            "input_schema": schema.model_json_schema(),
+        }
+        if self._forbids_forced_tools():
+            # Opus 5.5 / Fable 5.1: forced tool use dá 400. Migração recomendada:
+            # tool_choice="auto" + strict tool use (strict exige additionalProperties:
+            # false). Como "extract" é a ÚNICA tool disponível e a instrução pede o
+            # objeto, o modelo a chama; se responder texto, _parse_tool levanta
+            # OutputValidationError (mesmo tratamento de sempre).
+            extract["strict"] = True
+            extract["input_schema"] = _strict_schema(extract["input_schema"])
+            kw["tools"] = [extract]
+            kw["tool_choice"] = {"type": "auto"}
+        else:
+            kw["tools"] = [extract]
+            kw["tool_choice"] = {"type": "tool", "name": "extract"}
+        # parse() nunca devolveu blocos de thinking: remove o param (no caminho
+        # forçado seria incompatível — 400; no auto+strict só mantém a paridade).
         if kw.pop("thinking", None) is not None:
-            _log.debug("parse: 'thinking' removido (incompatível com tool_choice forçado)")
+            _log.debug("parse: 'thinking' removido")
         body = kw.get("extra_body")
         if isinstance(body, dict) and "thinking" in body:
             kw["extra_body"] = {k: v for k, v in body.items() if k != "thinking"}
