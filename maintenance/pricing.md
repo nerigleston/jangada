@@ -347,7 +347,47 @@ Pendências (NÃO alteradas — confirmar / decisão humana):
 - **`qwen-max`** output 7.5 defasado (Qwen3-Max ~0.78/3.90); **Nemotron 3.5 Lightning**
   ~0.05/0.20 fora da tabela; **tiers de contexto longo** seguem não modelados.
 
+## Verificação 2026-09-23 (manutenção diária)
+
+Janela desde a última rodada de preço (LP em `updated_at 2026-09-18`). **Context7
+indisponível** nesta sessão (ferramentas não expostas) → shapes verificados por
+introspecção do SDK instalado (`anthropic 1.8.0` na venv) + WebFetch das páginas
+oficiais. Fontes oficiais confirmadas: platform.claude.com/docs/en/about-claude/pricing
+e .../models/opus-5-5/overview; developers.openai.com/api/docs/pricing.
+
+Mudanças aplicadas (`prices.json` da LP; snapshot embutido ressincronizado no
+release de código **v1.9.2** — houve mudança de CÓDIGO, ver abaixo):
+- **NOVO `claude-opus-5-5` `4.0/20.0`** (GA 2026-09-22). O genérico `claude-opus`
+  cobrava `5/25` — sobrecobrança de 25%/25%. Registrado DEPOIS do genérico
+  (`claude-opus-5[.-]5`, vence no regex). Opus 5 e Opus 4.8 seguem `5/25` (genérico).
+  [platform.claude.com/docs/en/models/opus-5-5/overview]
+- **NOVO `gpt-6-sol` `2.0/10.0`** e **`gpt-6-luna` `0.1/0.5`** (2026-09-22, corte
+  de 50% vs gpt-5.6 Sol/Luna). Caíam em `cost=None` (pattern disjunto). `gpt-6-astra`
+  `10/50` já estava no catálogo. [developers.openai.com/api/docs/pricing]
+
+⚠️ **Mudança de CÓDIGO junto (não é só preço)**: o Opus 5.5 / Fable 5.1 trazem um
+breaking change — **forced tool use dá 400**. Isso quebrava `parse()` da Anthropic
+(que força a tool `extract`). Corrigido em `providers/anthropic.py` (auto + strict
+tool use nesses modelos) — ver `maintenance/structured-output.md`. Por isso a lib
+teve release (v1.9.2) e o snapshot embutido `jangada_ai/prices.json` foi
+ressincronizado do canônico da LP.
+
+Pendências (NÃO alteradas — confirmar na fonte / decisão humana):
+- **Bedrock Opus 5.5** (`anthropic.claude-opus-5-5`): `parse` também força a tool;
+  suporte a strict na Converse API não confirmado → validar ao vivo antes de
+  espelhar o fix (ver structured-output.md).
+- **`gpt-6-sol`/`-luna`**: alguns espelhos chamam de "promocional vs gpt-5.6"; a
+  página oficial da OpenAI lista os valores diretamente ($2/$10 e $0.10/$0.50) —
+  registrados como preço vigente. Reavaliar se surgir data de expiração.
+- Tiers de contexto longo seguem não modelados (single-tier subfatura).
+
 ---
+_Última verificação: 2026-09-23 (WebFetch páginas oficiais + introspecção do SDK
+`anthropic 1.8.0`; **Context7 indisponível**). Aplicado no `prices.json` da LP:
+`claude-opus-5-5` 4/20, `gpt-6-sol` 2/10, `gpt-6-luna` 0.1/0.5. Mudança de código
+junto (v1.9.2): fix do forced-tool-use do Opus 5.5/Fable 5.1 no `parse` da Anthropic
+→ snapshot embutido ressincronizado. Verificação anterior abaixo._
+
 _Última verificação: 2026-08-31 (WebSearch/WebFetch; **Context7 indisponível** —
 reconfirmar shapes de SDK na próxima rodada). Aplicada no `prices.json` da LP:
 NOVO `gpt-transcribe` 0.0045/min (única mudança de preço nova; demais mudanças de

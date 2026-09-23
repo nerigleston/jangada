@@ -253,6 +253,81 @@ def test_anthropic_parse_tool_forcing():
     assert kw["tools"][0]["input_schema"]["title"] == "P"
 
 
+def _anthropic_aclient(resp):
+    class Messages:
+        def __init__(self): self.calls = []
+        async def create(self, **kw):
+            self.calls.append(kw)
+            if isinstance(resp, Exception):
+                raise resp
+            return resp
+    m = Messages()
+    return _Obj(messages=m), m
+
+
+def test_anthropic_parse_opus55_usa_auto_e_strict():
+    # Opus 5.5 rejeita forced tool use (400): parse cai para auto + strict.
+    prov = AnthropicProvider(model="claude-opus-5-5")
+    blocks = [_Obj(type="tool_use", input={"nome": "Ana"})]
+    prov._client, m = _anthropic_client(_anthropic_resp(blocks))
+    comp = prov.parse(MSGS, P)
+    assert comp.parsed == P(nome="Ana")
+    kw = m.calls[-1]
+    assert kw["tool_choice"] == {"type": "auto"}       # NÃO force (evita 400)
+    assert kw["tools"][0]["strict"] is True             # strict tool use
+    assert kw["tools"][0]["input_schema"]["additionalProperties"] is False
+
+
+async def test_anthropic_aparse_opus55_usa_auto_e_strict():
+    # paridade async do caminho auto+strict.
+    prov = AnthropicProvider(model="claude-opus-5-5")
+    blocks = [_Obj(type="tool_use", input={"nome": "Bia"})]
+    prov._aclient, m = _anthropic_aclient(_anthropic_resp(blocks))
+    comp = await prov.aparse(MSGS, P)
+    assert comp.parsed == P(nome="Bia")
+    kw = m.calls[-1]
+    assert kw["tool_choice"] == {"type": "auto"}
+    assert kw["tools"][0]["strict"] is True
+
+
+def test_anthropic_parse_fable51_tambem_sem_forced():
+    prov = AnthropicProvider(model="claude-fable-5-1")
+    blocks = [_Obj(type="tool_use", input={"nome": "Cca"})]
+    prov._client, m = _anthropic_client(_anthropic_resp(blocks))
+    prov.parse(MSGS, P)
+    assert m.calls[-1]["tool_choice"] == {"type": "auto"}
+
+
+def test_anthropic_parse_mythos51_tambem_sem_forced():
+    prov = AnthropicProvider(model="claude-mythos-5-1")
+    blocks = [_Obj(type="tool_use", input={"nome": "Cca"})]
+    prov._client, m = _anthropic_client(_anthropic_resp(blocks))
+    prov.parse(MSGS, P)
+    assert m.calls[-1]["tool_choice"] == {"type": "auto"}
+
+
+def _tool_clima(cidade: str) -> str:
+    """Consulta o clima de uma cidade."""
+    return cidade
+
+
+def test_anthropic_complete_forced_tool_choice_opus55_levanta():
+    # complete com tool_choice forçado no Opus 5.5 falha alto e claro (não 400 cru).
+    from jangada_ai.errors import UnsupportedError
+    prov = AnthropicProvider(model="claude-opus-5-5")
+    prov._client, _ = _anthropic_client(_anthropic_resp([_Obj(type="text", text="x")]))
+    with pytest.raises(UnsupportedError):
+        prov.complete(MSGS, tools=[_tool_clima], tool_choice="required")
+
+
+def test_anthropic_complete_tool_choice_auto_opus55_ok():
+    # auto continua permitido no Opus 5.5.
+    prov = AnthropicProvider(model="claude-opus-5-5")
+    prov._client, m = _anthropic_client(_anthropic_resp([_Obj(type="text", text="x")]))
+    prov.complete(MSGS, tools=[_tool_clima], tool_choice="auto")
+    assert m.calls[-1]["tool_choice"] == {"type": "auto"}
+
+
 def test_anthropic_stream():
     prov = AnthropicProvider(model="claude-opus-4-8")
     prov._client, _ = _anthropic_client(["foo", "bar"])

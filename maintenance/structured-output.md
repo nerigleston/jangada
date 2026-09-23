@@ -66,3 +66,29 @@ manutenção — ver CLAUDE.md._
 _Nota 2026-09-05 (WebFetch; Context7 indisponível na sessão): OpenAI
 `chat.completions.parse` reconfirmado; acrescentada a oportunidade de doc da
 Responses API `responses.parse(text_format=)` no checkbox OpenAI. Sem mudança de código._
+
+_⚠️ Correção 2026-09-23 (v1.9.2) — **Opus 5.5 / Fable 5.1 quebravam o `parse`**:
+esses modelos (lançados 2026-09-22) trazem um breaking change — **forced tool use
+não é mais aceito**: `tool_choice` do tipo `"tool"` ou `"any"` retorna 400
+`invalid_request_error` ("tool_choice: type 'tool' and 'any' are not supported for
+this model"). Como o structured output da Anthropic FORÇA a tool `extract`
+(`tool_choice={"type":"tool"}`), `parse()`/`aparse()` estourava 400 nesses modelos.
+**Correção** (`providers/anthropic.py`): para os modelos em `_NO_FORCED_TOOLS`
+(`opus-5[.-]5|fable-5[.-]1`) o `parse` usa `tool_choice="auto"` + **strict tool
+use** (`strict: true` na tool + `additionalProperties: false` recursivo via
+`_strict_schema`) — a migração que a Anthropic recomenda. Nos demais modelos o
+tool-forcing segue igual (sem regressão). `complete(tool_choice=forçado)` nesses
+modelos passou a levantar `UnsupportedError` (em vez de 400 cru). ⚠️ **Strict na
+Anthropic NÃO exige todas as props em `required`** (a doc mostra campos opcionais
+fora do `required`), diferente do strict json_schema da OpenAI — por isso o
+`_strict_schema` só adiciona `additionalProperties:false`, sem reescrever `required`.
+Fontes: platform.claude.com/docs/en/models/opus-5-5/whats-new-opus-5-5 +
+.../agents-and-tools/tool-use/strict-tool-use. Testes:
+`tests/test_adapters.py::test_anthropic_parse_opus55_usa_auto_e_strict` (+ async,
+fable-5-1, e o UnsupportedError do complete). **Pendências**: (1) **Bedrock**
+(`anthropic.claude-opus-5-5` via Converse) — `parse` também usa `toolChoice`
+forçado (`bedrock.py`); se o Opus 5.5 no Bedrock rejeitar igual, precisa do mesmo
+tratamento, MAS o suporte a strict tool use na Converse API não foi confirmado →
+validar ao vivo antes. (2) migração p/ structured output **nativo**
+(`messages.parse(output_format=)`, GA) segue como oportunidade — não aplicada
+(auto+strict resolve o break com blast radius mínimo)._
