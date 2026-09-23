@@ -2,7 +2,7 @@
 
 Structured output usa a estratégia de forçar uma ferramenta cujo input_schema é
 o JSON Schema do modelo Pydantic. Nos modelos que REJEITAM forced tool use (Opus
-5.5, Fable 5.1 — ver `_NO_FORCED_TOOLS`) o `parse` cai para `tool_choice="auto"`
+5.5, Fable 5.1, Mythos 5.1 — ver `_NO_FORCED_TOOLS`) o `parse` cai para `tool_choice="auto"`
 + strict tool use, que é a migração recomendada oficialmente.
 """
 from __future__ import annotations
@@ -50,7 +50,7 @@ _PLAIN_BLOCKS = {"text", "tool_use", "thinking", "redacted_thinking"}
 # strict tool use — a migração recomendada oficialmente. Breaking change do Opus 5.5
 # (e Fable 5.1), anunciado em 2026-09-22. Fonte:
 # platform.claude.com/docs/en/models/opus-5-5/whats-new-opus-5-5
-_NO_FORCED_TOOLS = re.compile(r"(?:opus-5[.-]5|fable-5[.-]1)")
+_NO_FORCED_TOOLS = re.compile(r"(?:opus-5[.-]5|fable-5[.-]1|mythos-5[.-]1)")
 
 
 def _strict_schema(node: Any) -> Any:

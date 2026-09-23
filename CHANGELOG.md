@@ -10,11 +10,11 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [1.9.2] — 2026-09-23
 
-Compatibilidade com o **Claude Opus 5.5** (e **Fable 5.1**), lançados em
+Compatibilidade com o **Claude Opus 5.5** (e **Fable 5.1** / **Mythos 5.1**), lançados em
 2026-09-22, que trazem um breaking change: **forced tool use não é mais aceito**.
 
 ### Corrigido
-- **`parse()`/`aparse()` no Opus 5.5 / Fable 5.1 dava 400.** O structured output
+- **`parse()`/`aparse()` no Opus 5.5 / Fable 5.1 / Mythos 5.1 dava 400.** O structured output
   da Anthropic força uma tool (`tool_choice={"type":"tool"}`); esses modelos
   rejeitam forced tool use (`tool_choice` `"tool"`/`"any"` → 400
   `invalid_request_error`). Agora, nesses modelos, o `parse` usa
@@ -22,7 +22,7 @@ Compatibilidade com o **Claude Opus 5.5** (e **Fable 5.1**), lançados em
   false` no schema) — a migração recomendada oficialmente. Os demais modelos Claude
   seguem no tool-forcing de sempre. Fonte:
   platform.claude.com/docs/en/models/opus-5-5/whats-new-opus-5-5.
-- **`complete(tools=…, tool_choice=…)` com escolha forçada no Opus 5.5 / Fable 5.1**
+- **`complete(tools=…, tool_choice=…)` com escolha forçada no Opus 5.5 / Fable 5.1 / Mythos 5.1**
   (`"required"`/`"any"`/nome de tool) agora levanta `UnsupportedError` claro em vez
   de deixar a API devolver um 400 cru.
 

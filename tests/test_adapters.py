@@ -298,6 +298,14 @@ def test_anthropic_parse_fable51_tambem_sem_forced():
     assert m.calls[-1]["tool_choice"] == {"type": "auto"}
 
 
+def test_anthropic_parse_mythos51_tambem_sem_forced():
+    prov = AnthropicProvider(model="claude-mythos-5-1")
+    blocks = [_Obj(type="tool_use", input={"nome": "Cca"})]
+    prov._client, m = _anthropic_client(_anthropic_resp(blocks))
+    prov.parse(MSGS, P)
+    assert m.calls[-1]["tool_choice"] == {"type": "auto"}
+
+
 def _tool_clima(cidade: str) -> str:
     """Consulta o clima de uma cidade."""
     return cidade

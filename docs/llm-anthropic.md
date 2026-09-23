@@ -20,7 +20,7 @@ llm = LLM("anthropic", "claude-opus-4-8")
 - **Structured output** (`parse`): por **tool-forcing** — define uma ferramenta
   com o schema e fixa `tool_choice`, depois valida o `tool_use.input` contra o
   modelo Pydantic. (Claude não tem um `response_format` como a OpenAI.) Nos modelos
-  que **não aceitam forced tool use** (Opus 5.5 e Fable 5.1), o `parse` usa
+  que **não aceitam forced tool use** (Opus 5.5, Fable 5.1 e Mythos 5.1), o `parse` usa
   `tool_choice="auto"` + **strict tool use** automaticamente — transparente para
   você. Veja "O que mudou na 1.9.2".
 - **Vision** (`images=`): imagens viram bloco `image` com `source` base64.
@@ -52,7 +52,7 @@ Relacionado: [Matriz de capacidades](capabilities.md),
 
 ## O que mudou na 1.9.2
 
-- **Compatível com Claude Opus 5.5 e Fable 5.1** (lançados em 2026-09-22). Esses
+- **Compatível com Claude Opus 5.5, Fable 5.1 e Mythos 5.1** (lançados em 2026-09-22). Esses
   modelos trazem um breaking change: **forced tool use não é mais aceito** —
   `tool_choice` do tipo `"tool"`/`"any"` retorna 400. Como o structured output
   usava tool-forcing, o `parse` quebrava nesses modelos. Agora, só neles, o `parse`
