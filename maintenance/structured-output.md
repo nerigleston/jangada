@@ -92,3 +92,17 @@ tratamento, MAS o suporte a strict tool use na Converse API não foi confirmado 
 validar ao vivo antes. (2) migração p/ structured output **nativo**
 (`messages.parse(output_format=)`, GA) segue como oportunidade — não aplicada
 (auto+strict resolve o break com blast radius mínimo)._
+
+_⚠️ Atualização 2026-09-30 (v1.9.3) — **Sonnet 5.5 herdou o mesmo break**: o
+`claude-sonnet-5-5` (GA 2026-09-28) é um dos cinco breaking changes vs. Sonnet 5 e
+**também rejeita forced tool use** (400). O regex `_NO_FORCED_TOOLS` não o cobria
+(`opus-5[.-]5|fable-5[.-]1|mythos-5[.-]1`) → `parse()`/`aparse()` estourava 400.
+Adicionado `sonnet-5[.-]5` ao regex; mesmo caminho auto+strict do Opus 5.5. Testes:
+`test_anthropic_parse_sonnet55_usa_auto_e_strict` (+ async e o UnsupportedError do
+complete). Preço inalterado (2/10, coberto pelo genérico `claude-sonnet-5`; cache
+correto pelo multiplicador de família). Fonte:
+platform.claude.com/docs/en/models/sonnet-5-5/whats-new-sonnet-5-5. Pendência
+Bedrock segue idêntica (agora `anthropic.claude-sonnet-5-5` também). Nota lateral
+(não aplicada, afeta toda a família Claude 5.x, não só o Sonnet 5.5): a doc do
+Sonnet 5.5 confirma que `temperature`/`top_p`/`top_k` não-default retornam 400 — a
+lib não dropa esses params por perfil (só envia se o usuário setar). Decisão humana._
