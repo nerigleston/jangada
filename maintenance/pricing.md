@@ -381,7 +381,48 @@ Pendências (NÃO alteradas — confirmar na fonte / decisão humana):
   registrados como preço vigente. Reavaliar se surgir data de expiração.
 - Tiers de contexto longo seguem não modelados (single-tier subfatura).
 
+## Verificação 2026-10-15 (manutenção diária)
+
+Janela desde a última rodada de preço aplicada no `master` da LP (`updated_at
+2026-09-23`). **Context7 indisponível** nesta sessão (conector aparece
+`connected`/`enabled` mas os tools `resolve-library-id`/`query-docs` não se
+materializam — padrão das rodadas anteriores) → shapes verificados por
+**introspecção dos SDKs latest instalados** (anthropic 1.14.0, openai 3.31.0,
+google-genai 2.31.0, groq 1.7.0, mcp 2.3.0, mistralai 3.2.0, ollama 0.6.3,
+boto3 1.43.114; suíte completa + `test_sdk_contracts.py` passam) + **WebFetch das
+páginas oficiais Google**.
+
+Mudança aplicada (`prices.json` da LP **e** snapshot embutido — houve release de
+**CÓDIGO** junto, v1.9.4, ver `maintenance/profiles.md`):
+- **NOVO `gemini-4-argon` `$2/$10` (cache_read `$0.10`)**. GA em 2026-10-13; preço
+  introdutório vigente **até 30/11/2026**. Sem entrada, caía em `cost=None` (não há
+  pattern `gemini-4` no catálogo; nenhum outro pattern casa `gemini-4-argon`, então
+  sem sombreamento). Validado: `compute_cost('gemini-4-argon', 1M/1M)=12.0`,
+  all-cache-read=`0.10`; `gemini-3-pro`/`gemini-2.5-pro`/`gemini-3.8-flash`
+  inalterados; `load_prices` sem aviso de inversão. [ai.google.dev/gemini-api/docs/pricing]
+
+⚠️ **Mudança de CÓDIGO junto (v1.9.4, não é só preço):** o `gemini-4-argon` herda o
+contrato de thinking do 3.x (`thinking_level`; `thinking_budget` → 400; sampling
+ignorado), mas o profile casava só `gemini-3` → `thinking_budget` vazava cru. A regex
+foi ampliada para `gemini-(?:[3-9]|[1-9]\d)`. Por isso houve release da lib e o
+snapshot embutido foi ressincronizado do canônico da LP. Ver `maintenance/profiles.md`.
+
+Pendências (NÃO alteradas — confirmar na fonte / decisão humana):
+- **`gemini-4-argon` DOBRA para `$4/$20` (cache `$0.20`) em 01/12/2026** — reavaliar
+  na virada (hoje registrado o introdutório vigente, como sonnet-5/gpt-6-sol).
+- **Numeração de release**: a v1.9.3 está reservada pelo PR aberto #87 (Sonnet 5.5
+  forced tool use); por isso este release é **1.9.4**. Reconciliar na ordem de merge.
+- Backlog de PRs de preço abertos na LP (#43 gpt-rosalind/gpt-6.1-sol/qwen3.8-omni/
+  deepseek-v4.1-flash, #44 Haiku 5.5, #45 Mistral Large 4) **não** reduplicado aqui.
+- Tiers de contexto longo seguem não modelados (single-tier subfatura).
+
 ---
+_Última verificação: 2026-10-15 (manutenção diária; **Context7 indisponível** →
+introspecção dos SDKs latest + WebFetch Google). Aplicado no `prices.json` da LP +
+snapshot embutido (release de código v1.9.4): NOVO `gemini-4-argon` $2/$10 (cache
+$0.10), GA 2026-10-13. Mudança de código junto: profile de thinking do Gemini
+ampliado p/ incluir o 4 Argon (`thinking_budget` dava 400). Verificação anterior abaixo._
+
 _Última verificação: 2026-09-23 (WebFetch páginas oficiais + introspecção do SDK
 `anthropic 1.8.0`; **Context7 indisponível**). Aplicado no `prices.json` da LP:
 `claude-opus-5-5` 4/20, `gpt-6-sol` 2/10, `gpt-6-luna` 0.1/0.5. Mudança de código

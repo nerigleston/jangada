@@ -88,8 +88,9 @@ def apply_profile(
 
 # ---------- transformações especiais ----------
 # Mapeamentos thinking entre as duas convenções (o cliente passa só uma; a
-# jangada adapta à versão do modelo). Gemini 3.x SÓ aceita thinking_level;
-# Gemini 2.5 SÓ aceita thinking_budget (misturar dá 400).
+# jangada adapta à versão do modelo). Gemini 3.x em diante (inclui o Gemini 4
+# Argon) SÓ aceita thinking_level; Gemini 2.5 SÓ aceita thinking_budget
+# (misturar dá 400).
 _LEVEL_TO_BUDGET = {"MINIMAL": 0, "LOW": 1024, "MEDIUM": 8192, "HIGH": 24576}
 
 
@@ -97,7 +98,7 @@ _MIN_BUDGET_25_PRO = 128  # gemini-2.5-pro não desliga o thinking (budget míni
 
 
 def _gemini3_thinking(params: dict[str, Any], model: str = "") -> list[str]:
-    """Gemini 3.x rejeita `thinking_budget`: converte para `thinking_level`."""
+    """Gemini 3.x+ (inclui Gemini 4) rejeita `thinking_budget`: converte para `thinking_level`."""
     if "thinking_budget" not in params:
         return []
     budget = params.pop("thinking_budget")
@@ -153,14 +154,21 @@ register_profile(
     ),
 )
 
-# Gemini 3.x (inclui 3.5): sampling desencorajado + thinking_level.
+# Gemini 3.x em diante (inclui 3.5 e o Gemini 4 Argon, GA 2026-10-13): sampling
+# ignorado/rejeitado + thinking_level (thinking_budget retorna 400). A regex
+# abrange gemini-3..9 e majors de dois dígitos — mesma lição do gpt-5+ acima: um
+# major novo da MESMA família (Gemini 4) não pode escapar do profile e cair em
+# `thinking_budget` cru (400) nem receber sampling que a API ignora/recusa.
+# Fontes: ai.google.dev/gemini-api/docs/thinking (thinking_level LOW/MEDIUM/HIGH;
+# thinking_budget e level="MINIMAL" dão 400) e .../docs/latest-model (temperature/
+# top_p/top_k ignorados no gemini-4-argon).
 register_profile(
     "gemini",
-    r"gemini-3",
+    r"gemini-(?:[3-9]|[1-9]\d)(?!\d)",
     Profile(
         drop=("temperature", "top_p", "top_k", "candidate_count"),
         transform=_gemini3_thinking,
-        note="Gemini 3.x usa defaults de sampling",
+        note="Gemini 3.x+/4 usa defaults de sampling",
     ),
 )
 

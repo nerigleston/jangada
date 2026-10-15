@@ -485,6 +485,36 @@ def test_profile_gemini3_thinking_budget_vira_level():
     assert out5["thinking_level"] == "HIGH"
 
 
+def test_profile_gemini4_argon_herda_regra_do_3x():
+    """Gemini 4 Argon (GA 2026-10-13) usa o MESMO contrato do 3.x: thinking_level
+    (thinking_budget dá 400) + sampling ignorado. A regex gemini-3+ precisa pegá-lo
+    (senão `thinking_budget` cru vaza e estoura 400 — regressão do tipo gpt-6)."""
+    from jangada_ai.profiles import apply_profile
+    # thinking_budget -> thinking_level e sampling descartado
+    out, warnings = apply_profile(
+        "gemini", "gemini-4-argon", {"thinking_budget": 8192, "temperature": 0.7, "top_p": 0.9}
+    )
+    assert out["thinking_level"] == "HIGH"  # argon não é flash -> sobe p/ HIGH
+    assert "thinking_budget" not in out
+    assert "temperature" not in out
+    assert "top_p" not in out
+    assert warnings
+    # budget baixo -> LOW
+    out2, _ = apply_profile("gemini", "gemini-4-argon", {"thinking_budget": 0})
+    assert out2["thinking_level"] == "LOW"
+    # thinking_level explícito passa intacto
+    out3, _ = apply_profile("gemini", "gemini-4-argon", {"thinking_level": "MEDIUM"})
+    assert out3["thinking_level"] == "MEDIUM"
+
+
+def test_profile_gemini25_nao_e_capturado_pela_regra_3mais():
+    """A regex gemini-3+ NÃO pode capturar o 2.5 (que segue thinking_budget nativo)."""
+    from jangada_ai.profiles import apply_profile
+    out, _ = apply_profile("gemini", "gemini-2.5-flash", {"thinking_budget": 2048})
+    assert out["thinking_budget"] == 2048       # mantido (regra do 2.5, não do 3+)
+    assert "thinking_level" not in out
+
+
 def test_profile_gemini25_mantem_budget_e_converte_level():
     from jangada_ai.profiles import apply_profile
     # 2.5 aceita budget nativo -> passa direto

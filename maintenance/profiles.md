@@ -14,8 +14,14 @@
     `openai_compat` detecta a recusa, troca para a Responses API e memoriza o
     modelo (`_TOOLS_VIA_RESPONSES`). Checar se a mensagem de erro da OpenAI ainda
     cita `/v1/responses` — é o gatilho da troca.
-  - Gemini 3.x: descarta `temperature`/`top_p`/`top_k`; SÓ aceita `thinking_level`.
+  - Gemini 3.x **em diante (inclui o Gemini 4 Argon, GA 2026-10-13)**: descarta
+    `temperature`/`top_p`/`top_k`; SÓ aceita `thinking_level`. A regra de profile
+    casa `gemini-(?:[3-9]|[1-9]\d)` (não só `gemini-3`) — um major novo da MESMA
+    família não pode escapar e cair em `thinking_budget` cru (400). ⚠️ No
+    `gemini-4-argon`, `thinking_budget` E `thinking_level="MINIMAL"` dão **400**
+    (a conversão budget→level da lib nunca emite MINIMAL, então é seguro).
   - Gemini 2.5: SÓ aceita `thinking_budget` (int). Misturar level+budget dá 400.
+    Fica na sua PRÓPRIA regra (`gemini-2\.5`), fora da regex 3+.
 - [ ] Mudança de **param de "thinking"/reasoning** (nome, valores aceitos).
 - [x] Function calling multi-turn no **Gemini 3.x**: preservar *thought signatures*
   (integridade do histórico) — **IMPLEMENTADO** (ver seção abaixo); reconfirmar o
@@ -84,4 +90,16 @@ Roda **depois** do `_translate` de cada adapter (canônico → nativo → profil
 empacotamento em ThinkingConfig).
 
 ---
-_Última verificação: jun/2026 (busca web/context7). Reverifique modelos, preços, endpoints, headers e versões de SDK na próxima manutenção — ver CLAUDE.md._
+_Última verificação: 2026-10-15 (manutenção diária; **Context7 indisponível** na
+sessão → shapes por introspecção dos SDKs latest instalados + WebFetch das páginas
+oficiais Google). **Alterado (v1.9.4):** a regra de thinking do Gemini foi ampliada
+de `gemini-3` para `gemini-(?:[3-9]|[1-9]\d)` para incluir o **Gemini 4 Argon**
+(GA 2026-10-13) — ele herda o contrato do 3.x (`thinking_level`; `thinking_budget`
+dá 400; sampling ignorado). Sem a mudança, `thinking_budget` vazava cru e estourava
+400 (mesma classe do `gpt-6-sol` que escapava do profile `gpt-5`). Preço novo
+`gemini-4-argon` $2/$10 (cache $0.10) no `prices.json` da LP. Fontes:
+ai.google.dev/gemini-api/docs/thinking, .../docs/latest-model,
+ai.google.dev/gemini-api/docs/pricing. Reverifique modelos, preços, endpoints,
+headers e versões de SDK na próxima manutenção — ver CLAUDE.md._
+
+_Verificação anterior: jun/2026 (busca web/context7)._
