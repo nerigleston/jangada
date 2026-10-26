@@ -416,6 +416,40 @@ Pendências (NÃO alteradas — confirmar na fonte / decisão humana):
   registrados como preço vigente. Reavaliar se surgir data de expiração.
 - Tiers de contexto longo seguem não modelados (single-tier subfatura).
 
+## Verificação 2026-09-27 (manutenção diária)
+
+Janela desde a última rodada de preço (LP em `updated_at 2026-09-23`; sem PRs de preço
+abertos — backlog #18–#42 já mergeado). **Context7 indisponível** nesta sessão (tools
+`mcp__context7__*` não expostas, confirmado por ToolSearch) → shapes verificados por
+WebSearch/WebFetch das páginas/docs oficiais (regra de fallback do CLAUDE.md).
+
+Mudança aplicada (SÓ no `prices.json` da LP — preço puro, PR na `jangada-lp`):
+- **NOVO `qwen3\.8-omni-flash` `0.15/0.47`** (seção `token`). Modelo omnimodal da
+  Alibaba, lançado 2026-09-19. Caía em `cost=None`: `qwen3\.8-flash` não casa
+  `qwen3.8-omni-flash` (o `omni-` quebra o substring) e não há genérico `qwen`.
+  Preço de texto/internacional = tier `qwen3.8-flash` (single-tier). Entrada
+  independente (sem conflito de ordenação). `updated_at` → 2026-09-27.
+  [openrouter.ai/qwen/qwen3.8-omni-flash, the-decoder.com, models.dev]
+
+Reconfirmados NA JANELA — já cobertos, nada a fazer: Grok 4.7 (2/6, cache 0.5, >200k
+4/12); Opus 5.5 (4/20) [já aplicado 09-23]; GPT-6 Sol/Luna (2/10, 0.1/0.5) [09-23];
+Kimi K3 (3/15) e K2.6/K2.7 (casam pelo genérico `kimi-k2`).
+
+Pendências (NÃO alteradas — sem preço oficial confirmado / decisão humana):
+- **MiMo-V2.6-Pro/-Flash (Xiaomi)** (open-source, 2026-09-21): só preço de agregadores
+  (~0.43/0.87 e ~0.14/0.28), sem rate card oficial Xiaomi; a lib não registra provider
+  Xiaomi (só via endpoint OpenAI-compat). Não adicionado.
+- **Gemini 3.8 Flash Cyber**: sem price sheet público (acesso restrito). O
+  `gemini-3.8-flash` normal (0.75/3.75) já está no catálogo.
+- Tiers de contexto longo seguem não modelados (single-tier subfatura).
+
+Achados de DOC (não-preço; PR de docs-only na `jangada`, sem bump de versão):
+- Lista Groq json_schema desatualizada (llama-4-scout saiu; qwen3.8-27b entrou;
+  safeguard-20b só best-effort) — corrigido em `maintenance/CLAUDE.md`; root `CLAUDE.md`
+  e docstring do `openai_compat.py` ficam como pendência (código/governante).
+- Drift guia↔código em `maintenance/observability.md` (feedback, fila, error obs) e
+  `maintenance/agents.md` (card usa `tags`, não `parameters`) — corrigidos.
+
 ---
 _Última verificação: 2026-09-30 (WebFetch páginas oficiais + introspecção dos SDKs
 latest + suíte de testes; **Context7 indisponível**). SEM mudança de preço (Sonnet 5.5
@@ -423,6 +457,12 @@ latest + suíte de testes; **Context7 indisponível**). SEM mudança de preço (
 Mudança de CÓDIGO (v1.9.3): fix do forced-tool-use do **Sonnet 5.5** no `parse` da
 Anthropic (regex `_NO_FORCED_TOOLS` += `sonnet-5[.-]5`). Snapshot embutido já em
 sincronia com a LP (09-23) → não tocado. Verificação anterior abaixo._
+
+_Última verificação: 2026-09-27 (WebSearch/WebFetch páginas oficiais; **Context7
+indisponível**). Aplicado no `prices.json` da LP: NOVO `qwen3\.8-omni-flash` 0.15/0.47
+(única mudança de preço nova na janela). Sem mudança de código na lib. Correções de
+guias internos (`maintenance/*.md`) em PR de docs-only na `jangada`. Verificação
+anterior abaixo._
 
 _Última verificação: 2026-09-23 (WebFetch páginas oficiais + introspecção do SDK
 `anthropic 1.8.0`; **Context7 indisponível**). Aplicado no `prices.json` da LP:
