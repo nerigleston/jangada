@@ -18,8 +18,10 @@ Checar mudanças em:
 - **`capabilities`**: hoje expomos `streaming`/`pushNotifications`. A spec também
   tem `stateTransitionHistory` — avaliar incluir.
 - **`skills[]`**: a spec usa `id`, `name`, `description`, `tags`,
-  `inputModes`/`outputModes`. Mantemos `parameters` (JSON Schema da tool) como
-  extensão útil — checar se a spec passou a padronizar schema de entrada.
+  `inputModes`/`outputModes`. O `card()` emite `id`/`name`/`description`/`tags` por
+  tool; `parameters` (JSON Schema) **NÃO** vai no card (não existe em `AgentSkill`) —
+  os **nomes** dos parâmetros da tool viram `tags` da skill (`sorted(properties)`).
+  Checar se a spec passou a padronizar schema de entrada da skill.
 - **`defaultInputModes`/`defaultOutputModes`**: hoje `text/plain`.
 
 ## Servidor A2A (`a2a.py`, extra `jangada[a2a]`)
