@@ -51,8 +51,9 @@
   manager, `contextvars`) marca o escopo; `_build_observation` grava
   `promptName`/`promptVersion` na observation ("qual prompt gerou isso"). É o que
   `PromptVersion.use()` (prompts.py) usa. Ver `maintenance/prompts.md`.
-- [ ] **Feedback**: `feedback(trace_id, name, value, comment=None)` faz
-  `POST {endpoint}/v1/feedback` `{traceId, name, value, comment?}` (best-effort,
+- [ ] **Feedback**: `feedback(trace_id, value, *, name="thumbs", comment=None)`
+  (⚠️ ordem: `value` é posicional; `name` é **keyword-only** com default `"thumbs"`)
+  faz `POST {endpoint}/v1/feedback` `{traceId, name, value, comment?}` (best-effort,
   não levanta). Manter o shape em sincronia com o backend.
 - [ ] Ao adicionar campo na observation: atualizar **os dois** (SDK
   `_build_observation` + backend `observationSchema` + Prisma + migration).
@@ -60,17 +61,21 @@
 ## Pontos sensíveis
 
 - `startedAt` é derivado de `latency_ms` (agora − duração); sem isso, "agora".
-- Falha de rede no SDK **não derruba a app** (envio em thread daemon, erros
-  silenciados).
-- **Flush no encerramento**: a thread de envio é daemon (não bloqueia), mas o
-  interpretador mata daemons ao sair — sem flush, o processo que encerra logo após
-  a última chamada perde o último trace (POST morto no meio). `auto_report`
-  rastreia as threads em voo (`_inflight`) e registra um `atexit` (`flush`, prazo
-  total `FLUSH_TIMEOUT=5s`) que espera por elas. Exposto como `flush_observability()`
+- Falha de rede no SDK **não derruba a app** (envio em background, erros silenciados).
+- **Modelo de envio = fila limitada + pool de workers** (NÃO é mais "uma thread por
+  chamada"). `_enqueue` põe o payload numa `queue.Queue(maxsize=QUEUE_MAXSIZE=1000)`
+  e cria threads daemon sob demanda até `MAX_WORKERS=4`. Fila cheia → **descarta e
+  conta** (`_dropped`, exposto por `dropped_count()`; warn no 1º e a cada 100). Estado
+  em `_pending`/`_busy`/`_workers` sob um `Condition`. NÃO existe mais `_inflight`.
+- **Flush no encerramento**: um handler `atexit` (registrado no 1º enqueue) chama
+  `flush()`, que espera `_pending` zerar com prazo total `FLUSH_TIMEOUT=5s` (não trava
+  o shutdown). Exposto como `flush_observability()` (alias de `flush` no `__init__`)
   para flush manual antes de um `os._exit`/`sys.exit` abrupto.
-- O modo automático reporta **só no sucesso** (chamadas que falham levantam antes
-  do hook — não viram observation). Cache hit e o judge de guardrails
-  (`_guarding`) são pulados.
+- O modo automático reporta **sucesso E erro**: sucesso via `auto_report(...)`;
+  falha (após esgotar retry/fallback) via `auto_report_error(...)` → observation com
+  `status="ERROR"` e o texto do erro no campo `error` (nunca a chave de API). Plugado
+  no `client.py` (`_report_error` em `_run`/`_arun`). Cache hit e o judge de
+  guardrails (`_guarding`) continuam pulados.
 - `capabilities` é normalizado (minúsculas, dedupe) e `tools` derivado das tool
   calls. Catálogo conhecido em `observability.KNOWN_CAPABILITIES`.
 
@@ -80,7 +85,14 @@
 `observability_session`). Backend: `npm run typecheck` + teste de ingestão e2e.
 
 ---
-_Última verificação: 2026-09-05 — guia sincronizado com o código (adicionados
+_Última verificação: 2026-09-27 — corrigido DRIFT guia↔código: (a) `feedback()` tem
+assinatura `feedback(trace_id, value, *, name="thumbs", comment=None)` (value posicional,
+name keyword-only); (b) envio é fila limitada + pool de workers (`QUEUE_MAXSIZE`/
+`MAX_WORKERS`/`_dropped`/`dropped_count()`), não mais thread-por-chamada/`_inflight`;
+(c) além de `auto_report` no sucesso, há `auto_report_error` (status="ERROR") no
+`client.py`. Não há mudança de código nesta rodada — só o guia estava velho._
+
+_Verificação anterior: 2026-09-05 — guia sincronizado com o código (adicionados
 `finishReason`/`usageSource`/`usageEstimated`, prompt registry `use_prompt`→
 `promptName`/`promptVersion`, e `feedback()`). Reverifique modelos, endpoints,
 headers e versões de SDK na próxima manutenção — ver CLAUDE.md._

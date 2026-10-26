@@ -36,6 +36,31 @@ sampling (`temperature`/`top_p`/`top_k`).
   até 30/11/2026 — **dobra para $4/$20 em 01/12/2026** (reavaliar na virada). Sem
   entrada, caía em `cost=None` (nenhum pattern `gemini-4` no catálogo).
 
+## [1.9.3] — 2026-09-30
+
+Compatibilidade com o **Claude Sonnet 5.5** (`claude-sonnet-5-5`), lançado em
+2026-09-28, que herda o mesmo breaking change do Opus 5.5: **forced tool use não
+é mais aceito**.
+
+### Corrigido
+- **`parse()`/`aparse()` no Sonnet 5.5 dava 400.** O structured output da Anthropic
+  força uma tool (`tool_choice={"type":"tool"}`); o Sonnet 5.5 rejeita forced tool
+  use (`tool_choice` `"tool"`/`"any"` → 400 `invalid_request_error`), como já
+  acontecia no Opus 5.5 / Fable 5.1 / Mythos 5.1. O regex `_NO_FORCED_TOOLS` não
+  cobria `sonnet-5-5`. Agora esse modelo também usa `tool_choice="auto"` + **strict
+  tool use** no `parse` — a migração recomendada oficialmente. Fonte:
+  platform.claude.com/docs/en/models/sonnet-5-5/whats-new-sonnet-5-5.
+- **`complete(tools=…, tool_choice=…)` com escolha forçada no Sonnet 5.5**
+  (`"required"`/`"any"`/nome de tool) agora levanta `UnsupportedError` claro em vez
+  de deixar a API devolver um 400 cru.
+
+### Preços
+- **Nenhuma mudança.** O Sonnet 5.5 custa **$2/$10** (idêntico ao Sonnet 5) e já é
+  coberto pelo pattern genérico `claude-sonnet-5` no `prices.json`. O cache
+  (read $0.20 = 10% do input; 5m write $2.50 = 1.25×) sai correto pelo
+  multiplicador de família `claude` (`_CACHE_MULT` = 0.1×/1.25×) — sem entrada
+  explícita, diferente do Opus 5.5 (cache read 5%) e Fable/Mythos 5.1 (2.5%).
+
 ## [1.9.2] — 2026-09-23
 
 Compatibilidade com o **Claude Opus 5.5** (e **Fable 5.1** / **Mythos 5.1**), lançados em

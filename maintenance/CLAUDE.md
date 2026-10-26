@@ -78,15 +78,24 @@ verificar na web/context7 → alterar código → rodar `tests/test_<feature>.py
   confiável é o **client OpenAI apontando para `https://api.groq.com/openai/v1`**.
   Nosso código usa o SDK groq direto — pode falhar no real (é beta). [GroqDocs responses-api]
 - `chat.completions` não tem `top_k`.
-- **Structured output no Groq**: só alguns modelos aceitam `json_schema` —
-  `openai/gpt-oss-20b/120b`, `gpt-oss-safeguard-20b`, `meta-llama/llama-4-scout`.
-  `llama-3.3-70b-versatile` **NÃO**. A jangada detecta o 400 ("does not support
-  ... json_schema") e **cai para JSON Object mode** (`response_format={"type":
-  "json_object"}` + schema na instrução) — `parse()` funciona em qualquer modelo.
+- **Structured output no Groq**: só alguns modelos aceitam `json_schema` (lista
+  reconfirmada 2026-09-27 na fonte oficial): **strict** (`strict:true`) em
+  `openai/gpt-oss-20b`, `openai/gpt-oss-120b` e **`qwen/qwen3.8-27b`** (novo);
+  **best-effort** (`strict:false`) adiciona `openai/gpt-oss-safeguard-20b` (⚠️ este
+  NÃO aparece mais no strict). `meta-llama/llama-4-scout` **NÃO consta mais** na doc
+  do Groq (removido); `llama-3.3-70b-versatile` também **não**. A jangada detecta o
+  400 ("does not support ... json_schema") e **cai para JSON Object mode**
+  (`response_format={"type":"json_object"}` + schema na instrução) — `parse()`
+  funciona em qualquer modelo (por isso o drift é só de doc; o código não quebra).
   Fonte: console.groq.com/docs/structured-outputs. Coberto em `test_structured_fallback.py`.
   - **strict json_schema** exige `additionalProperties: false` em TODO objeto (o
     Pydantic não põe). `_strict_json_schema()` adiciona recursivamente (inclui
-    `$defs`). Sem isso, llama-4-scout/gpt-oss dão 400. Confirmado rodando real.
+    `$defs`). Sem isso, gpt-oss/qwen3.8-27b dão 400. Confirmado rodando real.
+  - ⚠️ **PENDÊNCIA (não editado nesta rodada — arquivos governantes/código):** a
+    lista antiga (com `llama-4-scout`) ainda aparece no **root `CLAUDE.md`** (mapa de
+    structured output) e no docstring de `providers/openai_compat.py`. Sincronizar
+    quando houver release de código; e `_json_schema_format` sempre manda `strict:true`,
+    então `gpt-oss-safeguard-20b` (só best-effort) cairá para json_object — inócuo.
 
 ### Anthropic (`providers/anthropic.py`)
 - MCP remoto via Messages API: `mcp_servers` + `MCPToolset` no `tools`, **header
