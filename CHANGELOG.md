@@ -8,6 +8,34 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.9.4] — 2026-10-15
+
+Compatibilidade com o **Gemini 4 Argon** (model id `gemini-4-argon`), que atingiu
+**GA em 2026-10-13**. Mesma família de contrato do Gemini 3.x: usa `thinking_level`
+(LOW/MEDIUM/HIGH) e **rejeita `thinking_budget` com 400**, além de ignorar/recusar
+sampling (`temperature`/`top_p`/`top_k`).
+
+> Numeração: a v1.9.3 está reservada pelo PR aberto da compatibilidade com o
+> Claude Sonnet 5.5 (forced tool use); por isso este release é 1.9.4. Se aquele PR
+> for descartado, renumerar para 1.9.3 no merge.
+
+### Corrigido
+- **`thinking_budget` no Gemini 4 Argon vazava cru e dava 400.** O profile que
+  converte `thinking_budget` → `thinking_level` casava só `gemini-3`; o
+  `gemini-4-argon` escapava e recebia o `thinking_budget` cru (HTTP 400 na API) —
+  mesma classe de regressão do `gpt-6-sol` que escapava do profile `gpt-5`. A regex
+  do profile de thinking do Gemini agora abrange `gemini-3` em diante
+  (`gemini-(?:[3-9]|[1-9]\d)`), preservando o invariante "trocar de modelo sem mudar
+  código". O Gemini 2.5 segue em sua própria regra (`thinking_budget` nativo). Fontes:
+  ai.google.dev/gemini-api/docs/thinking e .../docs/latest-model. Testes:
+  `tests/test_adapters.py::test_profile_gemini4_argon_herda_regra_do_3x` (+ o
+  `test_profile_gemini25_nao_e_capturado_pela_regra_3mais`).
+
+### Preços (`prices.json` da LP; snapshot embutido ressincronizado)
+- **NOVO** `gemini-4-argon` **$2/$10** (cache read $0.10), preço introdutório vigente
+  até 30/11/2026 — **dobra para $4/$20 em 01/12/2026** (reavaliar na virada). Sem
+  entrada, caía em `cost=None` (nenhum pattern `gemini-4` no catálogo).
+
 ## [1.9.3] — 2026-09-30
 
 Compatibilidade com o **Claude Sonnet 5.5** (`claude-sonnet-5-5`), lançado em
