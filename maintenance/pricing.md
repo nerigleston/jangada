@@ -347,6 +347,41 @@ Pendências (NÃO alteradas — confirmar / decisão humana):
 - **`qwen-max`** output 7.5 defasado (Qwen3-Max ~0.78/3.90); **Nemotron 3.5 Lightning**
   ~0.05/0.20 fora da tabela; **tiers de contexto longo** seguem não modelados.
 
+## Verificação 2026-09-30 (manutenção diária)
+
+Janela 2026-09-28 → 2026-09-30 (baseline: LP master em `updated_at 2026-09-23`; PR
+de preço #43 — qwen3.8-omni-flash/deepseek-v4.1-flash — segue **aberto**, não
+mergeado). **Context7 indisponível** nesta sessão (aparece `connected`+`enabledInChat`
+no `ListConnectors`, mas as tools `mcp__Context7__*` não são expostas pelo ToolSearch
+— mesmo cenário das rodadas 08-31 → 09-29). Fallback: introspecção dos SDKs latest na
+venv + suíte de testes + WebFetch das páginas oficiais.
+
+⭐ **Achado do dia = mudança de CÓDIGO, NÃO de preço (v1.9.3).** O **Claude Sonnet 5.5**
+(`claude-sonnet-5-5`, GA 2026-09-28) herda o breaking change do Opus 5.5: **forced tool
+use dá 400**. O regex `_NO_FORCED_TOOLS` não o cobria → `parse()`/`aparse()` estourava.
+Corrigido em `providers/anthropic.py` (auto+strict no `parse`; `UnsupportedError` no
+`complete` forçado). Ver `structured-output.md` e o CHANGELOG.
+
+**Preço do Sonnet 5.5: NADA a editar.** Custa **$2/$10** (idêntico ao Sonnet 5) e já é
+coberto pelo genérico `claude-sonnet-5`. O cache também sai **correto sem entrada
+explícita**: read $0.20 = 10% do input e 5m write $2.50 = 1.25× saem do multiplicador
+de família `claude` (`_CACHE_MULT` = 0.1×/1.25×). Diferente do Opus 5.5 (cache read 5%
+→ precisou de `cache_read` explícito) e Fable/Mythos 5.1 (2.5%). Validado:
+`compute_cost("claude-sonnet-5-5", 1M in/1M out)=12.0`; cache-read 1M=`0.2`;
+cache-write 1M=`2.5`. Fonte oficial: platform.claude.com/docs/en/models/sonnet-5-5/overview
+(+ .../whats-new-sonnet-5-5). Snapshot embutido `jangada_ai/prices.json` já idêntico ao
+canônico da LP (09-23) → `cp` seria no-op; não tocado.
+
+Demais providers na janela (WebSearch): nenhum lançamento novo de preço 09-28→09-30
+além do já coberto (GPT-6 Sol/Luna, Opus 5.5, Gemini 3.8 Flash, Grok 4.7 — todos já no
+catálogo; qwen3.8-omni-flash/deepseek-v4.1-flash no PR #43 aberto).
+
+Pendência levantada (NÃO aplicada — decisão humana): a doc do Sonnet 5.5 confirma que
+`temperature`/`top_p`/`top_k` não-default retornam **400**. Isso vale para toda a
+família Claude 5.x (Opus 5/5.5, Sonnet 5/5.5, Fable), não só o Sonnet 5.5, e a lib não
+dropa esses params por perfil (só envia se o usuário setar). Escopo maior que este fix
+→ deixado como pendência (igual à v1.9.2, que também não tratou).
+
 ## Verificação 2026-09-23 (manutenção diária)
 
 Janela desde a última rodada de preço (LP em `updated_at 2026-09-18`). **Context7
@@ -416,6 +451,13 @@ Achados de DOC (não-preço; PR de docs-only na `jangada`, sem bump de versão):
   `maintenance/agents.md` (card usa `tags`, não `parameters`) — corrigidos.
 
 ---
+_Última verificação: 2026-09-30 (WebFetch páginas oficiais + introspecção dos SDKs
+latest + suíte de testes; **Context7 indisponível**). SEM mudança de preço (Sonnet 5.5
+= 2/10 já coberto pelo genérico `claude-sonnet-5`; cache correto via `_CACHE_MULT`).
+Mudança de CÓDIGO (v1.9.3): fix do forced-tool-use do **Sonnet 5.5** no `parse` da
+Anthropic (regex `_NO_FORCED_TOOLS` += `sonnet-5[.-]5`). Snapshot embutido já em
+sincronia com a LP (09-23) → não tocado. Verificação anterior abaixo._
+
 _Última verificação: 2026-09-27 (WebSearch/WebFetch páginas oficiais; **Context7
 indisponível**). Aplicado no `prices.json` da LP: NOVO `qwen3\.8-omni-flash` 0.15/0.47
 (única mudança de preço nova na janela). Sem mudança de código na lib. Correções de

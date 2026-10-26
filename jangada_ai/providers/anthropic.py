@@ -2,8 +2,8 @@
 
 Structured output usa a estratégia de forçar uma ferramenta cujo input_schema é
 o JSON Schema do modelo Pydantic. Nos modelos que REJEITAM forced tool use (Opus
-5.5, Fable 5.1, Mythos 5.1 — ver `_NO_FORCED_TOOLS`) o `parse` cai para `tool_choice="auto"`
-+ strict tool use, que é a migração recomendada oficialmente.
+5.5, Sonnet 5.5, Fable 5.1, Mythos 5.1 — ver `_NO_FORCED_TOOLS`) o `parse` cai para
+`tool_choice="auto"` + strict tool use, que é a migração recomendada oficialmente.
 """
 from __future__ import annotations
 
@@ -48,9 +48,10 @@ _PLAIN_BLOCKS = {"text", "tool_use", "thinking", "redacted_thinking"}
 # 400 invalid_request_error ("tool_choice: type 'tool' and 'any' are not supported
 # for this model"). Nesses modelos o structured output usa `tool_choice="auto"` +
 # strict tool use — a migração recomendada oficialmente. Breaking change do Opus 5.5
-# (e Fable 5.1), anunciado em 2026-09-22. Fonte:
+# e Fable 5.1 (anunciado 2026-09-22) e do Sonnet 5.5 (2026-09-28). Fontes:
 # platform.claude.com/docs/en/models/opus-5-5/whats-new-opus-5-5
-_NO_FORCED_TOOLS = re.compile(r"(?:opus-5[.-]5|fable-5[.-]1|mythos-5[.-]1)")
+# platform.claude.com/docs/en/models/sonnet-5-5/whats-new-sonnet-5-5
+_NO_FORCED_TOOLS = re.compile(r"(?:opus-5[.-]5|sonnet-5[.-]5|fable-5[.-]1|mythos-5[.-]1)")
 
 
 def _strict_schema(node: Any) -> Any:
@@ -256,7 +257,7 @@ class AnthropicProvider(Provider):
         return {"type": "tool", "name": tc}
 
     def _forbids_forced_tools(self) -> bool:
-        """True para modelos que rejeitam forced tool use (Opus 5.5, Fable 5.1)."""
+        """True para modelos que rejeitam forced tool use (Opus 5.5, Sonnet 5.5, Fable 5.1)."""
         return bool(_NO_FORCED_TOOLS.search(self.model or ""))
 
     def _kwargs(self, messages, params) -> dict[str, Any]:
@@ -431,7 +432,7 @@ class AnthropicProvider(Provider):
             "input_schema": schema.model_json_schema(),
         }
         if self._forbids_forced_tools():
-            # Opus 5.5 / Fable 5.1: forced tool use dá 400. Migração recomendada:
+            # Opus 5.5 / Sonnet 5.5 / Fable 5.1: forced tool use dá 400. Migração recomendada:
             # tool_choice="auto" + strict tool use (strict exige additionalProperties:
             # false). Como "extract" é a ÚNICA tool disponível e a instrução pede o
             # objeto, o modelo a chama; se responder texto, _parse_tool levanta
