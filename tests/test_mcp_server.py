@@ -73,3 +73,43 @@ def test_build_mcp_app_lifespan_reentrante():
             r = client.post("/mcp/", json=body, headers=headers)
             assert r.status_code == 200
             assert "soma" in r.text
+
+
+def test_build_mcp_server_identidade_no_server_info():
+    """title/version/website_url/icons vão no serverInfo do initialize (ícone do conector)."""
+    import pytest
+
+    pytest.importorskip("mcp")
+    from jangada_ai.mcp_server import build_mcp_server
+
+    def soma(a: int, b: int) -> int:
+        "Soma."
+        return a + b
+
+    srv = build_mcp_server(
+        "x", tools=[soma], title="eGestor", version="1.2.3", website_url="https://egestor.com.br",
+        icons=["https://x/a.png", {"src": "https://x/b.svg", "mimeType": "image/svg+xml", "sizes": ["any"]}],
+    )
+    opts = srv.create_initialization_options()
+    assert opts.server_version == "1.2.3" and opts.website_url == "https://egestor.com.br"
+    if hasattr(opts, "title"):  # mcp 1.x não tem title no servidor
+        assert opts.title == "eGestor"
+    icones = [i.model_dump(by_alias=True, exclude_none=True) for i in opts.icons]
+    assert icones == [
+        {"src": "https://x/a.png"},
+        {"src": "https://x/b.svg", "mimeType": "image/svg+xml", "sizes": ["any"]},
+    ]
+
+
+def test_build_mcp_server_sem_identidade_continua_igual():
+    import pytest
+
+    pytest.importorskip("mcp")
+    from jangada_ai.mcp_server import build_mcp_server
+
+    def soma(a: int, b: int) -> int:
+        "Soma."
+        return a + b
+
+    opts = build_mcp_server("x", tools=[soma]).create_initialization_options()
+    assert opts.server_name == "x" and not opts.icons

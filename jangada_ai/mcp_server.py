@@ -98,13 +98,49 @@ def _collect(tools: list[Any] | None, agent: Any) -> tuple[list[Tool], dict[str,
     return specs, funcs
 
 
+def _identidade(server_cls: Any, *, title: str | None, version: str | None,
+                website_url: str | None, icons: list[Any] | None) -> dict[str, Any]:
+    """kwargs de identidade do servidor (vão no `serverInfo` do `initialize`).
+
+    Só passa o que o `Server` instalado aceita: o `mcp` 1.x não tem `title`, e
+    versões antigas não têm `icons`/`website_url` — nesses casos o campo é
+    ignorado com um aviso, em vez de derrubar o servidor. `icons` aceita URLs
+    (str) ou dicts no formato do protocolo (`{"src", "mimeType", "sizes"}`)."""
+    import inspect
+    import warnings
+
+    import mcp.types as mt
+
+    pedidos: dict[str, Any] = {"title": title, "version": version, "website_url": website_url}
+    if icons:
+        pedidos["icons"] = [
+            mt.Icon.model_validate({"src": i} if isinstance(i, str) else i) for i in icons
+        ]
+    aceitos = inspect.signature(server_cls.__init__).parameters
+    saida: dict[str, Any] = {}
+    for chave, valor in pedidos.items():
+        if valor is None:
+            continue
+        if chave in aceitos:
+            saida[chave] = valor
+        else:
+            warnings.warn(f"o pacote `mcp` instalado não suporta `{chave}` no servidor; ignorado",
+                          stacklevel=3)
+    return saida
+
+
 def build_mcp_server(name: str = "jangada", *, tools: list[Any] | None = None, agent: Any = None,
-                     code_mode: Any = False):
+                     code_mode: Any = False, title: str | None = None, version: str | None = None,
+                     website_url: str | None = None, icons: list[Any] | None = None):
     """Monta (sem rodar) um `Server` MCP que expõe as `tools`/`agent`. Útil para
     plugar num runner próprio. Use `serve_mcp(...)` para rodar direto (stdio).
 
     `code_mode=True` (ou um `CodeMode(...)`) expõe só as meta-ferramentas
-    `search`/`get_schema`/`execute` no lugar do catálogo (extra `[code-mode]`)."""
+    `search`/`get_schema`/`execute` no lugar do catálogo (extra `[code-mode]`).
+
+    `title`/`version`/`website_url`/`icons` vão no `serverInfo` do handshake — é
+    de onde clientes como o Claude tiram o nome bonito e o ícone do conector.
+    `icons`: lista de URLs ou de dicts `{"src", "mimeType", "sizes"}`."""
     try:
         from mcp.server.lowlevel import Server  # lazy (extra [mcp])
         import mcp.types as mt
@@ -129,8 +165,10 @@ def build_mcp_server(name: str = "jangada", *, tools: list[Any] | None = None, a
         out = await _executar(fn, arguments)
         return [mt.TextContent(type="text", text=_stringify(out))]
 
+    ident = _identidade(Server, title=title, version=version, website_url=website_url, icons=icons)
+
     if hasattr(Server, "list_tools"):  # mcp 1.x: handlers por decorator
-        server = Server(name)
+        server = Server(name, **ident)
 
         @server.list_tools()
         async def _list_tools() -> list[Any]:
@@ -154,7 +192,7 @@ def build_mcp_server(name: str = "jangada", *, tools: list[Any] | None = None, a
                 content=[mt.TextContent(type="text", text=str(exc))], isError=True)
         return mt.CallToolResult(content=content)
 
-    return Server(name, on_list_tools=_on_list_tools, on_call_tool=_on_call_tool)
+    return Server(name, on_list_tools=_on_list_tools, on_call_tool=_on_call_tool, **ident)
 
 
 def _security(security_settings: Any, allowed_hosts: list[str] | None,
@@ -200,6 +238,10 @@ def build_mcp_app(
     tools: list[Any] | None = None,
     agent: Any = None,
     code_mode: Any = False,
+    title: str | None = None,
+    version: str | None = None,
+    website_url: str | None = None,
+    icons: list[Any] | None = None,
     path: str = "/mcp",
     json_response: bool = True,
     stateless: bool = False,
@@ -236,7 +278,8 @@ def build_mcp_app(
             stacklevel=2,
         )
 
-    server = build_mcp_server(name, tools=tools, agent=agent, code_mode=code_mode)
+    server = build_mcp_server(name, tools=tools, agent=agent, code_mode=code_mode,
+                              title=title, version=version, website_url=website_url, icons=icons)
     security = _security(security_settings, allowed_hosts, allowed_origins)
 
     # O `StreamableHTTPSessionManager.run()` só aceita UMA chamada por instância.
@@ -274,6 +317,10 @@ def serve_mcp(
     tools: list[Any] | None = None,
     agent: Any = None,
     code_mode: Any = False,
+    title: str | None = None,
+    version: str | None = None,
+    website_url: str | None = None,
+    icons: list[Any] | None = None,
     transport: str = "stdio",
     host: str = "127.0.0.1",
     port: int = 8000,
@@ -298,7 +345,8 @@ def serve_mcp(
 
         from mcp.server.stdio import stdio_server
 
-        server = build_mcp_server(name, tools=tools, agent=agent, code_mode=code_mode)
+        server = build_mcp_server(name, tools=tools, agent=agent, code_mode=code_mode,
+                              title=title, version=version, website_url=website_url, icons=icons)
 
         async def _run() -> None:
             async with stdio_server() as (read, write):
@@ -312,6 +360,7 @@ def serve_mcp(
 
         app = build_mcp_app(
             name, tools=tools, agent=agent, code_mode=code_mode, path=path, auth_token=auth_token,
+            title=title, version=version, website_url=website_url, icons=icons,
             security_settings=security_settings, allowed_hosts=allowed_hosts,
             allowed_origins=allowed_origins,
         )

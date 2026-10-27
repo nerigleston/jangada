@@ -8,6 +8,17 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.10.2] — 2026-10-27
+
+### Adicionado
+- **Identidade do servidor MCP** em `serve_mcp`/`build_mcp_server`/`build_mcp_app`:
+  `title=`, `version=`, `website_url=` e `icons=` vão no `serverInfo` do `initialize`,
+  que é de onde clientes como o Claude tiram o nome e o **ícone do conector**.
+  `icons` aceita URLs ou dicts no formato do protocolo (`{"src", "mimeType", "sizes"}`).
+  O que o `mcp` instalado não suportar é ignorado com um `UserWarning`, sem derrubar o
+  servidor: o `mcp` 1.x não tem `title`. Validado com `mcp` 1.28 e 2.3.
+  Teste: `test_build_mcp_server_identidade_no_server_info`.
+
 ## [1.10.1] — 2026-10-27
 
 ### Corrigido
