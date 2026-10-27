@@ -13,6 +13,13 @@ on:
       - master
   workflow_dispatch:
 
+# Pushes seguidos na master (ex.: release + regenerar llms-full.txt) viram FILA:
+# sem isso, os runs paralelos passam pelo `gate` antes de a tag existir e tentam
+# publicar/taggear a mesma versão de novo. Não cancela o run em andamento.
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   # Decide se este run deve publicar e qual a versão.
   gate:
@@ -123,5 +130,15 @@ jobs:
         run: |
           set -e
           V="v${{ needs.gate.outputs.version }}"
+          # Outro run pode ter criado a tag no meio do caminho: já existir é sucesso.
+          REMOTO=$(git ls-remote --tags origin "refs/tags/$V" | cut -f1)
+          if [ -n "$REMOTO" ]; then
+            if [ "$REMOTO" = "$GITHUB_SHA" ]; then
+              echo "$V já existe neste commit — nada a fazer."
+            else
+              echo "::warning::$V já existe em $REMOTO (este run é $GITHUB_SHA) — mantida a tag existente."
+            fi
+            exit 0
+          fi
           git tag "$V"
           git push origin "$V"
