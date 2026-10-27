@@ -30,5 +30,6 @@ modelos, headers beta e preços mudam com frequência).
 - [documents.md](documents.md)
 - [tools.md](tools.md) · [prebuilt-tools.md](prebuilt-tools.md)
 - [mcp.md](mcp.md)
+- [mcp-code-mode.md](mcp-code-mode.md)
 - [embeddings-rag.md](embeddings-rag.md)
 - [observability.md](observability.md)

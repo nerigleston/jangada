@@ -8,6 +8,26 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.10.0] — 2026-10-27
+
+### Adicionado
+- **Code Mode no servidor MCP** (`serve_mcp`/`build_mcp_server`/`build_mcp_app`,
+  parâmetro `code_mode=True` ou `CodeMode(...)`). Em vez de expor cada ferramenta,
+  o servidor expõe só `search` (busca BM25 por nome/descrição), `get_schema`
+  (parâmetros em `brief`/`detailed`/`full`) e `execute` (Python que chama as tools
+  via `await call_tool(nome, params)`). Mesmo padrão do Code Mode da
+  Cloudflare/FastMCP: o contexto não cresce com o catálogo e várias chamadas
+  encadeadas cabem numa ida só. O código roda no sandbox **Monty**
+  (`pydantic-monty`), sem filesystem/rede/env, com limites padrão de 30 s e 100 MB
+  (`limits=`). `CodeMode(discovery=False)` põe o catálogo na descrição do
+  `execute`. Novo extra **`jangada-ai[code-mode]`**. Docs: `docs/mcp.md`
+  (seção "Code Mode"); exemplo: `examples/mcp_code_mode_example.py`. Validado com
+  `mcp` 1.x e 2.x (e2e por stdio com o `MCPClient`).
+
+### Alterado
+- `jangada_ai/prices.json` (fallback offline) ressincronizado com o catálogo da LP
+  (`claude-haiku-5.5`, `claude-sonnet-5.5`, `gpt-6.1-sol`).
+
 ## [1.9.4] — 2026-10-15
 
 Compatibilidade com o **Gemini 4 Argon** (model id `gemini-4-argon`), que atingiu

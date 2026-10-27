@@ -19,6 +19,10 @@ Expor um agente inteiro como uma ferramenta `ask`:
     from jangada_ai import Agent, LLM, serve_mcp
     agente = Agent(LLM("openai", "gpt-4o-mini"), role="suporte", tools=[soma])
     serve_mcp("suporte", agent=agente)
+
+Catálogo grande? `code_mode=True` troca as N tools por `search`/`get_schema`/
+`execute` (o cliente escreve Python que chama as tools num sandbox) — veja
+`mcp_code_mode.py`.
 """
 from __future__ import annotations
 
@@ -26,6 +30,7 @@ import inspect
 import json
 from typing import Any, Callable
 
+from .mcp_code_mode import as_code_mode
 from .tools import Tool, to_tool
 
 
@@ -93,9 +98,13 @@ def _collect(tools: list[Any] | None, agent: Any) -> tuple[list[Tool], dict[str,
     return specs, funcs
 
 
-def build_mcp_server(name: str = "jangada", *, tools: list[Any] | None = None, agent: Any = None):
+def build_mcp_server(name: str = "jangada", *, tools: list[Any] | None = None, agent: Any = None,
+                     code_mode: Any = False):
     """Monta (sem rodar) um `Server` MCP que expõe as `tools`/`agent`. Útil para
-    plugar num runner próprio. Use `serve_mcp(...)` para rodar direto (stdio)."""
+    plugar num runner próprio. Use `serve_mcp(...)` para rodar direto (stdio).
+
+    `code_mode=True` (ou um `CodeMode(...)`) expõe só as meta-ferramentas
+    `search`/`get_schema`/`execute` no lugar do catálogo (extra `[code-mode]`)."""
     try:
         from mcp.server.lowlevel import Server  # lazy (extra [mcp])
         import mcp.types as mt
@@ -103,6 +112,9 @@ def build_mcp_server(name: str = "jangada", *, tools: list[Any] | None = None, a
         raise ImportError('Instale: pip install "jangada-ai[mcp]"') from exc
 
     specs, funcs = _collect(tools, agent)
+    cm = as_code_mode(code_mode)
+    if cm is not None:
+        specs, funcs = cm.wrap(specs, funcs, _executar)
 
     def _tools() -> list[Any]:
         return [
@@ -187,6 +199,7 @@ def build_mcp_app(
     *,
     tools: list[Any] | None = None,
     agent: Any = None,
+    code_mode: Any = False,
     path: str = "/mcp",
     json_response: bool = True,
     stateless: bool = False,
@@ -223,7 +236,7 @@ def build_mcp_app(
             stacklevel=2,
         )
 
-    server = build_mcp_server(name, tools=tools, agent=agent)
+    server = build_mcp_server(name, tools=tools, agent=agent, code_mode=code_mode)
     manager = StreamableHTTPSessionManager(
         app=server, json_response=json_response, stateless=stateless,
         security_settings=_security(security_settings, allowed_hosts, allowed_origins),
@@ -246,6 +259,7 @@ def serve_mcp(
     *,
     tools: list[Any] | None = None,
     agent: Any = None,
+    code_mode: Any = False,
     transport: str = "stdio",
     host: str = "127.0.0.1",
     port: int = 8000,
@@ -261,7 +275,8 @@ def serve_mcp(
     - `transport="streamable-http"`: sobe via uvicorn em `host:port` no `path`
       (precisa de `starlette` + `uvicorn`).
 
-    Reúne tools (funções) e/ou um `agent` (vira a tool `ask`). No HTTP,
+    Reúne tools (funções) e/ou um `agent` (vira a tool `ask`); `code_mode=True`
+    troca o catálogo por `search`/`get_schema`/`execute` (veja `build_mcp_server`). No HTTP,
     `auth_token=`/`allowed_hosts=`/`allowed_origins=`/`security_settings=` são
     repassados ao `build_mcp_app` (veja lá)."""
     if transport == "stdio":
@@ -269,7 +284,7 @@ def serve_mcp(
 
         from mcp.server.stdio import stdio_server
 
-        server = build_mcp_server(name, tools=tools, agent=agent)
+        server = build_mcp_server(name, tools=tools, agent=agent, code_mode=code_mode)
 
         async def _run() -> None:
             async with stdio_server() as (read, write):
@@ -282,7 +297,7 @@ def serve_mcp(
         import uvicorn
 
         app = build_mcp_app(
-            name, tools=tools, agent=agent, path=path, auth_token=auth_token,
+            name, tools=tools, agent=agent, code_mode=code_mode, path=path, auth_token=auth_token,
             security_settings=security_settings, allowed_hosts=allowed_hosts,
             allowed_origins=allowed_origins,
         )

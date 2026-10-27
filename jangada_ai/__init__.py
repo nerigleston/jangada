@@ -51,6 +51,7 @@ from .native_tools import (
 from .agents import Agent, AgentResult, Squad, SquadResult, SquadStep, RAGMemory, plan
 from .guardrails import Guardrail, GuardResult, ScopeGuard
 from .mcp import MCPClient, MCPServer, mcp_tools, run_agent, tool_result_text
+from .mcp_code_mode import CodeMode
 from .mcp_server import build_mcp_app, build_mcp_server, serve_mcp
 from .observability import feedback, observability_session
 from .observability import flush as flush_observability
@@ -157,6 +158,7 @@ __all__ = [
     "build_mcp_server",
     "serve_mcp",
     "build_mcp_app",
+    "CodeMode",
     "Provider",
     "register",
     "available_providers",

@@ -1,6 +1,6 @@
 [project]
 name = "jangada-ai"
-version = "1.9.4"
+version = "1.10.0"
 description = "Camada fina e adaptável sobre SDKs de LLM: texto e vision, async, structured output, fluxos e fallback por erro"
 requires-python = ">=3.10"
 readme = "README.md"
@@ -42,8 +42,9 @@ files = ["pypdf>=4.0", "python-docx>=1.1", "openpyxl>=3.1", "pypdfium2>=4.0"]  #
 rag = ["psycopg[binary]>=3.1", "pymongo>=4.6", "rank-bm25>=0.2"]
 rerank = ["cohere>=5.0", "voyageai>=0.2"]
 mcp = ["mcp>=1.0,<3"]
+code-mode = ["mcp>=1.0,<3", "pydantic-monty>=1.4"]  # Code Mode do serve_mcp (sandbox Monty)
 a2a = ["starlette>=0.37"]
-dev = ["pytest>=8.0", "pytest-asyncio>=0.23", "pypdf>=4.0", "python-docx>=1.1", "openpyxl>=3.1", "reportlab>=4.0", "rank-bm25>=0.2", "starlette>=0.37", "httpx>=0.27", "ollama>=0.6", "pypdfium2>=4.0"]
+dev = ["pytest>=8.0", "pytest-asyncio>=0.23", "pypdf>=4.0", "python-docx>=1.1", "openpyxl>=3.1", "reportlab>=4.0", "rank-bm25>=0.2", "starlette>=0.37", "httpx>=0.27", "ollama>=0.6", "pypdfium2>=4.0", "pydantic-monty>=1.4"]
 all = [
     "anthropic>=0.79",
     "openai>=1.66",
@@ -57,6 +58,7 @@ all = [
     "openpyxl>=3.1",
     "pypdfium2>=4.0",
     "mcp>=1.0,<3",
+    "pydantic-monty>=1.4",
     "starlette>=0.37",
 ]
 

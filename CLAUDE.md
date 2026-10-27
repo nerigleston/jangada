@@ -46,6 +46,8 @@ jangada_ai/
   interactions.py       # GeminiInteractions: Interactions/Agents API do Gemini (Deep Research, background+polling) — camada específica
   prebuilt/             # ferramentas prontas (tavily_search, ...)
   mcp.py                # MCPServer/split_mcp (remoto) + MCPClient/run_agent (cliente próprio: tools/resources/prompts/roots/sampling)
+  mcp_server.py         # serve_mcp/build_mcp_server/build_mcp_app: a jangada COMO servidor MCP (Server low-level)
+  mcp_code_mode.py      # CodeMode: code_mode= do servidor → search/get_schema/execute + sandbox Monty (extra [code-mode])
   agents.py             # Agent/Squad (orquestração multi-agente) + RAGMemory + plan — compõe run_agent/Graph/RAG
   guardrails.py         # ScopeGuard/Guardrail: escopo (blocklist + judge LLM), input/output, recusa via Completion
   rag/                  # RAG opcional (jangada[rag]): chunk, embed, vector_store(pgvector/mongo), híbrido (BM25+vetorial+RRF, alpha)
