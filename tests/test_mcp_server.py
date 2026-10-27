@@ -54,3 +54,22 @@ def test_build_mcp_app_http():
     pytest.importorskip("starlette")
     app = __import__("jangada_ai").build_mcp_app("t", tools=[soma], path="/mcp")
     assert app is not None  # Starlette app pronto para montar/uvicorn
+
+
+def test_build_mcp_app_lifespan_reentrante():
+    """O mesmo app sobrevive a vários ciclos de lifespan (Mangum na Lambda
+    dispara startup+shutdown a cada invocação de um container quente)."""
+    pytest.importorskip("mcp")
+    pytest.importorskip("starlette")
+    pytest.importorskip("httpx")
+    from starlette.testclient import TestClient
+
+    app = __import__("jangada_ai").build_mcp_app(
+        "t", tools=[soma], path="/mcp", json_response=True, stateless=True)
+    body = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+    headers = {"accept": "application/json, text/event-stream"}
+    for _ in range(3):
+        with TestClient(app) as client:  # cada `with` = um ciclo de lifespan
+            r = client.post("/mcp/", json=body, headers=headers)
+            assert r.status_code == 200
+            assert "soma" in r.text

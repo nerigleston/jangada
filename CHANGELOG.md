@@ -8,6 +8,17 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.10.1] — 2026-10-27
+
+### Corrigido
+- **`build_mcp_app` reutilizável entre ciclos de lifespan.** O app criava um único
+  `StreamableHTTPSessionManager`, cujo `run()` só aceita uma chamada por instância;
+  quando o lifespan roda de novo (Mangum na AWS Lambda dispara startup+shutdown a
+  cada invocação de um container quente), a segunda chamada falhava com
+  `LifespanFailure`. Agora cada ciclo de lifespan cria o seu manager — um app pronto
+  (inclusive envolvido por rotas próprias, como OAuth) pode ser servido pelo Mangum
+  sem ser remontado a cada chamada. Teste: `test_build_mcp_app_lifespan_reentrante`.
+
 ## [1.10.0] — 2026-10-27
 
 ### Adicionado

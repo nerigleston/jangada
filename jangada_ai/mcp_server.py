@@ -237,18 +237,32 @@ def build_mcp_app(
         )
 
     server = build_mcp_server(name, tools=tools, agent=agent, code_mode=code_mode)
-    manager = StreamableHTTPSessionManager(
-        app=server, json_response=json_response, stateless=stateless,
-        security_settings=_security(security_settings, allowed_hosts, allowed_origins),
-    )
+    security = _security(security_settings, allowed_hosts, allowed_origins)
+
+    # O `StreamableHTTPSessionManager.run()` só aceita UMA chamada por instância.
+    # Um manager novo a cada ciclo de lifespan deixa o app reutilizável quando o
+    # lifespan roda mais de uma vez (ex.: Mangum na Lambda dispara startup+shutdown
+    # a cada invocação de um container quente).
+    atual: dict[str, Any] = {}
 
     async def _handle(scope, receive, send):
+        manager = atual.get("manager")
+        if manager is None:
+            raise RuntimeError("o app MCP precisa do lifespan rodando (startup) antes das requisições")
         await manager.handle_request(scope, receive, send)
 
     @contextlib.asynccontextmanager
     async def lifespan(_app):
+        manager = StreamableHTTPSessionManager(
+            app=server, json_response=json_response, stateless=stateless,
+            security_settings=security,
+        )
         async with manager.run():
-            yield
+            atual["manager"] = manager
+            try:
+                yield
+            finally:
+                atual.pop("manager", None)
 
     handler = _bearer_guard(_handle, auth_token) if auth_token else _handle
     return Starlette(routes=[Mount(path, app=handler)], lifespan=lifespan)
