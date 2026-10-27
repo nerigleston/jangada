@@ -35,7 +35,8 @@ verificar na web/context7 → alterar código → rodar `tests/test_<feature>.py
   carrega `jangada_ai/prices.json` empacotado como fallback offline). O canônico é o
   servido em `jangada.dev.br/prices.json` (= `lp/public/prices.json`), que o
   auto-refresh/`refresh_prices()` sobrepõe em runtime. **Preço puro: edite SÓ o
-  `lp/public/prices.json` e abra PR só na `jangada-lp`** — NÃO toque no `pricing.py`
+  `lp/public/prices.json` e publique DIRETO na `master` da `jangada-lp`, sem PR**
+  (só depois das checagens de `maintenance/pricing.md`) — NÃO toque no `pricing.py`
   nem bumpe a lib. Em release de código, ressincronize o snapshot embutido
   (`cp lp/public/prices.json jangada/jangada_ai/prices.json`). Detalhes em
   `maintenance/pricing.md` (seção ARQUITETURA).

@@ -42,8 +42,18 @@ comportamento):
 - **NÃO toque no `pricing.py`** nem bumpe a versão da lib. Edite **apenas o
   `lp/public/prices.json`** (adicione/ajuste a entrada na seção `token`/`audio`,
   respeitando a ordem genérico→específico, e bumpe `updated_at`).
-- Abra **PR só no `jangada-lp`** → Amplify publica o `prices.json` no mesmo dia →
-  todo mundo pega na hora (auto-refresh), sem `pip install -U`.
+- **Publique DIRETO na `master` do `jangada-lp`, sem PR** (decisão do dono,
+  2026-10-27) → Amplify publica o `prices.json` no push → todo mundo pega na hora
+  (auto-refresh), sem `pip install -U`. Antes do push, TODAS verdes:
+  1. parta da `origin/master` atual e o diff toca **só** `public/prices.json`;
+  2. o loader da lib aceita o catálogo **sem aviso de regra ofuscada**:
+     `python -W error::UserWarning -c "import json; from jangada_ai import pricing as p; p.load_prices(json.load(open('../jangada-lp/public/prices.json')), _source='embedded')"`;
+  3. cada modelo novo/alterado resolve para a regra NOVA (`p._rule_for(id)`) e o
+     `compute_cost` de 1M in + 1M out dá o esperado;
+  4. todo preço tem fonte oficial no corpo do commit — na dúvida, não publique.
+  Push rejeitado → `pull --rebase`, refaça as checagens e tente uma vez; se ainda
+  falhar (ou faltar permissão na `master`), caia no fluxo antigo: branch
+  `claude/prices-AAAA-MM-DD` + PR. O relatório do dia vai numa issue no `jangada`.
 - O snapshot embutido (`jangada_ai/prices.json`) fica para trás de propósito; ele
   só serve offline e é ressincronizado no próximo release de código.
 
