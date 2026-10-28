@@ -400,7 +400,8 @@ Depois de publicar:
   imagem do runner** (`/Volumes/SSD_EXT/lib-ai/jangada-cloud-mcp-backend/runner/requirements.txt`),
   não com a do app do usuário. Para eles usarem a versão nova: fixar lá, rodar
   `runner/build-and-push.sh <versão da imagem>`, trocar `RUNNER_IMAGE_URI` no `.env` do
-  backend e fazer `serverless deploy` (com o `.env` carregado: `set -a && . ./.env && set +a`).
+  backend e fazer `npm run build` + `serverless deploy` (com o `.env` carregado:
+  `set -a && . ./.env && set +a`). Detalhes no CLAUDE.md do backend.
 - Num app que dependa de um recurso ainda não publicado, desenvolva com
   `pip install -e /Volumes/SSD_EXT/lib-ai/jangada` e volte para a versão do PyPI antes do deploy.
 
