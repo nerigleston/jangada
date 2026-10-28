@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import json
 import math
-from typing import Any, Callable, Literal
+from typing import Any, Callable, Iterable, Literal
 
 from .tools import Tool, to_tool
 
@@ -138,6 +138,13 @@ class CodeMode:
     - `discovery=False`: sem `search`/`get_schema` — o catálogo vai inteiro na
       descrição do `execute` (bom para poucas tools).
     - `execute_description`: substitui a descrição padrão do `execute`.
+    - `direct`: nomes de tools que ficam FORA do sandbox, como tools comuns ao lado
+      das meta-ferramentas. O `execute` não as chama e o `search` não as lista. É o
+      jeito de manter um humano no circuito: o cliente (Claude, ChatGPT) pede
+      aprovação a cada chamada de uma tool que altera dados (veja `Tool.annotations`),
+      o que não acontece com chamadas dentro de um `execute` já aprovado.
+    - `execute_annotations`: anotações MCP do `execute` — ex.: `{"readOnlyHint": True}`
+      quando tudo que ficou no sandbox só lê. `search`/`get_schema` já são só leitura.
     """
 
     def __init__(
@@ -147,8 +154,12 @@ class CodeMode:
         search_limit: int = 8,
         discovery: bool = True,
         execute_description: str | None = None,
+        direct: Iterable[str] | None = None,
+        execute_annotations: dict[str, Any] | None = None,
     ) -> None:
         self.limits = {**DEFAULT_LIMITS, **(limits or {})}
+        self.direct = frozenset(direct or ())
+        self.execute_annotations = execute_annotations
         self.search_limit = search_limit
         self.discovery = discovery
         self.execute_description = execute_description
@@ -172,6 +183,9 @@ class CodeMode:
         except ImportError as exc:
             raise ImportError('Code Mode requer: pip install "jangada-ai[code-mode]"') from exc
 
+        diretas = [s for s in specs if s.name in self.direct]
+        specs = [s for s in specs if s.name not in self.direct]
+        funcs = {n: f for n, f in funcs.items() if n not in self.direct}
         todas = list(specs)
         limits, limite_busca = dict(self.limits), self.search_limit
 
@@ -234,9 +248,12 @@ class CodeMode:
             doc += "\n\nFerramentas disponíveis:\n\n" + "\n\n".join(_render(s, "detailed") for s in specs)
         exec_spec = to_tool(execute)
         exec_spec.description = doc
+        exec_spec.annotations = self.execute_annotations
+        busca, esquema = to_tool(search), to_tool(get_schema)
+        busca.annotations = esquema.annotations = {"readOnlyHint": True}
 
-        meta = [to_tool(search), to_tool(get_schema), exec_spec] if self.discovery else [exec_spec]
-        return meta, {s.name: s.func for s in meta}
+        meta = [busca, esquema, exec_spec] if self.discovery else [exec_spec]
+        return meta + diretas, {s.name: s.func for s in meta + diretas}
 
 
 def as_code_mode(code_mode: Any) -> CodeMode | None:

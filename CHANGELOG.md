@@ -8,6 +8,20 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.10.4] — 2026-10-28
+
+### Adicionado
+- **Anotações MCP nas tools**: `Tool.annotations` (`readOnlyHint`, `destructiveHint`,
+  `idempotentHint`, `openWorldHint`, `title`) vai no `tools/list`. Clientes como Claude
+  e ChatGPT usam isso para pedir confirmação ao usuário antes de uma tool que altera dados.
+- **`CodeMode(direct=[...])`**: tools que ficam fora do sandbox, como tools comuns ao lado
+  de `search`/`get_schema`/`execute`. O `execute` não as chama e o `search` não as lista,
+  então cada chamada passa pela aprovação do cliente (humano no circuito), o que não
+  acontece com chamadas dentro de um `execute` já aprovado. O `tool_filter` vale para elas.
+- **`CodeMode(execute_annotations=...)`** para anotar o `execute` (ex.: só leitura quando
+  tudo que ficou no sandbox só lê). `search` e `get_schema` saem com `readOnlyHint: true`.
+  Teste: `test_code_mode_direct_fica_fora_do_sandbox_com_anotacoes`.
+
 ## [1.10.3] — 2026-10-28
 
 ### Adicionado

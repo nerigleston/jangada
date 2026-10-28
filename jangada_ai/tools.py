@@ -35,6 +35,9 @@ class Tool:
     description: str
     parameters: dict[str, Any]  # JSON Schema (type=object)
     func: Callable[..., Any] | None = None  # opcional (execução automática futura)
+    # anotações MCP (readOnlyHint, destructiveHint, idempotentHint, openWorldHint, title):
+    # clientes como Claude e ChatGPT pedem confirmação ao usuário pelas que alteram dados
+    annotations: dict[str, Any] | None = None
 
 
 # `X | None` (PEP 604) tem origin `types.UnionType` no Python 3.10–3.13 (só no

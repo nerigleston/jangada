@@ -147,3 +147,55 @@ def test_build_mcp_app_tool_filter_por_requisicao():
         assert not r.get("isError") and r["content"][0]["text"] == "8"
         permitidas["nomes"] = []
         assert rpc(client, "tools/list")["tools"] == []
+
+
+def test_code_mode_direct_fica_fora_do_sandbox_com_anotacoes():
+    """Tools `direct` aparecem ao lado das meta-ferramentas (o cliente pede aprovação
+    a cada chamada pelas anotações) e não podem ser chamadas de dentro do `execute`."""
+    pytest.importorskip("mcp")
+    pytest.importorskip("pydantic_monty")
+    pytest.importorskip("httpx")
+    from starlette.testclient import TestClient
+
+    from jangada_ai import CodeMode
+    from jangada_ai.tools import Tool
+
+    apagados: list = []
+
+    def apagar(codigo: int) -> str:
+        "Apaga."
+        apagados.append(codigo)
+        return "apagado"
+
+    destrutiva = Tool(name="apagar", description="Apaga um registro.",
+                      parameters={"type": "object", "properties": {"codigo": {"type": "integer"}},
+                                  "required": ["codigo"]},
+                      func=apagar, annotations={"readOnlyHint": False, "destructiveHint": True})
+    permitidas: dict = {"nomes": None}
+    app = __import__("jangada_ai").build_mcp_app(
+        "t", tools=[soma, destrutiva], path="/mcp", json_response=True, stateless=True,
+        code_mode=CodeMode(direct=["apagar"], execute_annotations={"readOnlyHint": True}),
+        tool_filter=lambda: permitidas["nomes"])
+    headers = {"accept": "application/json, text/event-stream"}
+
+    def rpc(client, method, params=None):
+        body = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}}
+        return client.post("/mcp/", json=body, headers=headers).json()["result"]
+
+    with TestClient(app) as client:
+        tools = {t["name"]: t for t in rpc(client, "tools/list")["tools"]}
+        assert set(tools) == {"search", "get_schema", "execute", "apagar"}
+        assert tools["apagar"]["annotations"] == {"readOnlyHint": False, "destructiveHint": True}
+        assert tools["execute"]["annotations"] == {"readOnlyHint": True}
+        assert tools["search"]["annotations"] == {"readOnlyHint": True}
+        assert "apagar" not in rpc(client, "tools/call", {"name": "search", "arguments": {"query": "apaga registro"}})["content"][0]["text"]
+
+        r = rpc(client, "tools/call", {"name": "execute", "arguments": {"code": "await call_tool('apagar', {'codigo': 1})"}})
+        assert r["isError"] and "desconhecida" in r["content"][0]["text"] and apagados == []
+        r = rpc(client, "tools/call", {"name": "apagar", "arguments": {"codigo": 7}})
+        assert not r.get("isError") and apagados == [7]
+
+        permitidas["nomes"] = ["soma"]  # o filtro vale para as diretas; as meta ficam
+        assert {t["name"] for t in rpc(client, "tools/list")["tools"]} == {"search", "get_schema", "execute"}
+        r = rpc(client, "tools/call", {"name": "apagar", "arguments": {"codigo": 8}})
+        assert r["isError"] and apagados == [7]

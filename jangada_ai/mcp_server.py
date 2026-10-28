@@ -165,20 +165,24 @@ def build_mcp_server(name: str = "jangada", *, tools: list[Any] | None = None, a
 
     specs, funcs = _collect(tools, agent)
     cm = as_code_mode(code_mode)
+    sempre: set[str] = set()  # visíveis com qualquer filtro (meta-ferramentas do Code Mode)
     if cm is not None:
         specs, funcs = cm.wrap(specs, funcs, _executar, tool_filter=tool_filter)
-        tool_filter = None  # as meta-ferramentas ficam sempre; o filtro age dentro delas
+        # o filtro age dentro das meta-ferramentas e nas tools `direct` do Code Mode
+        sempre = {s.name for s in specs} - set(cm.direct)
+
+    def _mcp_tool(s: Tool) -> Any:
+        extra = {"annotations": mt.ToolAnnotations.model_validate(s.annotations)} if s.annotations else {}
+        return mt.Tool(name=s.name, description=s.description, inputSchema=s.parameters, **extra)
 
     def _tools() -> list[Any]:
         ok = _permitidas(tool_filter)
-        return [
-            mt.Tool(name=s.name, description=s.description, inputSchema=s.parameters)
-            for s in specs if ok is None or s.name in ok
-        ]
+        return [_mcp_tool(s) for s in specs if ok is None or s.name in ok or s.name in sempre]
 
     async def _run_tool(tool_name: str, arguments: dict | None) -> list[Any]:
         ok = _permitidas(tool_filter)
-        fn = funcs.get(tool_name) if ok is None or tool_name in ok else None
+        livre = ok is None or tool_name in ok or tool_name in sempre
+        fn = funcs.get(tool_name) if livre else None
         if fn is None:
             raise ValueError(f"ferramenta desconhecida: {tool_name}")
         out = await _executar(fn, arguments)
