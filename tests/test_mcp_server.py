@@ -199,3 +199,42 @@ def test_code_mode_direct_fica_fora_do_sandbox_com_anotacoes():
         assert {t["name"] for t in rpc(client, "tools/list")["tools"]} == {"search", "get_schema", "execute"}
         r = rpc(client, "tools/call", {"name": "apagar", "arguments": {"codigo": 8}})
         assert r["isError"] and apagados == [7]
+
+
+def test_tool_description_por_requisicao():
+    """`tool_description` troca a descrição a cada requisição: no tools/list (meta e
+    diretas) e, no Code Mode, no search/get_schema (instruções por tenant)."""
+    pytest.importorskip("mcp")
+    pytest.importorskip("pydantic_monty")
+    pytest.importorskip("httpx")
+    from starlette.testclient import TestClient
+
+    from jangada_ai import CodeMode
+
+    def dobro(x: int) -> int:
+        "Dobra um número."
+        return 2 * x
+
+    instrucoes: dict = {}
+    app = __import__("jangada_ai").build_mcp_app(
+        "t", tools=[soma, dobro], path="/mcp", json_response=True, stateless=True,
+        code_mode=CodeMode(direct=["dobro"]),
+        tool_description=lambda nome, desc: f"{desc} [{instrucoes[nome]}]" if nome in instrucoes else None)
+    headers = {"accept": "application/json, text/event-stream"}
+
+    def rpc(client, method, params=None):
+        body = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}}
+        return client.post("/mcp/", json=body, headers=headers).json()["result"]
+
+    def texto(client, tool, args):
+        return rpc(client, "tools/call", {"name": tool, "arguments": args})["content"][0]["text"]
+
+    with TestClient(app) as client:
+        antes = {t["name"]: t["description"] for t in rpc(client, "tools/list")["tools"]}
+        assert "[" not in antes["dobro"]
+        instrucoes.update(dobro="use só pares", execute="regra geral", soma="arredonde")
+        depois = {t["name"]: t["description"] for t in rpc(client, "tools/list")["tools"]}
+        assert depois["dobro"].endswith("[use só pares]") and depois["execute"].endswith("[regra geral]")
+        assert "[arredonde]" in texto(client, "get_schema", {"tool_names": ["soma"]})
+        assert "[arredonde]" in texto(client, "search", {"query": "soma", "detail": "detailed"})
+        assert texto(client, "execute", {"code": "return await call_tool('soma', {'a': 1, 'b': 2})"}) == "3"

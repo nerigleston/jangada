@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import math
+from dataclasses import replace
 from typing import Any, Callable, Iterable, Literal
 
 from .tools import Tool, to_tool
@@ -174,10 +175,13 @@ class CodeMode:
         executar: Callable[[Callable[..., Any], dict | None], Any],
         *,
         tool_filter: Callable[[], Any] | None = None,
+        tool_description: Callable[[str, str], str | None] | None = None,
     ) -> tuple[list[Tool], dict[str, Callable[..., Any]]]:
         """Troca o catálogo real pelas meta-ferramentas. `executar(fn, args)` é
         quem roda a tool de verdade (o mesmo do servidor: sync vai pra thread).
-        `tool_filter()` (por chamada) devolve os nomes liberados ou `None` (todos)."""
+        `tool_filter()` (por chamada) devolve os nomes liberados ou `None` (todos);
+        `tool_description(nome, descrição)` (por chamada) troca a descrição mostrada no
+        `search`/`get_schema` (ex.: instruções do tenant)."""
         try:
             import pydantic_monty  # noqa: F401  (lazy; falha cedo, no build)
         except ImportError as exc:
@@ -191,10 +195,11 @@ class CodeMode:
 
         def _visiveis() -> list[Tool]:
             nomes = tool_filter() if tool_filter is not None else None
-            if nomes is None:
-                return todas
-            nomes = set(nomes)
-            return [s for s in todas if s.name in nomes]
+            lista = todas if nomes is None else [s for s in todas if s.name in set(nomes)]
+            if tool_description is None:
+                return lista
+            return [replace(s, description=tool_description(s.name, s.description) or s.description)
+                    for s in lista]
 
         async def search(query: str, limit: int | None = None, detail: Detail = "brief") -> str:
             """Procura ferramentas do servidor por texto (nome/descrição). Comece aqui; depois use get_schema e execute."""

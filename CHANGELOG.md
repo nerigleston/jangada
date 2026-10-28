@@ -8,6 +8,17 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.10.5] — 2026-10-28
+
+### Adicionado
+- **`tool_description=` em `serve_mcp`/`build_mcp_server`/`build_mcp_app`** (e em
+  `CodeMode.wrap`): função `(nome, descrição) -> descrição | None` chamada a cada
+  requisição para cada tool mostrada — no `tools/list` (inclusive `execute` e as tools
+  `direct`) e, no Code Mode, no `search` e no `get_schema`. Serve para instruções por
+  usuário/tenant (ex.: regras da empresa para uma tool), lidas de um `ContextVar` posto
+  pelo middleware, como no `tool_filter`. `None` mantém a descrição original.
+  Teste: `test_tool_description_por_requisicao`.
+
 ## [1.10.4] — 2026-10-28
 
 ### Adicionado
