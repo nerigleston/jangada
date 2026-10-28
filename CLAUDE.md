@@ -46,8 +46,8 @@ jangada_ai/
   interactions.py       # GeminiInteractions: Interactions/Agents API do Gemini (Deep Research, background+polling) — camada específica
   prebuilt/             # ferramentas prontas (tavily_search, ...)
   mcp.py                # MCPServer/split_mcp (remoto) + MCPClient/run_agent (cliente próprio: tools/resources/prompts/roots/sampling)
-  mcp_server.py         # serve_mcp/build_mcp_server/build_mcp_app: a jangada COMO servidor MCP (Server low-level)
-  mcp_code_mode.py      # CodeMode: code_mode= do servidor → search/get_schema/execute + sandbox Monty (extra [code-mode])
+  mcp_server.py         # serve_mcp/build_mcp_server/build_mcp_app: a jangada COMO servidor MCP (Server low-level); tool_filter/tool_description por requisição
+  mcp_code_mode.py      # CodeMode: code_mode= do servidor → search/get_schema/execute + sandbox Monty (extra [code-mode]); direct= deixa tools fora do sandbox
   agents.py             # Agent/Squad (orquestração multi-agente) + RAGMemory + plan — compõe run_agent/Graph/RAG
   guardrails.py         # ScopeGuard/Guardrail: escopo (blocklist + judge LLM), input/output, recusa via Completion
   rag/                  # RAG opcional (jangada[rag]): chunk, embed, vector_store(pgvector/mongo), híbrido (BM25+vetorial+RRF, alpha)
@@ -196,6 +196,35 @@ history=..., tools=...)`) e devolve um `Completion` enriquecido
 vazia. No Gemini, `MCPServer(url=...)` também funciona (só em `acomplete`): a
 jangada abre um `MCPClient` próprio por baixo, escopado à chamada — client-side
 é o único jeito que o SDK dele suporta.
+
+**Lado servidor** (`mcp_server.py` + `mcp_code_mode.py`): `serve_mcp` (stdio ou
+HTTP), `build_mcp_server` (o `Server` low-level) e `build_mcp_app` (Starlette
+ASGI, streamable-HTTP). Os três aceitam os mesmos parâmetros e repassam para o
+`build_mcp_server` — **parâmetro novo entra nos três** (e nas duas chamadas internas).
+Usuário real: o `egestormcp` (`/Volumes/SSD_EXT/www/egestor-mcp`), que roda no painel
+do jangada-cloud-mcp. O que cada versão trouxe e por quê:
+- **1.10.1** — `build_mcp_app` cria um `StreamableHTTPSessionManager` **por ciclo de
+  lifespan** (o `run()` dele só aceita uma chamada; o Mangum na Lambda dispara
+  startup+shutdown a cada invocação). `test_build_mcp_app_lifespan_reentrante`.
+- **1.10.2** — `title`/`version`/`website_url`/`icons` no `serverInfo` (`_identidade`
+  filtra pelo que o `Server` instalado aceita: o `mcp` 1.x não tem `title`).
+- **1.10.3** — `tool_filter=`: função sem argumentos, chamada **a cada requisição**,
+  que devolve os nomes liberados (`None` = todos). Permissão por usuário num servidor
+  HTTP compartilhado: o middleware do app põe o perfil num `ContextVar` (só funciona
+  com `stateless=True`, em que cada requisição roda no próprio contexto).
+- **1.10.4** — `Tool.annotations` (`readOnlyHint`/`destructiveHint`/...) vai no
+  `tools/list`; Claude e ChatGPT pedem confirmação ao usuário pelas que alteram dados.
+  `CodeMode(direct=[...])`: essas tools ficam **fora do sandbox**, como tools comuns —
+  é o que dá humano no circuito, porque chamadas dentro de um `execute` já aprovado
+  não passam por confirmação. `CodeMode(execute_annotations=...)`; `search`/`get_schema`
+  saem como só leitura. O `tool_filter` vale para as `direct` (as meta ficam sempre).
+- **1.10.5** — `tool_description=`: `(nome, descrição) -> descrição | None` por
+  requisição, no `tools/list` e no `search`/`get_schema` (instruções por tenant).
+Invariantes do Code Mode: o filtro/descrição agem **dentro** das meta-ferramentas
+(`_visiveis()` em `CodeMode.wrap`), e o `call_tool` do sandbox só chama o que está
+visível. Elicitation não serve para confirmação num servidor stateless com
+`json_response=True` (não há canal para o servidor perguntar ao cliente no meio da
+chamada) — por isso o caminho é anotação + `direct`.
 
 ## Agentes e times (agents.py)
 
@@ -362,6 +391,18 @@ os testes passam. Fluxo típico:
 git commit -am "release: vX.Y.Z" && git push
 git tag vX.Y.Z && git push origin vX.Y.Z   # dispara o publish
 ```
+
+Depois de publicar:
+- **O PyPI demora a propagar.** Por alguns minutos o pip (inclusive dentro de um
+  `docker build`) pode ver o índice antigo e falhar com "No matching distribution".
+  Espere a versão aparecer em `https://pypi.org/simple/jangada-ai/` (no uv, `--refresh`).
+- **Painel jangada-cloud-mcp:** os servidores hospedados rodam com a versão **fixada na
+  imagem do runner** (`/Volumes/SSD_EXT/lib-ai/jangada-cloud-mcp-backend/runner/requirements.txt`),
+  não com a do app do usuário. Para eles usarem a versão nova: fixar lá, rodar
+  `runner/build-and-push.sh <versão da imagem>`, trocar `RUNNER_IMAGE_URI` no `.env` do
+  backend e fazer `serverless deploy` (com o `.env` carregado: `set -a && . ./.env && set +a`).
+- Num app que dependa de um recurso ainda não publicado, desenvolva com
+  `pip install -e /Volumes/SSD_EXT/lib-ai/jangada` e volte para a versão do PyPI antes do deploy.
 
 ## Deploy dos sites (LP, docs, dashboard)
 
