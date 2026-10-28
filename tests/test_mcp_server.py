@@ -113,3 +113,37 @@ def test_build_mcp_server_sem_identidade_continua_igual():
 
     opts = build_mcp_server("x", tools=[soma]).create_initialization_options()
     assert opts.server_name == "x" and not opts.icons
+
+
+def test_build_mcp_app_tool_filter_por_requisicao():
+    """`tool_filter` é consultado a cada chamada: a tool fora da lista some do
+    tools/list e responde como desconhecida no tools/call (permissão por usuário)."""
+    pytest.importorskip("mcp")
+    pytest.importorskip("starlette")
+    pytest.importorskip("httpx")
+    from starlette.testclient import TestClient
+
+    def dobro(x: int) -> int:
+        "Dobra."
+        return 2 * x
+
+    permitidas: dict = {"nomes": None}
+    app = __import__("jangada_ai").build_mcp_app(
+        "t", tools=[soma, dobro], path="/mcp", json_response=True, stateless=True,
+        tool_filter=lambda: permitidas["nomes"])
+    headers = {"accept": "application/json, text/event-stream"}
+
+    def rpc(client, method, params=None):
+        body = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}}
+        return client.post("/mcp/", json=body, headers=headers).json()["result"]
+
+    with TestClient(app) as client:
+        assert {t["name"] for t in rpc(client, "tools/list")["tools"]} == {"soma", "dobro"}
+        permitidas["nomes"] = ["dobro"]
+        assert [t["name"] for t in rpc(client, "tools/list")["tools"]] == ["dobro"]
+        r = rpc(client, "tools/call", {"name": "soma", "arguments": {"a": 1, "b": 2}})
+        assert r["isError"] and "desconhecida" in r["content"][0]["text"]
+        r = rpc(client, "tools/call", {"name": "dobro", "arguments": {"x": 4}})
+        assert not r.get("isError") and r["content"][0]["text"] == "8"
+        permitidas["nomes"] = []
+        assert rpc(client, "tools/list")["tools"] == []

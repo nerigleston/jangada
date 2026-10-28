@@ -8,6 +8,20 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.10.3] — 2026-10-28
+
+### Adicionado
+- **`tool_filter=` em `serve_mcp`/`build_mcp_server`/`build_mcp_app`**: função sem
+  argumentos chamada a cada requisição que devolve os nomes das tools liberadas (ou
+  `None` para todas). Serve para permissões por usuário/tenant num servidor HTTP
+  compartilhado: o middleware põe as permissões num `ContextVar` e o filtro as lê.
+  A tool fora da lista some do `tools/list` e responde como desconhecida no
+  `tools/call`. No Code Mode as meta-ferramentas continuam visíveis e o filtro vale
+  dentro delas (`search`, `get_schema` e o `call_tool` do sandbox).
+  `CodeMode.wrap` ganhou o mesmo `tool_filter=` (keyword, opcional).
+  Testes: `test_build_mcp_app_tool_filter_por_requisicao`,
+  `test_tool_filter_esconde_e_bloqueia_no_sandbox`.
+
 ## [1.10.2] — 2026-10-27
 
 ### Adicionado

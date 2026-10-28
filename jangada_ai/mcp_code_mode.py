@@ -161,19 +161,30 @@ class CodeMode:
         specs: list[Tool],
         funcs: dict[str, Callable[..., Any]],
         executar: Callable[[Callable[..., Any], dict | None], Any],
+        *,
+        tool_filter: Callable[[], Any] | None = None,
     ) -> tuple[list[Tool], dict[str, Callable[..., Any]]]:
         """Troca o catálogo real pelas meta-ferramentas. `executar(fn, args)` é
-        quem roda a tool de verdade (o mesmo do servidor: sync vai pra thread)."""
+        quem roda a tool de verdade (o mesmo do servidor: sync vai pra thread).
+        `tool_filter()` (por chamada) devolve os nomes liberados ou `None` (todos)."""
         try:
             import pydantic_monty  # noqa: F401  (lazy; falha cedo, no build)
         except ImportError as exc:
             raise ImportError('Code Mode requer: pip install "jangada-ai[code-mode]"') from exc
 
-        by_name = {s.name: s for s in specs}
+        todas = list(specs)
         limits, limite_busca = dict(self.limits), self.search_limit
+
+        def _visiveis() -> list[Tool]:
+            nomes = tool_filter() if tool_filter is not None else None
+            if nomes is None:
+                return todas
+            nomes = set(nomes)
+            return [s for s in todas if s.name in nomes]
 
         async def search(query: str, limit: int | None = None, detail: Detail = "brief") -> str:
             """Procura ferramentas do servidor por texto (nome/descrição). Comece aqui; depois use get_schema e execute."""
+            specs = _visiveis()
             scores = _bm25(query, [f"{s.name} {s.description}" for s in specs])
             ranked = [s for sc, s in sorted(zip(scores, specs), key=lambda p: -p[0]) if sc > 0]
             achados = ranked[: limit or limite_busca]
@@ -184,6 +195,7 @@ class CodeMode:
 
         async def get_schema(tool_names: list[str], detail: Detail = "detailed") -> str:
             """Parâmetros (nomes, tipos, obrigatórios, padrões) das ferramentas informadas."""
+            by_name = {s.name: s for s in _visiveis()}
             partes = []
             for nome in tool_names:
                 s = by_name.get(nome)
@@ -191,7 +203,7 @@ class CodeMode:
             return "\n\n".join(partes)
 
         async def call_tool(name: str, params: dict | None = None) -> Any:
-            fn = funcs.get(name)
+            fn = funcs.get(name) if any(s.name == name for s in _visiveis()) else None
             if fn is None:
                 raise ValueError(f"ferramenta desconhecida: {name}")
             out = await executar(fn, params)

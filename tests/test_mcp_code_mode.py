@@ -174,6 +174,24 @@ async def test_execute_sem_retorno():
     assert "sem retorno" in await funcs["execute"]("x = 1")
 
 
+async def test_tool_filter_esconde_e_bloqueia_no_sandbox():
+    pytest.importorskip("pydantic_monty")
+    from contextvars import ContextVar
+
+    liberadas: ContextVar = ContextVar("liberadas", default=None)
+    specs, funcs = _collect(TOOLS, None)
+    _, funcs = CodeMode().wrap(specs, funcs, _executar, tool_filter=liberadas.get)
+    assert "listar_pedidos" in await funcs["search"]("pedidos do cliente")
+
+    liberadas.set(["somar", "buscar_cliente"])
+    out = await funcs["search"]("pedidos do cliente")
+    assert "listar_pedidos" not in out and "de 2" in out
+    assert "listar_pedidos: ferramenta desconhecida" in await funcs["get_schema"](["listar_pedidos"])
+    assert "3" in await funcs["execute"]("await call_tool('somar', {'a': 1, 'b': 2})")
+    with pytest.raises(RuntimeError, match="ferramenta desconhecida"):
+        await funcs["execute"]("await call_tool('listar_pedidos', {'cliente_id': 1})")
+
+
 def test_build_mcp_server_com_code_mode():
     pytest.importorskip("mcp")
     pytest.importorskip("pydantic_monty")

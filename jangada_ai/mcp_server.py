@@ -129,9 +129,18 @@ def _identidade(server_cls: Any, *, title: str | None, version: str | None,
     return saida
 
 
+def _permitidas(tool_filter: Callable[[], Any] | None) -> set[str] | None:
+    """Nomes liberados nesta requisição (`None` = todos)."""
+    if tool_filter is None:
+        return None
+    nomes = tool_filter()
+    return None if nomes is None else set(nomes)
+
+
 def build_mcp_server(name: str = "jangada", *, tools: list[Any] | None = None, agent: Any = None,
                      code_mode: Any = False, title: str | None = None, version: str | None = None,
-                     website_url: str | None = None, icons: list[Any] | None = None):
+                     website_url: str | None = None, icons: list[Any] | None = None,
+                     tool_filter: Callable[[], Any] | None = None):
     """Monta (sem rodar) um `Server` MCP que expõe as `tools`/`agent`. Útil para
     plugar num runner próprio. Use `serve_mcp(...)` para rodar direto (stdio).
 
@@ -140,7 +149,14 @@ def build_mcp_server(name: str = "jangada", *, tools: list[Any] | None = None, a
 
     `title`/`version`/`website_url`/`icons` vão no `serverInfo` do handshake — é
     de onde clientes como o Claude tiram o nome bonito e o ícone do conector.
-    `icons`: lista de URLs ou de dicts `{"src", "mimeType", "sizes"}`."""
+    `icons`: lista de URLs ou de dicts `{"src", "mimeType", "sizes"}`.
+
+    `tool_filter`: função sem argumentos chamada a cada `tools/list` e `tools/call`
+    que devolve os nomes das tools liberadas (ou `None` para todas) — permissões
+    por usuário/tenant, lidas de um `ContextVar` posto pelo middleware HTTP. Uma
+    tool fora da lista some da listagem e responde como desconhecida. No Code Mode
+    o filtro vale para o `search`, o `get_schema` e o `call_tool` do sandbox; as
+    meta-ferramentas continuam visíveis."""
     try:
         from mcp.server.lowlevel import Server  # lazy (extra [mcp])
         import mcp.types as mt
@@ -150,16 +166,19 @@ def build_mcp_server(name: str = "jangada", *, tools: list[Any] | None = None, a
     specs, funcs = _collect(tools, agent)
     cm = as_code_mode(code_mode)
     if cm is not None:
-        specs, funcs = cm.wrap(specs, funcs, _executar)
+        specs, funcs = cm.wrap(specs, funcs, _executar, tool_filter=tool_filter)
+        tool_filter = None  # as meta-ferramentas ficam sempre; o filtro age dentro delas
 
     def _tools() -> list[Any]:
+        ok = _permitidas(tool_filter)
         return [
             mt.Tool(name=s.name, description=s.description, inputSchema=s.parameters)
-            for s in specs
+            for s in specs if ok is None or s.name in ok
         ]
 
     async def _run_tool(tool_name: str, arguments: dict | None) -> list[Any]:
-        fn = funcs.get(tool_name)
+        ok = _permitidas(tool_filter)
+        fn = funcs.get(tool_name) if ok is None or tool_name in ok else None
         if fn is None:
             raise ValueError(f"ferramenta desconhecida: {tool_name}")
         out = await _executar(fn, arguments)
@@ -242,6 +261,7 @@ def build_mcp_app(
     version: str | None = None,
     website_url: str | None = None,
     icons: list[Any] | None = None,
+    tool_filter: Callable[[], Any] | None = None,
     path: str = "/mcp",
     json_response: bool = True,
     stateless: bool = False,
@@ -279,7 +299,8 @@ def build_mcp_app(
         )
 
     server = build_mcp_server(name, tools=tools, agent=agent, code_mode=code_mode,
-                              title=title, version=version, website_url=website_url, icons=icons)
+                              title=title, version=version, website_url=website_url, icons=icons,
+                              tool_filter=tool_filter)
     security = _security(security_settings, allowed_hosts, allowed_origins)
 
     # O `StreamableHTTPSessionManager.run()` só aceita UMA chamada por instância.
@@ -321,6 +342,7 @@ def serve_mcp(
     version: str | None = None,
     website_url: str | None = None,
     icons: list[Any] | None = None,
+    tool_filter: Callable[[], Any] | None = None,
     transport: str = "stdio",
     host: str = "127.0.0.1",
     port: int = 8000,
@@ -346,7 +368,8 @@ def serve_mcp(
         from mcp.server.stdio import stdio_server
 
         server = build_mcp_server(name, tools=tools, agent=agent, code_mode=code_mode,
-                              title=title, version=version, website_url=website_url, icons=icons)
+                              title=title, version=version, website_url=website_url, icons=icons,
+                              tool_filter=tool_filter)
 
         async def _run() -> None:
             async with stdio_server() as (read, write):
@@ -361,7 +384,7 @@ def serve_mcp(
         app = build_mcp_app(
             name, tools=tools, agent=agent, code_mode=code_mode, path=path, auth_token=auth_token,
             title=title, version=version, website_url=website_url, icons=icons,
-            security_settings=security_settings, allowed_hosts=allowed_hosts,
+            tool_filter=tool_filter, security_settings=security_settings, allowed_hosts=allowed_hosts,
             allowed_origins=allowed_origins,
         )
         uvicorn.run(app, host=host, port=port)
