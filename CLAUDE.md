@@ -226,6 +226,16 @@ visível. Elicitation não serve para confirmação num servidor stateless com
 `json_response=True` (não há canal para o servidor perguntar ao cliente no meio da
 chamada) — por isso o caminho é anotação + `direct`.
 
+O `build_mcp_app` **não** traz OAuth nem CORS: quem usa OAuth (o egestormcp) monta
+o próprio middleware em volta do app. O que o ChatGPT exige disso, aprendido ao
+conectá-lo ao egestormcp (out/2026): responder o preflight `OPTIONS` do `/mcp`
+**sem pedir token** e expor `WWW-Authenticate` no CORS (a tela "Add custom MCP server"
+roda no navegador); servir o metadata do recurso (RFC 9728) **no host do MCP**, porque
+ele não segue o `resource_metadata` do 401 como o Claude faz; e, no CIMD, aceitar o
+documento dele, que prefere `private_key_jwt` mas lista `none`. O `auth_token=` do
+`_bearer_guard` também devolve 401 no `OPTIONS`: se um dia um cliente de navegador
+precisar dele, o preflight tem de passar antes da checagem.
+
 ## Agentes e times (agents.py)
 
 Camada de orquestração multi-agente **composta** sobre o resto da lib (não há
