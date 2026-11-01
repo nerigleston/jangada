@@ -191,6 +191,7 @@ def _oa_chunks():
 
 
 def test_openai_stream_events_monta_tools_e_usage_sync_e_async():
+    pytest.importorskip("openai")  # job "min" do CI roda sem os SDKs
     from jangada_ai.providers.openai_compat import OpenAIProvider
 
     sent = []
