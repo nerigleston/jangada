@@ -64,8 +64,19 @@ O `MCPClient` cobre todos os primitivos, não só tools:
   que sim; versão instalada ainda tipa `AnyUrl`).
 
 - [ ] **Anthropic** — Messages API, param `mcp_servers` + `MCPToolset` no `tools`.
-  ⚠️ **Header beta**: hoje `anthropic-beta: mcp-client-2025-11-20` (era
-  `2025-04-04`). Conferir a versão atual! https://docs.claude.com/en/docs/agents-and-tools/mcp-connector
+  ⚠️ **Header beta**: a lib manda `anthropic-beta: mcp-client-2025-11-20` (era
+  `2025-04-04`, **deprecado**). Conferir a versão atual! https://docs.claude.com/en/docs/agents-and-tools/mcp-connector
+  - ⭐ **2026-11-01**: o doc oficial agora lista DOIS headers válidos —
+    `mcp-client-2026-09-15, mcp-client-2025-11-20`. O `2025-11-20` que a lib usa
+    **continua válido** (não deprecado), então o adapter **não quebra**. O novo
+    `2026-09-15` é **superset** do `2025-11-20` (*"It includes everything
+    `mcp-client-2025-11-20` does, so send it in place of that header"*) e só
+    **adiciona** o recurso opcional de **fixar a lista de tools do server**
+    (`mcp_tool_listing` na resposta + `tools` pinado no `mcp_toolset`). Adotar o
+    novo header = **feature**, não fix: exige reenviar os blocos `mcp_tool_listing`
+    intactos no histórico (igual ao invariante de reenvio das nativas). Deixado
+    como PENDÊNCIA (precisa teste contra server MCP real). Fonte:
+    platform.claude.com/docs/en/agents-and-tools/mcp-connector.
 - [ ] **OpenAI** — **Responses API** `tools=[{type:"mcp", server_url, server_label,
   require_approval, headers}]` (NÃO é `chat.completions`). https://platform.openai.com/docs/guides/tools-connectors-mcp
 - [ ] **Groq** — Responses API compatível com a da OpenAI (beta). https://console.groq.com/docs/tool-use/remote-mcp
@@ -345,3 +356,17 @@ tentativa + 4 reaproveitando o cache). Corrigido: o timestamp cacheado agora
 de reconexão) e `test_conexao_inicial_lenta_ainda_usa_cooldown_com_chamadas_concorrentes`
 (caminho da 1ª conexão) — ambos verificados falhando (`5 == 1`) contra o
 código da 1.8.7 antes do fix._
+
+_Última verificação: 2026-11-01 (manutenção diária; **Context7 indisponível** →
+introspecção dos SDKs latest + WebFetch doc oficial). **Sem mudança de código**
+no adapter MCP. Achado de doc (registrado na checklist acima e no
+`maintenance/CLAUDE.md`): o doc oficial do MCP connector da Anthropic agora lista
+DOIS headers beta válidos — `mcp-client-2026-09-15` e `mcp-client-2025-11-20`. O
+`2025-11-20` que a lib envia **continua aceito** (não deprecado; só o `2025-04-04`
+está deprecado) → nada quebra. O `2026-09-15` é superset (adiciona pin opcional da
+lista de tools via blocos `mcp_tool_listing`); adotá-lo é feature, não fix →
+PENDÊNCIA (exige reenvio dos blocos + teste contra server MCP real). SDKs latest
+na venv: anthropic 2.3.0, openai 3.42.0, google-genai 2.34.0, groq 1.7.0,
+mistralai 3.6.0 (import via `mistralai.client.Mistral` — fallback que a lib já
+trata), mcp 2.3.0, ollama 0.6.3, boto3 1.43.123. Suíte: 1025 passed, 2 skipped.
+Fonte: platform.claude.com/docs/en/agents-and-tools/mcp-connector._

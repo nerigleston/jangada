@@ -100,8 +100,12 @@ verificar na web/context7 → alterar código → rodar `tests/test_<feature>.py
 
 ### Anthropic (`providers/anthropic.py`)
 - MCP remoto via Messages API: `mcp_servers` + `MCPToolset` no `tools`, **header
-  beta** `anthropic-beta: mcp-client-2025-11-20` (⚠️ MUDOU de `2025-04-04` —
-  reconfirmar sempre). Mandamos via `extra_headers`/`extra_body` (robusto a versão).
+  beta** `anthropic-beta: mcp-client-2025-11-20` (⚠️ MUDOU de `2025-04-04`, hoje
+  deprecado — reconfirmar sempre). Mandamos via `extra_headers`/`extra_body`
+  (robusto a versão). ⭐ **2026-11-01**: o doc oficial agora lista `2026-09-15`
+  **e** `2025-11-20` como válidos; o `2025-11-20` da lib segue aceito (não quebra).
+  O `2026-09-15` é superset (adiciona pin da lista de tools, `mcp_tool_listing`) —
+  migração = feature, deixada como pendência. Ver `maintenance/mcp.md`.
 - Sem `seed`. `max_tokens` obrigatório.
 
 ### Capacidades por provider (reconfirmar)
