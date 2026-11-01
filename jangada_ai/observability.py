@@ -92,6 +92,13 @@ _current_group: ContextVar[dict[str, Any] | None] = ContextVar(
     "jangada_obs_group", default=None
 )
 
+# Credenciais do escopo — quando ativas (via `observability_session(api_key=...)`),
+# valem no lugar das variáveis de ambiente. Permite uma chave por tenant no mesmo
+# processo (ex.: SaaS multiempresa), sem mexer em `os.environ`.
+_current_creds: ContextVar[dict[str, str] | None] = ContextVar(
+    "jangada_obs_creds", default=None
+)
+
 # Prompt (registry) atual — quando ativo (via PromptVersion.use()), as chamadas
 # registram qual prompt/versão as gerou.
 _current_prompt: ContextVar[dict[str, Any] | None] = ContextVar(
@@ -121,12 +128,22 @@ def observability_session(
     user_id: str | None = None,
     session_id: str | None = None,
     metadata: dict[str, Any] | None = None,
+    api_key: str | None = None,
+    endpoint: str | None = None,
 ) -> Iterator[str]:
     """Agrupa as chamadas de LLM feitas dentro do `with` num mesmo trace (lote).
 
     Gera (ou reutiliza, via `id`) um identificador de lote; cada chamada continua
     sendo enviada na hora, mas todas compartilham esse id e o backend as agrupa.
     Devolve o id do lote.
+
+    `api_key` (e, opcional, `endpoint`) trocam as credenciais só dentro do `with`:
+    as chamadas vão para o projeto dessa chave, mesmo sem
+    ``JANGADA_OBSERVABILITY=true`` no ambiente — passar a chave já é a intenção de
+    enviar. É o caminho para multi-tenant (uma chave por empresa no mesmo
+    processo); vale para threads/tasks que herdam o contexto. Sem `api_key`, um
+    `with` interno herda as credenciais do externo. `endpoint` sem `api_key` é
+    ignorado.
     """
     group = {
         "id": id or str(uuid.uuid4()),
@@ -135,11 +152,19 @@ def observability_session(
         "sessionId": session_id,
         "metadata": metadata,
     }
+    creds_token = None
+    if api_key:
+        creds: dict[str, str] = {"api_key": api_key}
+        if endpoint:
+            creds["endpoint"] = endpoint
+        creds_token = _current_creds.set(creds)
     token = _current_group.set(group)
     try:
         yield group["id"]
     finally:
         _current_group.reset(token)
+        if creds_token is not None:
+            _current_creds.reset(creds_token)
 
 
 def detect_capabilities(
@@ -183,15 +208,17 @@ def _endpoint_seguro(endpoint: str) -> bool:
 _avisou_endpoint: set[str] = set()
 
 
-def _endpoint_configurado() -> str | None:
-    """Endpoint da env (ou o padrão), ou `None` se o esquema não for seguro."""
-    endpoint = (os.getenv("JANGADA_OBSERVABILITY_ENDPOINT") or DEFAULT_ENDPOINT).strip()
+def _endpoint_configurado(override: str | None = None) -> str | None:
+    """Endpoint do escopo/env (ou o padrão), ou `None` se o esquema não for seguro."""
+    endpoint = (
+        override or os.getenv("JANGADA_OBSERVABILITY_ENDPOINT") or DEFAULT_ENDPOINT
+    ).strip()
     if _endpoint_seguro(endpoint):
         return endpoint.rstrip("/")
     if endpoint not in _avisou_endpoint:
         _avisou_endpoint.add(endpoint)
         _log.warning(
-            "[jangada.observability] JANGADA_OBSERVABILITY_ENDPOINT=%r recusado: use "
+            "[jangada.observability] endpoint %r recusado: use "
             "https:// (http:// só para localhost). Observabilidade desligada.", endpoint,
         )
     return None
@@ -251,8 +278,13 @@ def auto_observability() -> _Reporter | None:
     token em ``JANGADA_OBSERVABILITY_API_KEY`` (alias: ``..._TOKEN``). O endpoint
     vem de ``JANGADA_OBSERVABILITY_ENDPOINT`` (padrão da plataforma) e precisa ser
     ``https://`` (``http://`` só em localhost) — senão fica desligado. Lido a cada
-    chamada (barato) para refletir mudanças no ambiente.
+    chamada (barato) para refletir mudanças no ambiente. Dentro de um
+    ``observability_session(api_key=...)`` valem as credenciais do escopo.
     """
+    creds = _current_creds.get()
+    if creds:  # observability_session(api_key=...) vence o ambiente
+        endpoint = _endpoint_configurado(creds.get("endpoint"))
+        return _Reporter(creds["api_key"], endpoint) if endpoint else None
     flag = os.getenv("JANGADA_OBSERVABILITY", "").strip().lower()
     token = os.getenv("JANGADA_OBSERVABILITY_API_KEY") or os.getenv("JANGADA_OBSERVABILITY_TOKEN")
     if flag not in _TRUTHY or not token:
@@ -270,30 +302,41 @@ def feedback(
     name: str = "thumbs",
     comment: str | None = None,
     timeout: float = 5.0,
+    api_key: str | None = None,
+    endpoint: str | None = None,
 ) -> bool:
     """Envia feedback de produção para um trace. Best-effort (nunca levanta).
 
     Use o id do trace no SDK — o devolvido por ``observability_session`` (ou o id
     do lote). 👍/👎 em escala numérica: ``value=1`` (positivo) / ``value=-1`` ou
-    ``0`` (negativo). Requer ``JANGADA_OBSERVABILITY_API_KEY``; devolve ``True`` se
-    enviou, ``False`` se faltou chave/deu erro de rede (não derruba a app).
+    ``0`` (negativo). Usa `api_key`/`endpoint` se passados; senão as credenciais
+    do ``observability_session`` ativo; senão ``JANGADA_OBSERVABILITY_API_KEY``.
+    Devolve ``True`` se enviou, ``False`` se faltou chave/deu erro de rede (não
+    derruba a app). Em multi-tenant, passe a chave do tenant dono do trace.
 
         with observability_session() as tid:
             resp = llm.complete("...")
         # mais tarde, quando o usuário avaliar:
         feedback(tid, 1, comment="resolveu meu problema")
     """
-    token = os.getenv("JANGADA_OBSERVABILITY_API_KEY") or os.getenv("JANGADA_OBSERVABILITY_TOKEN")
+    creds = _current_creds.get() or {}
+    if api_key:
+        creds = {"api_key": api_key, **({"endpoint": endpoint} if endpoint else {})}
+    token = (
+        creds.get("api_key")
+        or os.getenv("JANGADA_OBSERVABILITY_API_KEY")
+        or os.getenv("JANGADA_OBSERVABILITY_TOKEN")
+    )
     if not token:
         return False
-    endpoint = _endpoint_configurado()
-    if endpoint is None:
+    url = _endpoint_configurado(creds.get("endpoint"))
+    if url is None:
         return False
     payload: dict[str, Any] = {"traceId": trace_id, "name": name, "value": float(value)}
     if comment:
         payload["comment"] = comment
     req = urllib.request.Request(
-        f"{endpoint}/v1/feedback",
+        f"{url}/v1/feedback",
         data=json.dumps(payload).encode("utf-8"),
         headers={"content-type": "application/json", "x-api-key": token},
         method="POST",

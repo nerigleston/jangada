@@ -51,7 +51,7 @@
   manager, `contextvars`) marca o escopo; `_build_observation` grava
   `promptName`/`promptVersion` na observation ("qual prompt gerou isso"). É o que
   `PromptVersion.use()` (prompts.py) usa. Ver `maintenance/prompts.md`.
-- [ ] **Feedback**: `feedback(trace_id, value, *, name="thumbs", comment=None)`
+- [ ] **Feedback**: `feedback(trace_id, value, *, name="thumbs", comment=None, api_key=None, endpoint=None)`
   (⚠️ ordem: `value` é posicional; `name` é **keyword-only** com default `"thumbs"`)
   faz `POST {endpoint}/v1/feedback` `{traceId, name, value, comment?}` (best-effort,
   não levanta). Manter o shape em sincronia com o backend.
@@ -76,6 +76,13 @@
   `status="ERROR"` e o texto do erro no campo `error` (nunca a chave de API). Plugado
   no `client.py` (`_report_error` em `_run`/`_arun`). Cache hit e o judge de
   guardrails (`_guarding`) continuam pulados.
+- **Credenciais por escopo (1.11.0)**: `observability_session(api_key=, endpoint=)`
+  põe `{api_key, endpoint?}` no `ContextVar` `_current_creds`; `auto_observability()`
+  e `feedback()` consultam esse escopo **antes** do ambiente (e ligam sem a flag
+  `JANGADA_OBSERVABILITY`). O `_Reporter` é criado no enqueue com a chave do escopo,
+  então o worker em background não depende do contexto. Testes de mistura entre
+  tenants interceptam `_enqueue` (não a fila: outro teste troca `_queue` e deixa
+  workers presos nela).
 - `capabilities` é normalizado (minúsculas, dedupe) e `tools` derivado das tool
   calls. Catálogo conhecido em `observability.KNOWN_CAPABILITIES`.
 

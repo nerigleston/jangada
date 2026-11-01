@@ -8,6 +8,18 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.11.0] — 2026-10-31
+
+### Adicionado
+- **Observabilidade multi-tenant**: `observability_session(api_key=..., endpoint=...)`
+  troca as credenciais só dentro do `with` (via `ContextVar`) — uma chave de projeto
+  por empresa no mesmo processo, sem mexer em `os.environ`. Com `api_key` no escopo a
+  observabilidade liga mesmo sem `JANGADA_OBSERVABILITY=true`; threads/tasks
+  concorrentes não se misturam e um `with` interno herda a chave do externo.
+  `feedback()` ganhou `api_key=`/`endpoint=` e usa as credenciais do escopo.
+  Exemplo: `examples/observability_multitenant_example.py`. Testes sync e async em
+  `tests/test_observability_auto.py`.
+
 ## [1.10.5] — 2026-10-28
 
 ### Adicionado

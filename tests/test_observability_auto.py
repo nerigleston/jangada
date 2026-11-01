@@ -280,3 +280,130 @@ def test_sem_env_nao_envia_nada(monkeypatch):
     llm = LLM("fake", "fake-model")
     # não deve levantar nem tentar enviar (auto_observability -> None)
     assert llm.complete("oi").text == "ok"
+
+
+# ---- credenciais por escopo (multi-tenant) ----
+
+class _KeyCapture:
+    """Captura o que iria para a fila: (api_key, endpoint, payload) do reporter.
+
+    Intercepta `_enqueue` (e não a fila) para não depender do estado global dos
+    workers, que outros testes manipulam."""
+
+    def __init__(self, monkeypatch):
+        self.sent = []
+        cap = self
+
+        def enqueue(client, payload):
+            cap.sent.append((client.api_key, client.endpoint, payload))
+            return True
+
+        monkeypatch.setattr(obs_mod, "_enqueue", enqueue)
+
+
+def _sem_env(monkeypatch):
+    for k in ("JANGADA_OBSERVABILITY", "JANGADA_OBSERVABILITY_API_KEY",
+              "JANGADA_OBSERVABILITY_TOKEN", "JANGADA_OBSERVABILITY_ENDPOINT"):
+        monkeypatch.delenv(k, raising=False)
+
+
+def test_session_com_api_key_liga_sem_env(monkeypatch):
+    _sem_env(monkeypatch)
+    assert obs_mod.auto_observability() is None
+    with observability_session(api_key="lobs_empresa_a"):
+        rep = obs_mod.auto_observability()
+        assert rep is not None and rep.api_key == "lobs_empresa_a"
+        assert rep.endpoint == obs_mod.DEFAULT_ENDPOINT.rstrip("/")
+    assert obs_mod.auto_observability() is None  # fora do with, volta ao ambiente
+
+
+def test_session_api_key_vence_o_ambiente(monkeypatch):
+    monkeypatch.setenv("JANGADA_OBSERVABILITY", "true")
+    monkeypatch.setenv("JANGADA_OBSERVABILITY_API_KEY", "lobs_global")
+    with observability_session(api_key="lobs_tenant", endpoint="https://obs.exemplo.com/"):
+        rep = obs_mod.auto_observability()
+        assert rep.api_key == "lobs_tenant"
+        assert rep.endpoint == "https://obs.exemplo.com"
+    assert obs_mod.auto_observability().api_key == "lobs_global"
+
+
+def test_session_endpoint_inseguro_desliga(monkeypatch):
+    _sem_env(monkeypatch)
+    with observability_session(api_key="lobs_x", endpoint="http://obs.exemplo.com"):
+        assert obs_mod.auto_observability() is None
+
+
+def test_session_interna_herda_credenciais(monkeypatch):
+    _sem_env(monkeypatch)
+    with observability_session(api_key="lobs_a"):
+        with observability_session(name="interno"):
+            assert obs_mod.auto_observability().api_key == "lobs_a"
+        with observability_session(api_key="lobs_b"):
+            assert obs_mod.auto_observability().api_key == "lobs_b"
+        assert obs_mod.auto_observability().api_key == "lobs_a"
+
+
+def test_complete_envia_com_a_chave_de_cada_tenant(monkeypatch):
+    _sem_env(monkeypatch)
+    cap = _KeyCapture(monkeypatch)
+    llm = LLM("fake", "fake-model")
+    with observability_session(api_key="lobs_a", user_id="ana"):
+        llm.complete("a")
+    with observability_session(api_key="lobs_b", user_id="bia"):
+        llm.complete("b")
+    _wait(lambda: len(cap.sent) == 2)
+    por_chave = {k: p["trace"]["userId"] for k, _, p in cap.sent}
+    assert por_chave == {"lobs_a": "ana", "lobs_b": "bia"}
+
+
+def test_acomplete_concorrente_nao_mistura_tenants(monkeypatch):
+    import asyncio
+
+    _sem_env(monkeypatch)
+    cap = _KeyCapture(monkeypatch)
+    llm = LLM("fake", "fake-model")
+
+    async def tenant(key, user):
+        with observability_session(api_key=key, user_id=user):
+            await asyncio.sleep(0)
+            await llm.acomplete(user)
+            await asyncio.sleep(0)
+            await llm.acomplete(user)
+
+    async def main():
+        await asyncio.gather(tenant("lobs_a", "ana"), tenant("lobs_b", "bia"))
+
+    asyncio.run(main())
+    _wait(lambda: len(cap.sent) == 4)
+    assert len(cap.sent) == 4
+    for key, _, payload in cap.sent:
+        assert {"lobs_a": "ana", "lobs_b": "bia"}[key] == payload["trace"]["userId"]
+
+
+def test_feedback_usa_chave_explicita_e_do_escopo(monkeypatch):
+    _sem_env(monkeypatch)
+    keys = []
+
+    class _Resp:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self):
+            return b""
+
+    def fake_urlopen(req, timeout=None):
+        keys.append((req.headers.get("X-api-key"), req.full_url))
+        return _Resp()
+
+    monkeypatch.setattr(obs_mod.urllib.request, "urlopen", fake_urlopen)
+    assert obs_mod.feedback("t1", 1) is False  # sem chave nenhuma
+    assert obs_mod.feedback("t1", 1, api_key="lobs_x", endpoint="https://o.exemplo.com") is True
+    with observability_session(api_key="lobs_escopo"):
+        assert obs_mod.feedback("t2", -1) is True
+    assert keys == [
+        ("lobs_x", "https://o.exemplo.com/v1/feedback"),
+        ("lobs_escopo", obs_mod.DEFAULT_ENDPOINT.rstrip("/") + "/v1/feedback"),
+    ]
