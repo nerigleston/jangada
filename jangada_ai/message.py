@@ -275,3 +275,17 @@ class OCRResult:
 
     def __str__(self) -> str:  # pragma: no cover
         return self.text
+
+
+@dataclass
+class StreamEvent:
+    """Evento de `stream_complete`/`astream_complete`.
+
+    - ``type="text"``: pedaço de texto da resposta (``text``), na ordem em que chega.
+    - ``type="done"``: fim; ``completion`` traz a resposta completa — texto,
+      ``tool_calls``, ``usage``, ``cost`` e ``finish_reason`` — igual à de ``complete``.
+    """
+
+    type: str
+    text: str = ""
+    completion: "Completion | None" = None

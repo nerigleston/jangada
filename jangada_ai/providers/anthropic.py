@@ -24,6 +24,7 @@ from ..message import (
     ToolCall,
     ToolCallPart,
     ToolResultPart,
+    StreamEvent,
 )
 from ..profiles import apply_profile
 from .base import Provider
@@ -558,6 +559,45 @@ class AnthropicProvider(Provider):
         except Exception as e:
             raise classify(e, self.name) from e
         return self._parse_tool(resp, schema)
+
+    # --- streaming com a Completion final (texto + tool_use + usage) ---
+    def stream_events(self, messages, **params) -> Iterator[StreamEvent]:
+        kw = self._kwargs(messages, params)
+        acum: list[Any] = []
+        usage_total: dict[str, Any] = {}
+        for _ in range(_MAX_PAUSE + 1):
+            try:
+                with self.client.messages.stream(**kw) as stream:
+                    for text in stream.text_stream:
+                        yield StreamEvent("text", text=text)
+                    resp = stream.get_final_message()
+            except Exception as e:
+                raise classify(e, self.name) from e
+            if getattr(resp, "stop_reason", None) != "pause_turn":
+                break
+            self._merge_pause(acum, resp, usage_total)
+            kw = {**kw, "messages": [*kw["messages"], {"role": "assistant",
+                  "content": [_dump_block(b) for b in resp.content]}]}
+        yield StreamEvent("done", completion=self._completion(self._final_after_pause(resp, acum, usage_total)))
+
+    async def astream_events(self, messages, **params) -> AsyncIterator[StreamEvent]:
+        kw = self._kwargs(messages, params)
+        acum: list[Any] = []
+        usage_total: dict[str, Any] = {}
+        for _ in range(_MAX_PAUSE + 1):
+            try:
+                async with self.aclient.messages.stream(**kw) as stream:
+                    async for text in stream.text_stream:
+                        yield StreamEvent("text", text=text)
+                    resp = await stream.get_final_message()
+            except Exception as e:
+                raise classify(e, self.name) from e
+            if getattr(resp, "stop_reason", None) != "pause_turn":
+                break
+            self._merge_pause(acum, resp, usage_total)
+            kw = {**kw, "messages": [*kw["messages"], {"role": "assistant",
+                  "content": [_dump_block(b) for b in resp.content]}]}
+        yield StreamEvent("done", completion=self._completion(self._final_after_pause(resp, acum, usage_total)))
 
     # --- streaming ---
     def stream(self, messages, **params) -> Iterator[str]:

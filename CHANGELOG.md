@@ -8,6 +8,20 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.12.0] — 2026-11-01
+
+### Adicionado
+- **`stream_complete()` / `astream_complete()`**: streaming para agentes com tools —
+  eventos `StreamEvent("text")` enquanto o modelo escreve e um `StreamEvent("done")`
+  com a `Completion` igual à de `complete` (`tool_calls`, `usage`, `cost`,
+  `finish_reason`). Streaming real em Anthropic (`messages.stream` +
+  `get_final_message`) e em OpenAI/Azure/DeepSeek (stream cru remontado pelo
+  `ChatCompletionStreamState` do SDK, sem exigir tools `strict`); nos demais, a chamada
+  normal entregue como um único pedaço — nunca perde custo nem tool call. Retry e
+  fallback antes do 1º evento; observabilidade com a capability `streaming`.
+  `Provider.stream_events`/`astream_events` com padrão na base. Exemplo:
+  `examples/stream_complete_example.py`; testes em `tests/test_stream_complete.py`.
+
 ## [1.11.0] — 2026-10-31
 
 ### Adicionado

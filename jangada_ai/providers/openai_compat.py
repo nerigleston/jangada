@@ -32,6 +32,7 @@ from ..message import (
     ToolCall,
     ToolCallPart,
     ToolResultPart,
+    StreamEvent,
 )
 from ..profiles import apply_profile
 from .base import Provider
@@ -860,6 +861,96 @@ class _OpenAICompatible(Provider):
             except Exception as e2:
                 raise classify(e2, self.name) from e2
         return self._finish_json_parse(resp, schema)
+
+    # --- streaming com a Completion final (texto + tool_calls + usage) ---
+    # O helper `chat.completions.stream()` do SDK exige tools `strict`; aqui o
+    # stream é o cru (`create(stream=True)`) e quem remonta a resposta final é o
+    # `ChatCompletionStreamState` do próprio SDK (sem essa exigência), que vira
+    # Completion pelo mesmo `_completion` do `complete`. Só vale onde o stream
+    # devolve usage (`supports_stream_usage`): sem usage, custo e cota sumiriam —
+    # nesses (e na Responses API) fica o padrão da base (chamada normal).
+    def _streams_completion(self, params) -> bool:
+        return self.supports_stream_usage and not self._use_responses(params)
+
+    def stream_events(self, messages, **params) -> Iterator[StreamEvent]:
+        if not self._streams_completion(params):
+            yield from super().stream_events(messages, **params)
+            return
+        from openai.lib.streaming.chat import ChatCompletionStreamState
+
+        kw = self._stream_kwargs(messages, params)
+        state = ChatCompletionStreamState()
+        note: dict[str, Any] = {"usage": None, "finish_reason": None}
+        resp = None
+        try:
+            try:
+                resp = self.client.chat.completions.create(**kw)
+            except Exception as e:
+                if self._pede_responses(e, params):
+                    self._lembra_responses()
+                    yield from super().stream_events(messages, **params)
+                    return
+                raise
+            for chunk in resp:
+                state.handle_chunk(chunk)
+                delta = self._stream_note(chunk, note)
+                if delta:
+                    yield StreamEvent("text", text=delta)
+            final = state.get_final_completion()
+        except Exception as e:
+            raise classify(e, self.name) from e
+        finally:
+            close = getattr(resp, "close", None)
+            if callable(close):
+                try:
+                    close()
+                except Exception:  # pragma: no cover
+                    pass
+        yield StreamEvent("done", completion=self._completion(final))
+
+    async def astream_events(self, messages, **params) -> AsyncIterator[StreamEvent]:
+        if not self._streams_completion(params):
+            async for ev in super().astream_events(messages, **params):
+                yield ev
+            return
+        from openai.lib.streaming.chat import ChatCompletionStreamState
+
+        kw = self._stream_kwargs(messages, params)
+        state = ChatCompletionStreamState()
+        note: dict[str, Any] = {"usage": None, "finish_reason": None}
+        resp = None
+        fallback = False
+        try:
+            try:
+                resp = await self.aclient.chat.completions.create(**kw)
+            except Exception as e:
+                if not self._pede_responses(e, params):
+                    raise
+                self._lembra_responses()
+                fallback = True
+            if not fallback:
+                async for chunk in resp:
+                    state.handle_chunk(chunk)
+                    delta = self._stream_note(chunk, note)
+                    if delta:
+                        yield StreamEvent("text", text=delta)
+                final = state.get_final_completion()
+        except Exception as e:
+            raise classify(e, self.name) from e
+        finally:
+            close = getattr(resp, "close", None) or getattr(resp, "aclose", None)
+            if callable(close):
+                try:
+                    r = close()
+                    if hasattr(r, "__await__"):
+                        await r
+                except Exception:  # pragma: no cover
+                    pass
+        if fallback:
+            async for ev in super().astream_events(messages, **params):
+                yield ev
+            return
+        yield StreamEvent("done", completion=self._completion(final))
 
     # --- streaming ---
     def _stream_kwargs(self, messages, params) -> dict[str, Any]:

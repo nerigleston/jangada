@@ -8,7 +8,7 @@ from collections.abc import AsyncIterator, Iterator
 from typing import Any
 
 from ..errors import TruncatedError, UnsupportedError
-from ..message import AudioPart, Completion, Message
+from ..message import AudioPart, Completion, Message, StreamEvent
 
 
 class Provider(ABC):
@@ -196,6 +196,22 @@ class Provider(ABC):
 
     @abstractmethod
     def astream(self, messages: list[Message], **opts: Any) -> AsyncIterator[str]: ...
+
+    # --- streaming com a resposta completa no fim (texto + tools + usage) ---
+    # Padrão: chamada normal, entregue como um único pedaço de texto + "done".
+    # Providers que conseguem montar a Completion final a partir do stream (com
+    # tool calls e usage) sobrescrevem — os demais nunca perdem custo nem tools.
+    def stream_events(self, messages: list[Message], **opts: Any) -> Iterator[StreamEvent]:
+        comp = self.complete(messages, **opts)
+        if comp.text:
+            yield StreamEvent("text", text=comp.text)
+        yield StreamEvent("done", completion=comp)
+
+    async def astream_events(self, messages: list[Message], **opts: Any) -> AsyncIterator[StreamEvent]:
+        comp = await self.acomplete(messages, **opts)
+        if comp.text:
+            yield StreamEvent("text", text=comp.text)
+        yield StreamEvent("done", completion=comp)
 
     # --- transcrição de áudio (capacidade opcional; nem todo provider suporta) ---
     def transcribe(self, audio: AudioPart, **opts: Any) -> Completion:

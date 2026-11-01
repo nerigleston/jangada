@@ -15,7 +15,7 @@ from pydantic import ValidationError as _PydValidationError
 from .cache import cache_method, is_cacheable, schema_key
 from .debug import Debugger
 from .errors import DEFAULT_FAILOVER, TRANSIENT, GuardrailError, LLMError, UnsupportedError, classify
-from .message import Audio, AudioPart, Completion, Image, ImagePart, Message, TextPart
+from .message import Audio, AudioPart, Completion, Image, ImagePart, Message, StreamEvent, TextPart
 from . import observability as _obs
 from .observability import auto_report, auto_report_error, detect_capabilities
 from .pricing import compute_cost
@@ -886,6 +886,140 @@ class LLM:
                 raise err  # type: ignore[misc]
             if i + 1 < len(cands):
                 self.debug.fallback(cands[i + 1].provider_name, cands[i + 1].model)
+        raise last  # type: ignore[misc]
+
+    # ----- streaming COM a resposta completa (texto + tools + usage + custo) -----
+    # `stream`/`astream` entregam só texto. Para agentes com tools (o modelo pede
+    # ferramentas no meio do texto) use estes: eventos "text" durante a geração e
+    # um "done" com a Completion igual à de `complete` (tool_calls, usage, cost).
+    # Retry/fallback antes do 1º evento, como no `stream`. Guard de saída não se
+    # aplica (o texto já saiu); cache não é usado.
+    def _stream_prepare(self, method, prompt, system, history, images, files, tools, tool_choice, mcp_servers, variables):
+        messages = self._messages(prompt, system, history, images, variables, files)
+        extra = _tool_extra(tools, tool_choice)
+        if mcp_servers:
+            extra["mcp_servers"] = list(mcp_servers)
+        caps = detect_capabilities(
+            method=method, images=images, files=files, tools=tools,
+            mcp_servers=mcp_servers, guardrails=self.guardrails,
+        )
+        return messages, extra, [*caps, "streaming"]
+
+    def _stream_done(self, comp: Completion, messages, caps, t0: float, started_at: float) -> Completion:
+        self._finalize(comp)
+        self.debug.end(comp, (time.perf_counter() - t0) * 1000)
+        if not self._guarding:
+            auto_report(comp, latency_ms=int((time.perf_counter() - t0) * 1000), capabilities=caps,
+                        name="stream_complete", input=_summarize_input(messages), started_at=started_at)
+        return comp
+
+    def stream_complete(self, prompt, *, system=None, history=None, images=None, files=None,
+                        tools=None, tool_choice=None, mcp_servers=None, params=None,
+                        **variables) -> Iterator[StreamEvent]:
+        messages, extra, caps = self._stream_prepare(
+            "stream_complete", prompt, system, history, images, files, tools, tool_choice, mcp_servers, variables)
+        refusal = self._guard_input(messages)
+        if refusal is not None:
+            yield StreamEvent("text", text=refusal.text)
+            yield StreamEvent("done", completion=refusal)
+            return
+        last: LLMError | None = None
+        started_at, t_start = time.time(), time.perf_counter()
+        cands = self._candidates()
+        for i, cand in enumerate(cands):
+            call_params = cand._call_params(params)
+            self.debug.start(cand.provider_name, cand.model, messages, call_params)
+            err: LLMError | None = None
+            for attempt in range(cand.max_retries + 1):
+                t0 = time.perf_counter()
+                try:
+                    _check_native(cand.provider, "complete", extra)
+                    gen = cand.provider.stream_events(messages, **{**call_params, **extra})
+                    first = next(gen)
+                except StopIteration:
+                    return
+                except LLMError as e:
+                    err = e
+                    if isinstance(e, cand.backoff_on) and attempt < cand.max_retries:
+                        delay = cand._backoff(attempt)
+                        self.debug.retry(e, attempt + 1, delay)
+                        time.sleep(delay)
+                        continue
+                    break
+                try:
+                    for ev in itertools.chain([first], gen):
+                        if ev.type == "done" and ev.completion is not None:
+                            ev = StreamEvent("done", completion=cand._stream_done(ev.completion, messages, caps, t0, started_at))
+                        yield ev
+                except LLMError as e:  # depois do 1º evento não há retry: o texto já saiu
+                    self._report_error(e, "stream_complete", messages, caps, t_start, started_at)
+                    raise
+                return
+            self.debug.error(err)  # type: ignore[arg-type]
+            last = err
+            if not isinstance(err, self.retry_on):
+                self._report_error(err, "stream_complete", messages, caps, t_start, started_at)
+                raise err  # type: ignore[misc]
+            if i + 1 < len(cands):
+                self.debug.fallback(cands[i + 1].provider_name, cands[i + 1].model)
+        self._report_error(last, "stream_complete", messages, caps, t_start, started_at)
+        raise last  # type: ignore[misc]
+
+    async def astream_complete(self, prompt, *, system=None, history=None, images=None, files=None,
+                               tools=None, tool_choice=None, mcp_servers=None, params=None,
+                               **variables) -> AsyncIterator[StreamEvent]:
+        messages, extra, caps = self._stream_prepare(
+            "astream_complete", prompt, system, history, images, files, tools, tool_choice, mcp_servers, variables)
+        refusal = await self._aguard_input(messages)
+        if refusal is not None:
+            yield StreamEvent("text", text=refusal.text)
+            yield StreamEvent("done", completion=refusal)
+            return
+        last: LLMError | None = None
+        started_at, t_start = time.time(), time.perf_counter()
+        cands = self._candidates()
+        for i, cand in enumerate(cands):
+            call_params = cand._call_params(params)
+            self.debug.start(cand.provider_name, cand.model, messages, call_params)
+            err: LLMError | None = None
+            for attempt in range(cand.max_retries + 1):
+                t0 = time.perf_counter()
+                try:
+                    _check_native(cand.provider, "acomplete", extra)
+                    agen = cand.provider.astream_events(messages, **{**call_params, **extra})
+                    first = await agen.__anext__()
+                except StopAsyncIteration:
+                    return
+                except LLMError as e:
+                    err = e
+                    if isinstance(e, cand.backoff_on) and attempt < cand.max_retries:
+                        delay = cand._backoff(attempt)
+                        self.debug.retry(e, attempt + 1, delay)
+                        await asyncio.sleep(delay)
+                        continue
+                    break
+                try:
+                    ev = first
+                    while True:
+                        if ev.type == "done" and ev.completion is not None:
+                            ev = StreamEvent("done", completion=cand._stream_done(ev.completion, messages, caps, t0, started_at))
+                        yield ev
+                        try:
+                            ev = await agen.__anext__()
+                        except StopAsyncIteration:
+                            break
+                except LLMError as e:
+                    self._report_error(e, "astream_complete", messages, caps, t_start, started_at)
+                    raise
+                return
+            self.debug.error(err)  # type: ignore[arg-type]
+            last = err
+            if not isinstance(err, self.retry_on):
+                self._report_error(err, "astream_complete", messages, caps, t_start, started_at)
+                raise err  # type: ignore[misc]
+            if i + 1 < len(cands):
+                self.debug.fallback(cands[i + 1].provider_name, cands[i + 1].model)
+        self._report_error(last, "astream_complete", messages, caps, t_start, started_at)
         raise last  # type: ignore[misc]
 
     # ----- helpers -----
