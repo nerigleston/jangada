@@ -16,7 +16,7 @@ SRC="$(git rev-parse --show-toplevel)"
 WORK="$(mktemp -d)/jangada-docs"
 
 # Ordem canônica dos docs no llms-full.txt (fonte única para os dois repos).
-DOCS_ORDER="getting-started \
+DOCS_ORDER="getting-started javascript \
 tutorial-primeiros-passos tutorial-extracao-estruturada tutorial-rag tutorial-agente-mcp \
 providers capabilities llm-openai llm-groq llm-gemini llm-anthropic llm-ollama \
 parameters structured-output tools native-tools mcp vision detect stepback audio documents rag \
