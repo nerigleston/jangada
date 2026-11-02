@@ -8,6 +8,18 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.13.0] — 2026-11-02
+
+### Adicionado
+- **Quem chamou, dentro das ferramentas de um servidor MCP**: `request_headers()` devolve
+  os headers HTTP da chamada atual e `current_user()` devolve um
+  `CurrentUser(id, email, name, claims)` lido dos headers `x-jangada-user-*` e
+  `x-jangada-claims` que o gateway do jangada Cloud manda (modos "Login do jangada" e
+  "OAuth externo"). Vale em tools sync e async, no `tool_filter` e no
+  `tool_description`, com o SDK `mcp` 1.x e 2.x, com ou sem sessão. `None`/`{}` no stdio.
+  Exemplo: `examples/mcp_current_user_example.py`; testes em
+  `tests/test_mcp_request_context.py`.
+
 ## [1.12.0] — 2026-11-01
 
 ### Adicionado

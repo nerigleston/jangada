@@ -53,7 +53,7 @@ from .agents import Agent, AgentResult, Squad, SquadResult, SquadStep, RAGMemory
 from .guardrails import Guardrail, GuardResult, ScopeGuard
 from .mcp import MCPClient, MCPServer, mcp_tools, run_agent, tool_result_text
 from .mcp_code_mode import CodeMode
-from .mcp_server import build_mcp_app, build_mcp_server, serve_mcp
+from .mcp_server import CurrentUser, build_mcp_app, build_mcp_server, current_user, request_headers, serve_mcp
 from .observability import feedback, observability_session
 from .observability import flush as flush_observability
 from .prompts import PromptVersion
@@ -160,6 +160,9 @@ __all__ = [
     "build_mcp_server",
     "serve_mcp",
     "build_mcp_app",
+    "current_user",
+    "request_headers",
+    "CurrentUser",
     "CodeMode",
     "Provider",
     "register",

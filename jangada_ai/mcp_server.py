@@ -23,15 +23,100 @@ Expor um agente inteiro como uma ferramenta `ask`:
 Catálogo grande? `code_mode=True` troca as N tools por `search`/`get_schema`/
 `execute` (o cliente escreve Python que chama as tools num sandbox) — veja
 `mcp_code_mode.py`.
+
+Quem chamou? Dentro de uma ferramenta servida por HTTP, `request_headers()` dá os
+headers da chamada atual e `current_user()` lê a identidade que o gateway do
+jangada Cloud manda (`x-jangada-user-*`, `x-jangada-claims`):
+
+    from jangada_ai import current_user
+
+    def meus_pedidos() -> list:
+        "Lista os pedidos de quem está chamando."
+        usuario = current_user()          # None fora do jangada Cloud / no stdio
+        return buscar_pedidos(usuario.email) if usuario else []
 """
 from __future__ import annotations
 
+import base64
 import inspect
 import json
+from contextvars import ContextVar
+from dataclasses import dataclass
 from typing import Any, Callable
+from urllib.parse import unquote
 
 from .mcp_code_mode import as_code_mode
 from .tools import Tool, to_tool
+
+
+# ─── quem chamou (headers da requisição HTTP atual) ─────────────────────────
+# Posto pelo handler do MCP a partir da requisição que o SDK entrega
+# (`request_context.request` no mcp 1.x, `ctx.request` no 2.x), na MESMA task que
+# executa a ferramenta. Por isso vale também com sessão (stateful): um ContextVar
+# posto no ASGI ficaria com os headers da 1ª requisição da sessão. O `anyio`
+# copia o contexto para a thread das ferramentas síncronas.
+_HEADERS: ContextVar[dict[str, str] | None] = ContextVar("jangada_mcp_request_headers", default=None)
+
+
+def request_headers() -> dict[str, str]:
+    """Headers HTTP da chamada MCP atual (nomes em minúsculas).
+
+    Vazio fora de uma chamada (ex.: no transporte stdio, que não tem HTTP).
+    Use dentro das ferramentas, do `tool_filter` e do `tool_description`."""
+    return dict(_HEADERS.get() or {})
+
+
+@dataclass(frozen=True)
+class CurrentUser:
+    """Quem está chamando, como o gateway do jangada Cloud informa.
+
+    `claims` só existe no modo OAuth externo: é o `jangada_claims` que o servidor
+    OAuth do produto devolveu na introspecção (empresa, permissões, credenciais)."""
+
+    id: str
+    email: str | None = None
+    name: str | None = None
+    claims: Any = None
+
+
+def _claims(bruto: str | None) -> Any:
+    if not bruto:
+        return None
+    try:
+        return json.loads(base64.urlsafe_b64decode(bruto + "=" * (-len(bruto) % 4)))
+    except (ValueError, TypeError):
+        return None
+
+
+def current_user() -> CurrentUser | None:
+    """Identidade de quem chamou, lida dos headers `x-jangada-user-*`.
+
+    `None` quando não há usuário: modo Token do jangada Cloud, servidor fora do
+    jangada Cloud ou transporte stdio. Os headers `x-jangada-*` só são confiáveis
+    atrás do gateway do jangada Cloud (ele remove os que vêm do cliente); num
+    servidor exposto direto, qualquer um poderia mandá-los."""
+    h = _HEADERS.get() or {}
+    uid = h.get("x-jangada-user-id")
+    if not uid:
+        return None
+    nome = h.get("x-jangada-user-name")
+    return CurrentUser(
+        id=uid,
+        email=h.get("x-jangada-user-email") or None,
+        name=unquote(nome) if nome else None,
+        claims=_claims(h.get("x-jangada-claims")),
+    )
+
+
+def _headers_de(request: Any) -> dict[str, str] | None:
+    """Headers de uma `starlette.Request` (ou `None` se não houver requisição HTTP)."""
+    headers = getattr(request, "headers", None)
+    if headers is None:
+        return None
+    try:
+        return {str(k).lower(): str(v) for k, v in headers.items()}
+    except Exception:  # objeto inesperado do SDK: melhor sem headers do que quebrar a tool
+        return None
 
 
 def _stringify(out: Any) -> str:
@@ -201,26 +286,47 @@ def build_mcp_server(name: str = "jangada", *, tools: list[Any] | None = None, a
     if hasattr(Server, "list_tools"):  # mcp 1.x: handlers por decorator
         server = Server(name, **ident)
 
+        def _req_1x() -> Any:
+            try:
+                return getattr(server.request_context, "request", None)
+            except LookupError:  # fora de uma requisição
+                return None
+
         @server.list_tools()
         async def _list_tools() -> list[Any]:
-            return _tools()
+            marca = _HEADERS.set(_headers_de(_req_1x()))
+            try:
+                return _tools()
+            finally:
+                _HEADERS.reset(marca)
 
         @server.call_tool()
         async def _call_tool(tool_name: str, arguments: dict | None) -> list[Any]:
-            return await _run_tool(tool_name, arguments)
+            marca = _HEADERS.set(_headers_de(_req_1x()))
+            try:
+                return await _run_tool(tool_name, arguments)
+            finally:
+                _HEADERS.reset(marca)
 
         return server
 
     # mcp 2.x: handlers no construtor, recebem (ctx, params) e devolvem o Result
     async def _on_list_tools(ctx: Any, params: Any) -> Any:
-        return mt.ListToolsResult(tools=_tools())
+        marca = _HEADERS.set(_headers_de(getattr(ctx, "request", None)))
+        try:
+            return mt.ListToolsResult(tools=_tools())
+        finally:
+            _HEADERS.reset(marca)
 
     async def _on_call_tool(ctx: Any, params: Any) -> Any:
+        marca = _HEADERS.set(_headers_de(getattr(ctx, "request", None)))
         try:
             content = await _run_tool(params.name, params.arguments)
         except Exception as exc:  # erro da tool vira resultado isError (como no 1.x)
             return mt.CallToolResult(
                 content=[mt.TextContent(type="text", text=str(exc))], isError=True)
+        finally:
+            _HEADERS.reset(marca)
         return mt.CallToolResult(content=content)
 
     return Server(name, on_list_tools=_on_list_tools, on_call_tool=_on_call_tool, **ident)

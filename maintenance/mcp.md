@@ -72,6 +72,25 @@ O `MCPClient` cobre todos os primitivos, não só tools:
 - [ ] **Gemini** — `ClientSession` (pacote `mcp`) em `config.tools`; **automatic
   function calling**. ⚠️ **só no async** (`client.aio` / `acomplete`). https://github.com/googleapis/python-genai
 
+### Quem chamou no servidor (`request_headers`/`current_user`, 1.13.0)
+
+O handler do MCP põe os headers da requisição HTTP num `ContextVar` antes de rodar a
+tool (e no `tools/list`, para o `tool_filter`/`tool_description` enxergarem). A fonte da
+requisição muda por versão do SDK; verificado no código instalado em 2026-11-02:
+
+- **mcp 1.x** (1.26.0, 1.30.0): `server.request_context.request` dentro do handler de
+  decorator. `request_context` levanta `LookupError` fora de uma requisição.
+- **mcp 2.x** (2.3.0): o handler recebe `ctx: ServerRequestContext`, com `ctx.request`
+  (há também `TransportContext.headers`, não usado).
+- Nos dois, `request` é uma `starlette.Request` no transporte streamable-HTTP e `None`
+  no stdio.
+
+Por que no handler e não num middleware ASGI: com sessão (stateful) a task do servidor
+nasce na 1ª requisição, e um `ContextVar` posto no ASGI ficaria com os headers dela.
+O `anyio.to_thread.run_sync` copia o contexto, então tools síncronas enxergam o valor.
+Ao migrar para a 3.x, reconfira onde fica a requisição. Testes:
+`tests/test_mcp_request_context.py` (rode com `mcp<2` e com a 2.x).
+
 ## Pontos sensíveis (onde dá merda)
 
 - ⚠️ **Header beta da Anthropic muda** — usamos `extra_headers`+`extra_body`

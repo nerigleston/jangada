@@ -220,6 +220,11 @@ do jangada-cloud-mcp. O que cada versão trouxe e por quê:
   saem como só leitura. O `tool_filter` vale para as `direct` (as meta ficam sempre).
 - **1.10.5** — `tool_description=`: `(nome, descrição) -> descrição | None` por
   requisição, no `tools/list` e no `search`/`get_schema` (instruções por tenant).
+- **1.13.0** — `request_headers()`/`current_user()`: headers da chamada HTTP atual
+  dentro das tools (e do `tool_filter`/`tool_description`), postos num `ContextVar` pelo
+  **handler** do MCP a partir de `request_context.request` (1.x) / `ctx.request` (2.x).
+  No handler, não no ASGI, para valer com sessão. `current_user()` lê os
+  `x-jangada-*` do gateway do jangada Cloud (só confiáveis atrás dele).
 Invariantes do Code Mode: o filtro/descrição agem **dentro** das meta-ferramentas
 (`_visiveis()` em `CodeMode.wrap`), e o `call_tool` do sandbox só chama o que está
 visível. Elicitation não serve para confirmação num servidor stateless com
