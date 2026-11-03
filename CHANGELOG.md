@@ -8,6 +8,8 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.13.2] — 2026-11-03
+
 ### Corrigido
 - **Cliente async preso a um event loop fechado.** O cliente async do SDK (httpx/aiohttp)
   ficava guardado no provider e preso ao loop da 1ª requisição. Usar o mesmo `LLM` em
