@@ -98,7 +98,7 @@ O código-fonte é TypeScript, mas o pacote publicado é JavaScript (ESM e
 CommonJS) com os tipos (`.d.ts`) junto. Funciona em projeto JS puro; em TS você
 ganha autocompletar e checagem de tipos.
 
-> Versão atual: **1.0.2**, com paridade com a lib Python: 11 providers, tools,
+> Versão atual: **1.0.5**, com paridade com a lib Python: 11 providers, tools,
 > MCP, agentes, RAG, eval, A2A, guardrails, cache e observability (ver
 > [O que vem no pacote](#o-que-vem-no-pacote)).
 
@@ -281,14 +281,18 @@ const r = await runAgent(llm, "Use as tools do servidor.", { client: mcp });
 ```js
 import { RAG, vectorStore } from "jangada-ai/rag";
 
-const store = vectorStore(process.env.DATABASE_URL); // postgresql://, mongodb:// ou "memory"
+const store = vectorStore(process.env.DATABASE_URL); // postgresql://, postgres:// ou mongodb://
 const rag = new RAG(new LLM("openai", "text-embedding-3-small"), store, { chat: llm });
-await rag.syncTexts(["A padaria abre às 6h.", "Aceitamos PIX."], { documentId: "faq" });
+await rag.addTexts(["A padaria abre às 6h.", "Aceitamos PIX."]);
 const resposta = await rag.ask("Como posso pagar?");
 ```
 
 O esquema no Postgres e no MongoDB é o mesmo da lib Python, inclusive o hash dos
-chunks e o lock da indexação incremental. Python e JS podem usar o mesmo banco.
+chunks, então Python e JS podem usar o mesmo banco. A indexação incremental
+(`syncTexts`, com o mesmo lock do Python) existe só no Postgres e na memória.
+
+Documentação completa do pacote, página por página:
+[docs.jangada.dev.br/docs/js](https://docs.jangada.dev.br/docs/js).
 
 ## A2A e eval
 
@@ -2916,6 +2920,9 @@ limite e ignoram o parâmetro. Valores fora de 1..100 levantam `ValueError`.
 |----------|:-----------:|---------------|
 | OpenAI   | ✅ | `text-embedding-3-small` / `-large` |
 | Gemini   | ✅ | `gemini-embedding-001` / `gemini-embedding-2` |
+| Mistral  | ✅ | `mistral-embed` (`task` é ignorado) |
+| Ollama   | ✅ | `nomic-embed-text`, `embeddinggemma` (local ou Ollama Cloud) |
+| Azure OpenAI / OpenRouter | ✅ | os mesmos modelos de embedding da OpenAI |
 | Anthropic| ❌ | — (use Voyage/Cohere por fora) |
 | Groq     | ❌ | — |
 
@@ -3880,24 +3887,29 @@ A jangada traz duas formas de encadear chamadas, ambas agregando `usage`/`cost`.
 
 ## Flow — sequencial
 
-`Flow` encadeia `Step`s: a saída de um vira entrada do próximo.
+`Flow` encadeia passos: a saída de um vira variável do próximo.
 
 ```python
-from jangada_ai import LLM, Flow, Step
+from jangada_ai import LLM, Flow
 
 llm = LLM("openai", "gpt-4o-mini")
 
-flow = Flow([
-    Step("rascunho", "Escreva um parágrafo sobre {{tema}}."),
-    Step("revisao",  "Revise e melhore:\n{{rascunho}}"),
-])
+flow = (
+    Flow(llm)  # LLM padrão dos passos
+    .step("rascunho", "Escreva um parágrafo sobre {{tema}}.")
+    .step("revisao", "Revise e melhore:\n{{rascunho}}")
+)
 
-resultado = flow.run(llm, tema="jangadas do Nordeste")
-print(resultado.output)     # saída do último step
-print(resultado.cost)       # custo agregado de toda a cadeia
+res = flow.run(tema="jangadas do Nordeste")   # async: await flow.arun(...)
+print(res["revisao"])   # saída de um passo pelo nome
+print(res.last)         # saída do último passo
+print(res.cost)         # custo agregado de toda a cadeia
 ```
 
-Cada `Step` referencia as saídas anteriores pelo nome via template `{{ }}`.
+Cada passo referencia as saídas anteriores pelo nome via template `{{ }}`.
+`step()` aceita ainda `system=`, `llm=` (outro modelo só naquele passo),
+`output=` (nome da variável, se diferente do passo) e `schema=` (usa `parse()`;
+leia com `res.parsed("passo")`).
 
 ## Graph — roteamento condicional + paralelo
 
@@ -3905,14 +3917,38 @@ Cada `Step` referencia as saídas anteriores pelo nome via template `{{ }}`.
 (core async), juntando os resultados.
 
 ```python
-from jangada_ai import Graph
+from jangada_ai import LLM, Graph
 
-# roteamento condicional: escolhe o próximo nó conforme a saída
-# paralelo + junção: dispara vários nós e combina as respostas
+rapido = LLM("groq", "openai/gpt-oss-20b")
+forte = LLM("anthropic", "claude-sonnet-4-5")
+
 g = Graph()
-# ... defina nós, arestas condicionais e junções ...
-res = g.run(...)        # GraphResult agrega usage/cost
+g.node("triagem", rapido, "Responda só 'tecnico' ou 'geral': {{pergunta}}")
+g.node("tecnico", forte, "Responda tecnicamente: {{pergunta}}")
+g.node("geral", rapido, "Responda de forma simples: {{pergunta}}")
+# roteamento condicional: o router recebe o contexto e devolve o próximo nó (ou None)
+g.route("triagem", lambda ctx: "tecnico" if "tecnico" in ctx["triagem"].lower() else "geral")
+
+res = g.run("triagem", pergunta="como funciona o handshake TCP?")  # async: await g.arun(...)
+print(res.path)               # ex.: ['triagem', 'tecnico']
+print(res[res.path[-1]])      # saída do último nó
+print(res.cost)               # GraphResult agrega usage/cost
+
+# paralelo + junção: os ramos rodam ao mesmo tempo e o join lê cada um pelo nome
+g2 = Graph()
+g2.parallel(
+    "pesquisas",
+    {
+        "mercado": (rapido, "Analise o mercado de: {{tema}}"),
+        "tecnica": (forte, "Analise a viabilidade técnica de: {{tema}}"),
+    },
+    join="sintese",
+)
+g2.node("sintese", forte, "Combine:\nMercado: {{mercado}}\nTécnica: {{tecnica}}")
+print(g2.run("pesquisas", tema="app de corrida com IA")["sintese"])
 ```
+
+Para encadear nós sem condição, use `g.then("a", "b")`.
 
 Veja os exemplos executáveis em
 [`examples/graph_example.py`](https://github.com/nerigleston/jangada/blob/master/examples/graph_example.py).
@@ -4535,6 +4571,7 @@ A recusa vem como um `Completion` normal (`comp.text == message`), com
 | `instruction` | Sobrescreve a instrução do classificador. |
 | `raise_on_block` | `True` levanta `GuardrailError` em vez de recusar. |
 | `fail_closed` | Se o judge falhar/for inconclusivo: `True` barra (seguro), `False` (padrão) libera (disponibilidade). |
+| `check_history` | `False` (padrão) checa só o que chegou depois da última fala do assistant; `True` rejulga o histórico inteiro a cada chamada. |
 
 ## Recomendações
 
