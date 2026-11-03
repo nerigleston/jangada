@@ -1,8 +1,10 @@
 """Contrato base do provider: texto, streaming e structured output, sync e async."""
 from __future__ import annotations
 
+import asyncio
 import inspect
 import threading
+import weakref
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator, Iterator
 from typing import Any
@@ -105,10 +107,12 @@ class Provider(ABC):
             with self._lock():
                 if self._client is None:
                     self._client = self._build_client()
+                    self.__dict__["_client_owned"] = True
         return self._client
 
     @property
     def aclient(self) -> Any:
+        self._check_loop()
         if self._aclient is None:
             # RLock não é preciso: _build_async_client pode ler self.client (Bedrock),
             # então construímos fora do lock e só publicamos sob ele.
@@ -116,7 +120,38 @@ class Provider(ABC):
             with self._lock():
                 if self._aclient is None:
                     self._aclient = built
+                    self.__dict__["_aclient_owned"] = True
         return self._aclient
+
+    # --- clientes async x event loop ---
+    def _check_loop(self) -> None:
+        """Os clientes async dos SDKs (httpx/aiohttp) ficam presos ao event loop da
+        1ª requisição. Se o loop mudou e o anterior já fechou (dois `asyncio.run`
+        seguidos, ou `Graph.run`/`Agent.run` chamados de novo com o mesmo `LLM`),
+        os clientes criados pela lib são refeitos no loop atual. Sem isso a 2ª
+        chamada falhava com `RuntimeError: Event loop is closed`."""
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        ref = self.__dict__.get("_aclient_loop")
+        if ref is not None:
+            old = ref()
+            if old is loop:
+                return
+            if old is not None and not old.is_closed():
+                return  # outro loop ainda vivo (ex.: outra thread): não mexe
+            self._drop_loop_clients()
+        self.__dict__["_aclient_loop"] = weakref.ref(loop)
+
+    def _drop_loop_clients(self) -> None:
+        """Descarta os clientes async que a lib criou (refeitos no próximo uso).
+        Cliente injetado pelo usuário ou por teste fica como está."""
+        if self.__dict__.get("_aclient_owned"):
+            self._aclient = None
+            self.__dict__["_aclient_owned"] = False
+        if self.__dict__.get("_aresp_client") is not None:
+            self.__dict__["_aresp_client"] = None
 
     # --- ciclo de vida: fecha os clientes nativos (idempotente) ---
     def _owned_clients(self) -> list[Any]:

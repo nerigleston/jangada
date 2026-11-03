@@ -8,6 +8,21 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+### Corrigido
+- **Cliente async preso a um event loop fechado.** O cliente async do SDK (httpx/aiohttp)
+  ficava guardado no provider e preso ao loop da 1ª requisição. Usar o mesmo `LLM` em
+  dois `asyncio.run` seguidos, ou chamar `Graph.run` de novo, falhava com
+  `RuntimeError: Event loop is closed`. Agora, quando o loop muda e o anterior já
+  fechou, a lib refaz os clientes que ela mesma criou (inclusive o `client.aio` do
+  Gemini, o client da Mistral e o cliente da Responses API do Groq/Azure). Cliente
+  injetado pelo usuário não é trocado. Achado ao revisar o exemplo de `Graph` da doc.
+
+### Documentação
+- `flows`: exemplos de `Flow` com o builder `.step()` (a doc mostrava `Flow([Step(...)])`,
+  que não existe) e de `Graph` com `node`/`route`/`parallel` de verdade.
+- `rag`: tabela de embeddings inclui Mistral, Ollama, Azure OpenAI e OpenRouter.
+- `guardrails`: `check_history` na tabela de parâmetros do `ScopeGuard`.
+
 ## [1.13.1] — 2026-11-03
 
 ### Corrigido

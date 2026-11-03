@@ -1309,6 +1309,7 @@ class GroqProvider(_OpenAICompatible):
         return self._resp_client
 
     def _aresponses_client(self) -> Any:
+        self._check_loop()
         if self._aresp_client is None:
             self._aresp_client = self._openai_class("AsyncOpenAI")(
                 api_key=self._resolve_api_key(), **self._resp_kwargs())
@@ -1475,6 +1476,7 @@ class AzureOpenAIProvider(_OpenAICompatible):
         return self._resp_client
 
     def _aresponses_client(self) -> Any:
+        self._check_loop()
         if self._aresp_client is None:
             self._aresp_client = self._import("AsyncOpenAI")(**self._v1_kwargs())
         return self._aresp_client

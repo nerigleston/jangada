@@ -72,7 +72,15 @@ class GeminiProvider(Provider):
         # respeita um cliente async injetado (testes / cliente customizado)
         if self._aclient is not None:
             return self._aclient
+        self._check_loop()
         return self.client.aio
+
+    def _drop_loop_clients(self) -> None:
+        # o async deste SDK mora no client sync: refaz os dois se fomos nós que criamos
+        super()._drop_loop_clients()
+        if self.__dict__.get("_client_owned"):
+            self._client = None
+            self.__dict__["_client_owned"] = False
 
     # --- tradução de mensagens (com vision e tools) ---
     def _contents(self, messages):
