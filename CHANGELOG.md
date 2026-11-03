@@ -8,6 +8,8 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.13.1] — 2026-11-03
+
 ### Corrigido
 - **`GeminiInteractions.run` com tools**: o `function_result` ia como lista de partes
   (`[{"type": "text", ...}]`), que a API trata como resposta multimodal e o
