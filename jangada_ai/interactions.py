@@ -79,7 +79,9 @@ class InteractionFunctionCall:
             "type": "function_result",
             "name": self.name,
             "call_id": self.id,
-            "result": [{"type": "text", "text": text}],
+            # texto simples: a lista de partes conta como resposta "multimodal",
+            # que o gemini-2.5-flash recusa (400 "Multimodal function responses...")
+            "result": text,
         }
         if is_error:
             out["is_error"] = True

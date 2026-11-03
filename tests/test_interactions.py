@@ -282,8 +282,8 @@ def test_run_executa_funcoes_e_encadeia_previous_interaction_id():
     segundo = api.create_calls[1]
     assert segundo["previous_interaction_id"] == "i1" and "system_instruction" not in segundo
     res = {x["call_id"]: x for x in segundo["input"]}
-    assert res["c1"]["result"] == [{"type": "text", "text": "3"}] and "is_error" not in res["c1"]
-    assert res["c2"]["is_error"] is True and "boom" in res["c2"]["result"][0]["text"]
+    assert res["c1"]["result"] == "3" and "is_error" not in res["c1"]
+    assert res["c2"]["is_error"] is True and "boom" in res["c2"]["result"]
     assert res["c3"]["is_error"] is True
     assert [t["name"] for t in r.tool_trace] == ["somar", "quebra", "sumida"]
     assert r.usage_total == {"input_tokens": 20, "output_tokens": 4}
@@ -314,14 +314,14 @@ async def test_arun_tools_async_e_sync():
     ])
     r = await _gi(api).arun("x", tools=[dobro, triplo])
     assert r.text == "feito"
-    outs = {x["call_id"]: x["result"][0]["text"] for x in api.create_calls[1]["input"]}
+    outs = {x["call_id"]: x["result"] for x in api.create_calls[1]["input"]}
     assert outs == {"a": "4", "b": "6"}
 
 
 def test_function_call_result_helper():
     c = InteractionFunctionCall(id="1", name="f", args={})
     assert c.result({"ok": True}) == {
-        "type": "function_result", "name": "f", "call_id": "1", "result": [{"type": "text", "text": '{"ok": true}'}],
+        "type": "function_result", "name": "f", "call_id": "1", "result": '{"ok": true}',
     }
 
 

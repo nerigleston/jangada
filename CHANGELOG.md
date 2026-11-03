@@ -8,6 +8,13 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+### Corrigido
+- **`GeminiInteractions.run` com tools**: o `function_result` ia como lista de partes
+  (`[{"type": "text", ...}]`), que a API trata como resposta multimodal e o
+  `gemini-2.5-flash` recusa com 400 ("Multimodal function responses are not
+  supported for this model"). Agora vai como texto simples. Achado no teste ao vivo
+  do port JS (`jangada-ai` no npm), que tinha o mesmo defeito.
+
 ## [1.13.0] — 2026-11-02
 
 ### Adicionado
