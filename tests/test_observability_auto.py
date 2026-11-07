@@ -67,6 +67,34 @@ def test_build_observation_finish_reason_normal_fica_ok():
     assert obs["finishReason"] == "stop"
 
 
+def test_build_observation_envia_tokens_detalhados():
+    # reasoning/cache/tools nativas vão no payload para o servidor recalcular o custo.
+    comp = Completion(
+        text="ok", model="gemini-2.5-pro", provider="gemini",
+        usage={
+            "input_tokens": 1000, "output_tokens": 800,
+            "reasoning_tokens": 600, "cache_read_tokens": 400, "cache_write_tokens": 50,
+            "server_tool_requests": {"google_search": 2, "ruim": "x", "zero": 0},
+        },
+        cost=0.01,
+    )
+    obs = _build_observation(comp, latency_ms=10, capabilities=None, name=None)
+    assert obs["promptTokens"] == 1000
+    assert obs["completionTokens"] == 800
+    assert obs["reasoningTokens"] == 600
+    assert obs["cacheReadTokens"] == 400
+    assert obs["cacheWriteTokens"] == 50
+    assert obs["serverToolRequests"] == {"google_search": 2}
+    assert obs["costUsd"] == 0.01
+
+
+def test_build_observation_omite_tokens_detalhados_ausentes():
+    obs = _build_observation(_comp(), latency_ms=10, capabilities=None, name=None)
+    for k in ("reasoningTokens", "cacheReadTokens", "cacheWriteTokens", "serverToolRequests"):
+        assert k not in obs
+    assert obs["promptTokens"] == 3 and obs["completionTokens"] == 2
+
+
 def test_build_observation_expoe_origem_do_usage_estimado():
     comp = Completion(
         text="1 embedding(s), 768 dimensions",

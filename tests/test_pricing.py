@@ -2,11 +2,14 @@
 from __future__ import annotations
 
 import json
+import threading
 import warnings
 
 import pytest
 
-from jangada_ai import pricing
+from tests.conftest import FakeProvider
+from jangada_ai import LLM, pricing
+from jangada_ai.providers.registry import register
 from jangada_ai.pricing import (
     audio_price_for,
     compute_cost,
@@ -219,11 +222,13 @@ def _esperar(cond, timeout=2.0):
     return cond()
 
 
-def test_compute_cost_dispara_auto_refresh_uma_vez(monkeypatch):
+def test_compute_cost_dispara_auto_refresh_uma_vez(monkeypatch, tmp_path):
     # re-habilita o auto-refresh (o conftest desliga por padrão) e troca o
-    # refresh_prices real por um recorder — sem rede.
+    # refresh_prices real por um recorder — sem rede. Sem cache em disco, então
+    # a busca remota precisa disparar.
     monkeypatch.delenv("JANGADA_NO_PRICE_REFRESH", raising=False)
     monkeypatch.setattr(pricing, "_auto_refresh_started", False, raising=False)
+    monkeypatch.setattr(pricing, "_cache_path", lambda: tmp_path / "inexistente.json")
     chamadas = []
     monkeypatch.setattr(pricing, "refresh_prices", lambda *a, **k: chamadas.append(1))
 
@@ -247,3 +252,128 @@ def test_auto_refresh_desligado_por_env(monkeypatch):
     import time as _t
     _t.sleep(0.05)
     assert chamadas == []                               # env desliga o auto-refresh
+
+
+# ---------- 1ª chamada do processo: cache em disco aplicado ANTES do cálculo ------
+
+_MODELO_SO_NO_CACHE = "zzcache-modelo-novo-1"
+
+
+@pytest.fixture
+def _tabelas_restauradas():
+    saved = (list(pricing._PRICES), list(pricing._AUDIO_PRICES), list(pricing._TOOL_FEES))
+    yield
+    pricing._PRICES, pricing._AUDIO_PRICES, pricing._TOOL_FEES = (
+        list(saved[0]), list(saved[1]), list(saved[2]),
+    )
+
+
+def _cache_com_modelo_novo(tmp_path, monkeypatch, *, idade_s: float = 0.0):
+    import os as _os
+    import time as _t
+
+    cache = tmp_path / "prices.json"
+    cache.write_text(json.dumps({
+        "token": [{"pattern": r"zzcache-modelo-novo", "input": 2.0, "output": 8.0}],
+    }), encoding="utf-8")
+    if idade_s:
+        velho = _t.time() - idade_s
+        _os.utime(cache, (velho, velho))
+    monkeypatch.setattr(pricing, "_cache_path", lambda: cache)
+    monkeypatch.delenv("JANGADA_NO_PRICE_REFRESH", raising=False)
+    monkeypatch.setattr(pricing, "_auto_refresh_started", False, raising=False)
+    return cache
+
+
+def test_primeira_chamada_usa_cache_vencido_na_hora(tmp_path, monkeypatch, _tabelas_restauradas):
+    # cache de 3 dias (vencido): entra SÍNCRONO no 1º cálculo; a rede vai em background.
+    _cache_com_modelo_novo(tmp_path, monkeypatch, idade_s=3 * 86400)
+    rede = threading.Event()
+    chamadas = []
+
+    def _refresh_lento(*a, **k):
+        rede.wait(2.0)  # simula rede lenta: o 1º custo NÃO pode depender dela
+        chamadas.append(1)
+
+    monkeypatch.setattr(pricing, "refresh_prices", _refresh_lento)
+    assert price_for(_MODELO_SO_NO_CACHE) is None  # fora da tabela embutida
+    custo = compute_cost(_MODELO_SO_NO_CACHE, {"input_tokens": 1_000_000, "output_tokens": 0})
+    assert custo == pytest.approx(2.0)
+    rede.set()
+    assert _esperar(lambda: chamadas == [1])  # cache vencido: refresh remoto disparou
+
+
+def test_primeira_chamada_cache_fresco_nao_vai_a_rede(tmp_path, monkeypatch, _tabelas_restauradas):
+    _cache_com_modelo_novo(tmp_path, monkeypatch)
+    chamadas = []
+    monkeypatch.setattr(pricing, "refresh_prices", lambda *a, **k: chamadas.append(1))
+    custo = compute_cost(_MODELO_SO_NO_CACHE, {"input_tokens": 0, "output_tokens": 1_000_000})
+    assert custo == pytest.approx(8.0)
+    import time as _t
+    _t.sleep(0.05)
+    assert chamadas == []  # cache dentro do TTL: nada de rede
+
+
+def test_cache_corrompido_cai_para_a_rede(tmp_path, monkeypatch, _tabelas_restauradas):
+    cache = _cache_com_modelo_novo(tmp_path, monkeypatch)
+    cache.write_text("{nao é json", encoding="utf-8")
+    chamadas = []
+    monkeypatch.setattr(pricing, "refresh_prices", lambda *a, **k: chamadas.append(1))
+    assert compute_cost(_MODELO_SO_NO_CACHE, {"input_tokens": 10}) is None
+    assert _esperar(lambda: chamadas == [1])
+
+
+def test_env_desliga_tambem_o_cache_local(tmp_path, monkeypatch, _tabelas_restauradas):
+    _cache_com_modelo_novo(tmp_path, monkeypatch)
+    monkeypatch.setenv("JANGADA_NO_PRICE_REFRESH", "1")
+    monkeypatch.setattr(pricing, "refresh_prices", lambda *a, **k: None)
+    assert compute_cost(_MODELO_SO_NO_CACHE, {"input_tokens": 1_000_000}) is None
+
+
+def test_threads_concorrentes_na_1a_chamada_veem_o_cache(tmp_path, monkeypatch, _tabelas_restauradas):
+    _cache_com_modelo_novo(tmp_path, monkeypatch)
+    monkeypatch.setattr(pricing, "refresh_prices", lambda *a, **k: None)
+    real = pricing._carregar_cache_local
+
+    def _lento(*a, **k):
+        import time as _t
+        _t.sleep(0.05)  # alarga a janela da corrida
+        return real(*a, **k)
+
+    monkeypatch.setattr(pricing, "_carregar_cache_local", _lento)
+    custos = []
+    ts = [
+        threading.Thread(target=lambda: custos.append(
+            compute_cost(_MODELO_SO_NO_CACHE, {"input_tokens": 1_000_000})))
+        for _ in range(8)
+    ]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join()
+    assert custos == [pytest.approx(2.0)] * 8
+
+
+class _UsageProvider(FakeProvider):
+    name = "fake-usage"
+
+    def _echo(self, messages):
+        c = super()._echo(messages)
+        c.usage = {"input_tokens": 1_000_000, "output_tokens": 0}
+        return c
+
+
+def test_complete_sync_1a_chamada_tem_custo_do_cache(tmp_path, monkeypatch, _tabelas_restauradas):
+    register("fake-usage", lambda: _UsageProvider)
+    _cache_com_modelo_novo(tmp_path, monkeypatch, idade_s=3 * 86400)
+    monkeypatch.setattr(pricing, "refresh_prices", lambda *a, **k: None)
+    r = LLM("fake-usage", _MODELO_SO_NO_CACHE).complete("oi")
+    assert r.cost == pytest.approx(2.0)
+
+
+async def test_acomplete_1a_chamada_tem_custo_do_cache(tmp_path, monkeypatch, _tabelas_restauradas):
+    register("fake-usage", lambda: _UsageProvider)
+    _cache_com_modelo_novo(tmp_path, monkeypatch, idade_s=3 * 86400)
+    monkeypatch.setattr(pricing, "refresh_prices", lambda *a, **k: None)
+    r = await LLM("fake-usage", _MODELO_SO_NO_CACHE).acomplete("oi")
+    assert r.cost == pytest.approx(2.0)

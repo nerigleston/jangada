@@ -385,6 +385,18 @@ def _int_tokens(v: Any) -> int | None:
     return n if n >= 0 else None
 
 
+def _server_tool_requests(v: Any) -> dict[str, int] | None:
+    """`{tool: n}` só com contagens inteiras positivas; None se não sobrar nada."""
+    if not isinstance(v, dict):
+        return None
+    out: dict[str, int] = {}
+    for k, n in v.items():
+        n = _int_tokens(n)
+        if n:
+            out[str(k)[:64]] = n
+    return out or None
+
+
 def _norm_caps(capabilities: list[str] | None) -> list[str]:
     caps: list[str] = []
     for c in capabilities or []:
@@ -433,6 +445,12 @@ def _build_observation(
         "output": _truncate(completion.text if output is None else output),
         "promptTokens": _int_tokens(usage.get("input_tokens")),
         "completionTokens": _int_tokens(usage.get("output_tokens")),
+        # detalhamento para o servidor recalcular o custo com o catálogo atual:
+        # reasoning é subconjunto de completionTokens; cache, de promptTokens.
+        "reasoningTokens": _int_tokens(usage.get("reasoning_tokens")),
+        "cacheReadTokens": _int_tokens(usage.get("cache_read_tokens")),
+        "cacheWriteTokens": _int_tokens(usage.get("cache_write_tokens")),
+        "serverToolRequests": _server_tool_requests(usage.get("server_tool_requests")),
         "usageSource": usage.get("source"),
         "usageEstimated": usage.get("estimated"),
         "costUsd": completion.cost if (completion.cost or 0) >= 0 else None,

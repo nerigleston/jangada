@@ -8,6 +8,24 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+### Adicionado
+- **Observability envia os tokens detalhados.** A observation ganha os campos opcionais
+  `reasoningTokens`, `cacheReadTokens`, `cacheWriteTokens` e `serverToolRequests` (de
+  `usage`). O painel passa a recalcular o custo no servidor com o catálogo atual e a
+  mostrar reasoning e cache em separado. Motivo: cliente via no painel metade do custo
+  cobrado pelo Google (thinking do Gemini). `promptTokens`, `completionTokens` e
+  `costUsd` seguem iguais.
+
+### Corrigido
+- **Corrida no refresh de preços.** Na 1ª chamada de um processo novo, `compute_cost`
+  disparava o refresh em background e calculava com a tabela embutida antes de a thread
+  terminar, mesmo havendo cache válido em `~/.cache/jangada/prices.json`. Modelo que só
+  existe no catálogo remoto saía com `cost=None` (ou casava uma regra genérica errada).
+  Agora o cache em disco é aplicado de forma síncrona antes do 1º cálculo (mesmo
+  vencido), e a rede só roda em background quando o cache está vencido ou ausente.
+  Threads concorrentes na 1ª chamada esperam essa leitura. `JANGADA_NO_PRICE_REFRESH`
+  desliga as duas etapas.
+
 ## [1.13.2] — 2026-11-03
 
 ### Corrigido

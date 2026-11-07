@@ -467,8 +467,9 @@ def refresh_prices(
     **substitui** o lote remoto anterior (não acumula regras); `register_price` do
     usuário continua com prioridade sobre o remoto.
 
-    Por padrão a lib já chama isto **automaticamente em background** na primeira vez
-    que calcula um custo (ver `_maybe_auto_refresh`); use esta função direto só para
+    Por padrão a lib já faz isto **automaticamente** na primeira vez que calcula um
+    custo (ver `_maybe_auto_refresh`: o cache local entra na hora e a rede roda em
+    background); use esta função direto só para
     controle explícito/síncrono (boot do app, `force=True`, URL custom). Nunca roda
     no import.
 
@@ -528,14 +529,45 @@ def refresh_prices(
         return False
 
 
+def _carregar_cache_local(ttl: float = 86400.0) -> bool:
+    """Aplica o `prices.json` do cache em disco, de forma SÍNCRONA (só leitura local).
+
+    Usado na 1ª chamada de `compute_cost` do processo, antes de calcular: sem isso,
+    o 1º custo saía da tabela embutida (modelo novo → `None`, ou casando uma regra
+    genérica errada) porque a thread de refresh ainda não tinha terminado, mesmo com
+    um cache válido em disco. Aplica o cache mesmo vencido (é mais novo que o
+    embutido). Retorna `True` se o cache existe, é válido e ainda está dentro do
+    `ttl` (aí não precisa ir à rede); `False` caso contrário. Nunca levanta.
+    """
+    try:
+        cache = _cache_path()
+        if not cache.exists():
+            return False
+        data = _ler_cache(cache)
+        if not data:
+            return False
+        load_prices(data, _source="remote")
+        return (time.time() - cache.stat().st_mtime) < ttl
+    except Exception:
+        return False
+
+
 def _maybe_auto_refresh() -> None:
-    """Dispara `refresh_prices()` em background, no máximo 1x por processo.
+    """Atualiza a tabela de preços na 1ª chamada do processo (no máximo 1x).
 
     Chamado de dentro de `compute_cost` (logo abaixo de cada chamada de provider).
-    Não bloqueia: a busca roda numa thread daemon e o cache em disco (TTL 1 dia)
-    garante que a rede seja tocada no máximo 1x/dia mesmo entre processos. As
-    primeiras chamadas usam a tabela embutida até a thread terminar. Desligue com a
-    env `JANGADA_NO_PRICE_REFRESH=1`.
+    Duas etapas:
+
+    1. **Síncrona e local**: se houver cache em disco válido
+       (`~/.cache/jangada/prices.json`), aplica-o ANTES do 1º cálculo, mesmo vencido.
+       É só leitura de arquivo, então não pesa; e evita que o 1º custo do processo
+       saia da tabela embutida enquanto a busca remota ainda não terminou.
+    2. **Rede em background**: só se o cache estiver vencido (TTL 1 dia) ou ausente,
+       `refresh_prices()` roda numa thread daemon. Até ela terminar vale o cache (ou
+       o embutido, se não houver cache).
+
+    Threads concorrentes na 1ª chamada esperam a etapa 1 (lock), então nenhuma
+    calcula com a tabela velha. Desligue tudo com a env `JANGADA_NO_PRICE_REFRESH=1`.
     """
     global _auto_refresh_started
     if _auto_refresh_started:
@@ -545,11 +577,16 @@ def _maybe_auto_refresh() -> None:
     with _auto_refresh_lock:
         if _auto_refresh_started:
             return
-        _auto_refresh_started = True
+        try:
+            cache_fresco = _carregar_cache_local()
+        finally:
+            _auto_refresh_started = True
+    if cache_fresco:
+        return
 
     def _run() -> None:
         try:
-            refresh_prices()  # respeita o cache de 1 dia; nunca levanta
+            refresh_prices()  # cache vencido/ausente: vai à rede; nunca levanta
         except Exception:
             pass
 
@@ -642,7 +679,7 @@ def compute_cost(model: str, usage: dict | None, *, provider: str | None = None)
     Retorna `None` quando não há como estimar (modelo fora das tabelas, ou usage
     sem tokens nem duração) — honesto, não inventa preço.
     """
-    _maybe_auto_refresh()  # 1x por processo, em background (cache 1 dia); não trava
+    _maybe_auto_refresh()  # 1x por processo: cache local na hora, rede em background
     if not usage:
         return None
     model = model or ""
