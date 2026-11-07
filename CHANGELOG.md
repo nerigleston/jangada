@@ -8,6 +8,8 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.14.0] - 2026-11-07
+
 ### Adicionado
 - **Observability envia os tokens detalhados.** A observation ganha os campos opcionais
   `reasoningTokens`, `cacheReadTokens`, `cacheWriteTokens` e `serverToolRequests` (de
