@@ -8,6 +8,8 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.14.1] - 2026-11-07
+
 ### Corrigido
 - **Agent: tool que devolve dict/list ia como repr do Python.** `Agent.run`/`arun`
   faziam `str(saida)` antes de `call.result`, então o modelo recebia
