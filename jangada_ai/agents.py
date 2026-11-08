@@ -385,7 +385,10 @@ class Agent:
                         is_error=True,
                     )
                 else:
-                    result = call.result(str(saida))
+                    # dict/list viram JSON em call.result (não o repr do Python)
+                    result = call.result(
+                        saida if isinstance(saida, (dict, list, tuple)) else str(saida)
+                    )
             except Exception as e:  # erro vira tool_result p/ o modelo reagir
                 result = call.result(f"erro ao executar {call.name}: {e}", is_error=True)
         if self.on_tool_result is not None:
@@ -465,7 +468,10 @@ class Agent:
                 saida = fn(**coerce_args(fn, call.args))
                 if inspect.isawaitable(saida):  # tool async: aguarda a corrotina
                     saida = await saida
-                result = call.result(str(saida))
+                # dict/list viram JSON em call.result (não o repr do Python)
+                result = call.result(
+                    saida if isinstance(saida, (dict, list, tuple)) else str(saida)
+                )
             except Exception as e:
                 result = call.result(f"erro ao executar {call.name}: {e}", is_error=True)
         elif self.mcp_client is not None and not self._mcp_permitida(call.name, mcp_names):

@@ -128,6 +128,49 @@ def test_agent_executa_function_tool():
     assert llm.seen_tools[0].name == "soma"   # schema da tool enviado ao modelo
 
 
+def _ficha() -> dict:
+    "Devolve a ficha do produto."
+    return {"sku": "A1", "ativo": True, "tags": ["x"], "preco": None}
+
+
+def test_agent_tool_que_devolve_dict_vai_como_json():
+    # Regressão: str(saida) mandava o repr do Python ({'sku': 'A1', 'ativo': True})
+    import json
+
+    vistos = []
+    llm = FakeLLM(answer="ok", tool=("_ficha", {}))
+    Agent(llm, role="R", tools=[_ficha],
+          on_tool_result=lambda call, r: vistos.append(r.content)).run("ficha?")
+    assert json.loads(vistos[0]) == {"sku": "A1", "ativo": True, "tags": ["x"], "preco": None}
+
+
+async def test_agent_arun_tool_que_devolve_lista_vai_como_json():
+    import json
+
+    async def lista() -> list:
+        "Lista itens."
+        return [{"id": 1}, {"id": 2}]
+
+    vistos = []
+    llm = FakeLLM(answer="ok", tool=("lista", {}))
+    await Agent(llm, role="R", tools=[lista],
+                on_tool_result=lambda call, r: vistos.append(r.content)).arun("lista?")
+    assert json.loads(vistos[0]) == [{"id": 1}, {"id": 2}]
+
+
+def test_agent_tool_escalar_continua_como_str():
+    vistos = []
+
+    def n() -> int:
+        "Número."
+        return 42
+
+    llm = FakeLLM(answer="ok", tool=("n", {}))
+    Agent(llm, role="R", tools=[n],
+          on_tool_result=lambda call, r: vistos.append(r.content)).run("n?")
+    assert vistos == ["42"]
+
+
 def test_agent_usa_memoria():
     class Mem:
         def __init__(self): self.lembrado = []

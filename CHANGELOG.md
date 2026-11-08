@@ -8,6 +8,13 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+### Corrigido
+- **Agent: tool que devolve dict/list ia como repr do Python.** `Agent.run`/`arun`
+  faziam `str(saida)` antes de `call.result`, então o modelo recebia
+  `{'sku': 'A1', 'ativo': True}` (não é JSON). Agora dict, list e tuple vão como JSON,
+  igual ao loop de tools do `LLM` e ao caminho MCP. No port JS o mesmo ponto mandava
+  `"[object Object]"`.
+
 ## [1.14.0] - 2026-11-07
 
 ### Adicionado
