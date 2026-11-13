@@ -45,7 +45,7 @@ from dataclasses import dataclass
 from typing import Any, Callable
 from urllib.parse import unquote
 
-from .mcp_code_mode import as_code_mode
+from .mcp_code_mode import as_code_mode, descricao_atual
 from .tools import Tool, to_tool
 
 
@@ -265,7 +265,8 @@ def build_mcp_server(name: str = "jangada", *, tools: list[Any] | None = None, a
 
     def _mcp_tool(s: Tool) -> Any:
         extra = {"annotations": mt.ToolAnnotations.model_validate(s.annotations)} if s.annotations else {}
-        descricao = (tool_description(s.name, s.description) if tool_description else None) or s.description
+        base = descricao_atual(s)  # Code Mode sem discovery: catálogo filtrado por requisição
+        descricao = (tool_description(s.name, base) if tool_description else None) or base
         return mt.Tool(name=s.name, description=descricao, inputSchema=s.parameters, **extra)
 
     def _tools() -> list[Any]:

@@ -111,6 +111,40 @@ def test_wrap_sem_discovery_poe_catalogo_no_execute():
     assert "### listar_pedidos" in specs[0].description
 
 
+async def test_sem_discovery_catalogo_do_execute_segue_o_filtro():
+    """Sem search/get_schema, o catálogo no execute é a única descrição das tools:
+    precisa respeitar o tool_filter e o tool_description de cada requisição."""
+    pytest.importorskip("pydantic_monty")
+    from contextvars import ContextVar
+
+    from jangada_ai.mcp_code_mode import descricao_atual
+
+    liberadas: ContextVar = ContextVar("liberadas", default=None)
+    specs, funcs = _collect(TOOLS, None)
+    meta, _ = CodeMode(discovery=False).wrap(
+        specs, funcs, _executar, tool_filter=liberadas.get,
+        tool_description=lambda nome, desc: f"{desc} [tenant]" if nome == "somar" else None)
+    execute = meta[0]
+    assert "### listar_pedidos" in execute.description  # fora de requisição: catálogo inteiro
+    assert "### listar_pedidos" in descricao_atual(execute)
+    assert "Soma dois números inteiros. [tenant]" in descricao_atual(execute)
+
+    liberadas.set(["somar"])
+    doc = descricao_atual(execute)
+    assert "### somar" in doc
+    assert "listar_pedidos" not in doc and "buscar_cliente" not in doc
+
+    liberadas.set([])
+    assert "### " not in descricao_atual(execute)
+
+
+def test_descricao_atual_de_tool_comum():
+    from jangada_ai.mcp_code_mode import descricao_atual
+
+    t = to_tool(somar)
+    assert descricao_atual(t) == t.description
+
+
 async def test_search_e_get_schema():
     _, funcs = _meta(search_limit=2)
     out = await funcs["search"]("pedidos do cliente")

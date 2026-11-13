@@ -136,8 +136,9 @@ class CodeMode:
     - `limits`: limites do sandbox Monty (`max_feed_duration_secs`, `max_memory`,
       `max_recursion_depth`...). Padrão: 30 s e 100 MB por `execute`.
     - `search_limit`: máximo de resultados do `search`.
-    - `discovery=False`: sem `search`/`get_schema` — o catálogo vai inteiro na
-      descrição do `execute` (bom para poucas tools).
+    - `discovery=False`: sem `search`/`get_schema` — o catálogo vai na descrição do
+      `execute` (bom para poucas tools), montado a cada requisição com o `tool_filter`
+      e o `tool_description` dela.
     - `execute_description`: substitui a descrição padrão do `execute`.
     - `direct`: nomes de tools que ficam FORA do sandbox, como tools comuns ao lado
       das meta-ferramentas. O `execute` não as chama e o `search` não as lista. É o
@@ -249,16 +250,38 @@ class CodeMode:
             return "\n".join(partes) or "(sem retorno — termine com `return valor`)"
 
         doc = self.execute_description or _EXECUTE_DOC
-        if not self.discovery and self.execute_description is None:
-            doc += "\n\nFerramentas disponíveis:\n\n" + "\n\n".join(_render(s, "detailed") for s in specs)
         exec_spec = to_tool(execute)
-        exec_spec.description = doc
+        if not self.discovery and self.execute_description is None:
+            def _doc_execute() -> str:
+                # Sem search/get_schema o catálogo vai na descrição do execute: monta a
+                # cada requisição com o mesmo filtro (e as descrições por tenant) do
+                # search/get_schema, senão uma tool bloqueada para o usuário apareceria.
+                return doc + "\n\nFerramentas disponíveis:\n\n" + "\n\n".join(
+                    _render(s, "detailed") for s in _visiveis())
+
+            # Fora de uma requisição (sem filtro ativo) vale o catálogo inteiro, como antes.
+            exec_spec.description = doc + "\n\nFerramentas disponíveis:\n\n" + "\n\n".join(
+                _render(s, "detailed") for s in specs)
+            setattr(exec_spec, _DESCRICAO_DINAMICA, _doc_execute)
+        else:
+            exec_spec.description = doc
         exec_spec.annotations = self.execute_annotations
         busca, esquema = to_tool(search), to_tool(get_schema)
         busca.annotations = esquema.annotations = {"readOnlyHint": True}
 
         meta = [busca, esquema, exec_spec] if self.discovery else [exec_spec]
         return meta + diretas, {s.name: s.func for s in meta + diretas}
+
+
+# Atributo (interno) de uma meta-ferramenta cuja descrição depende da requisição:
+# o servidor chama a função a cada `tools/list` em vez de usar `description`.
+_DESCRICAO_DINAMICA = "_jangada_descricao_dinamica"
+
+
+def descricao_atual(tool: Tool) -> str:
+    """Descrição da tool para a requisição atual (dinâmica no Code Mode sem discovery)."""
+    fn = getattr(tool, _DESCRICAO_DINAMICA, None)
+    return fn() if callable(fn) else tool.description
 
 
 def as_code_mode(code_mode: Any) -> CodeMode | None:
@@ -272,4 +295,4 @@ def as_code_mode(code_mode: Any) -> CodeMode | None:
     raise TypeError(f"code_mode deve ser bool ou CodeMode, não {type(code_mode).__name__}")
 
 
-__all__ = ["CodeMode", "DEFAULT_LIMITS", "as_code_mode"]
+__all__ = ["CodeMode", "DEFAULT_LIMITS", "as_code_mode", "descricao_atual"]

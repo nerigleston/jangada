@@ -238,3 +238,37 @@ def test_tool_description_por_requisicao():
         assert "[arredonde]" in texto(client, "get_schema", {"tool_names": ["soma"]})
         assert "[arredonde]" in texto(client, "search", {"query": "soma", "detail": "detailed"})
         assert texto(client, "execute", {"code": "return await call_tool('soma', {'a': 1, 'b': 2})"}) == "3"
+
+
+def test_code_mode_sem_discovery_filtra_catalogo_do_execute():
+    """Com `discovery=False` o catálogo vai na descrição do `execute`: o tools/list
+    precisa mostrar só as tools liberadas para quem está chamando."""
+    pytest.importorskip("mcp")
+    pytest.importorskip("pydantic_monty")
+    pytest.importorskip("httpx")
+    from starlette.testclient import TestClient
+
+    from jangada_ai import CodeMode
+
+    def dobro(x: int) -> int:
+        "Dobra."
+        return 2 * x
+
+    permitidas: dict = {"nomes": None}
+    app = __import__("jangada_ai").build_mcp_app(
+        "t", tools=[soma, dobro], path="/mcp", json_response=True, stateless=True,
+        code_mode=CodeMode(discovery=False), tool_filter=lambda: permitidas["nomes"])
+    headers = {"accept": "application/json, text/event-stream"}
+
+    def execute_doc(client):
+        body = {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
+        tools = client.post("/mcp/", json=body, headers=headers).json()["result"]["tools"]
+        assert [t["name"] for t in tools] == ["execute"]
+        return tools[0]["description"]
+
+    with TestClient(app) as client:
+        doc = execute_doc(client)
+        assert "### soma" in doc and "### dobro" in doc
+        permitidas["nomes"] = ["dobro"]
+        doc = execute_doc(client)
+        assert "### dobro" in doc and "### soma" not in doc

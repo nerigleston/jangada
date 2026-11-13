@@ -8,6 +8,17 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.14.2] - 2026-11-13
+
+### Corrigido
+- **Code Mode sem discovery mostrava tools bloqueadas pelo `tool_filter`.** Com
+  `CodeMode(discovery=False)` o catálogo vai na descrição do `execute`, e ela era
+  montada uma vez, com todas as tools. Num servidor com permissão por usuário, quem não
+  tinha acesso a uma tool via a descrição dela (a chamada já era recusada pelo
+  `call_tool`). Agora o catálogo é montado a cada `tools/list` com o `tool_filter` e o
+  `tool_description` da requisição, igual ao `search`/`get_schema`. Mesma correção no
+  port JS (`jangada-ai` 1.1.2 no npm, `discovery: false`).
+
 ## [1.14.1] - 2026-11-07
 
 ### Corrigido
