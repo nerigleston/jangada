@@ -460,6 +460,52 @@ Achados de DOC (não-preço; PR de docs-only na `jangada`, sem bump de versão):
 - Drift guia↔código em `maintenance/observability.md` (feedback, fila, error obs) e
   `maintenance/agents.md` (card usa `tags`, não `parameters`) — corrigidos.
 
+## Verificação 2026-11-13 (manutenção diária)
+
+Janela desde a última rodada de preço no `master` da LP (`updated_at 2026-10-25`,
+Kimi K3.1 Pro #49). **Context7 indisponível** nesta sessão (conector aparece
+`connected` no `ListConnectors` mas `enabledInChat: false`; as tools
+`resolve-library-id`/`query-docs` não se materializam no ToolSearch — mesmo cenário
+das rodadas anteriores) → shapes verificados por **introspecção dos SDKs latest
+instalados** (anthropic **2.8.0**, openai **3.50.0**, google-genai **3.3.0**, groq 1.7.0,
+mistralai 3.7.0, ollama 0.6.3, boto3 1.44.2, mcp 2.3.0; suíte completa + `test_sdk_contracts`
+passam — **os bumps de major anthropic 1.x→2.x e google-genai 2.x→3.x NÃO quebraram
+contrato**) + **WebFetch das páginas oficiais** (Anthropic, OpenAI, Google).
+
+⭐ **O achado acionável do dia é de CÓDIGO (v1.14.3), não de preço.** Fable 5.2 e
+Mythos 5.2 (GA 2026-11-09) herdam o breaking change da família Claude 5.x (forced tool
+use → 400) → `parse()` da Anthropic quebrava. Corrigido em `providers/anthropic.py`
+(`_NO_FORCED_TOOLS` ampliado p/ `fable-5[.-][12]`/`mythos-5[.-][12]`). Ver
+`maintenance/structured-output.md`. O snapshot embutido **NÃO** foi ressincronizado
+(fica no canônico `master` da LP, `updated_at 2026-10-25`) — ver abaixo.
+
+⚠️ **BACKLOG de preço na `jangada-lp` (6 PRs abertos, NÃO mergeados).** O `master` da
+LP está em `updated_at 2026-10-25`; os preços novos da janela já estão em PRs abertos
+que o dono ainda não mergeou. **Nada reduplicado** (regra do task). Os PRs cobrem:
+- **#53** Claude Fable/Mythos 5.2 `$8/$40` cache `$0.20` (confirmei na fonte oficial Anthropic — correto)
+- **#55** Gemini 4 Carbon `$2/$10` cache `$0.10` (confirmei oficial Google — correto)
+- **#52** GPT-6 Cyber `$20/$100` + gpt-5.5-cyber (confirmei oficial OpenAI o 6-cyber)
+- **#50** GPT-6.1 Terra `$1/$5` cache `$0.05` (confirmei oficial OpenAI — correto)
+- **#54** Meta Muse Ember (0.10/0.50, >200k 0.30/1.50) — sem rate card oficial que eu
+  conseguisse confirmar; aceito o valor do PR, mas marco como **confirmar na fonte Meta**
+- **#51** Mistral Large 4 `$0.70/$2.10` cache `$0.07` — página oficial da Mistral não
+  lista explícito; **confirmar em docs.mistral.ai** antes do merge
+
+Única mudança de preço NOVA (sem PR cobrindo) aplicada hoje — **PR próprio na LP**:
+- **NOVO `gemini-4-hydrogen` `$1.50/$7.50` (cache `$0.075`)**. GA 2026-11-12 (sem aumento
+  listado). Caía em `cost=None` (só havia `gemini-4-argon`/`-carbon`). Validado: resolve
+  p/ a regra nova, `compute_cost(1M+1M)=9.0`, cache_read 1M=`0.075`; sem aviso de inversão.
+  [aistudio.google.com/docs/pricing]
+
+Pendências (NÃO aplicadas — confirmar / decisão humana):
+- **Mergear o backlog #50–#55 da LP** (e confirmar #51 Mistral e #54 Muse Ember na fonte
+  oficial antes). Enquanto não mergear, esses modelos ficam em `cost=None`/genérico em
+  produção (o auto-refresh só serve o que está no `master` da LP).
+- **Gemini 4 Argon/Carbon dobram p/ $4/$20 em 01/12/2026** — reavaliar na virada.
+- **Gemini 2.5 Pro / 2.5 Flash depreciados (02/11, shutdown 01/12)** — inócuo manter.
+- **GPT-5.6 Sol**: promo $4/$20 estendida até 30/11 (lista $5/$30); catálogo em 4/20.
+- Tiers de contexto longo seguem não modelados (single-tier subfatura).
+
 ## Verificação 2026-10-15 (manutenção diária)
 
 Janela desde a última rodada de preço aplicada no `master` da LP (`updated_at
@@ -496,6 +542,16 @@ Pendências (NÃO alteradas — confirmar na fonte / decisão humana):
 - Tiers de contexto longo seguem não modelados (single-tier subfatura).
 
 ---
+_Última verificação: 2026-11-13 (manutenção diária; **Context7 indisponível**
+(`enabledInChat: false`) → introspecção dos SDKs latest (anthropic 2.8.0, google-genai
+3.3.0 — majors novos, sem quebra de contrato) + WebFetch Anthropic/OpenAI/Google).
+Release de CÓDIGO v1.14.3: `parse()` da Anthropic quebrava em Fable/Mythos 5.2 (forced
+tool use → 400) → `_NO_FORCED_TOOLS` ampliado. **Preço:** descoberto backlog de 6 PRs de
+preço abertos na LP (#50–#55, não mergeados) cobrindo Fable/Mythos 5.2, Gemini 4 Carbon,
+GPT-6.1 Terra, GPT-6 Cyber, Muse Ember e Mistral Large 4 — **nada reduplicado**; só o
+`gemini-4-hydrogen` ($1.5/$7.5) ficou sem PR → PR próprio na LP. Snapshot embutido
+intocado (fica no canônico `master` 2026-10-25). Verificação anterior abaixo._
+
 _Última verificação: 2026-10-15 (manutenção diária; **Context7 indisponível** →
 introspecção dos SDKs latest + WebFetch Google). Aplicado no `prices.json` da LP +
 snapshot embutido (release de código v1.9.4): NOVO `gemini-4-argon` $2/$10 (cache
