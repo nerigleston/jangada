@@ -261,3 +261,20 @@ async def test_e2e_stdio_via_mcpclient():
         code = "p = await call_tool('listar_pedidos', {'cliente_id': 7})\nlen(p)"
         r = await client.call_tool("execute", {"code": code})
         assert r.content[0].text.strip() == "3"
+
+
+async def test_tool_direct_avisa_que_fica_fora_do_execute():
+    pytest.importorskip("pydantic_monty")
+    specs, funcs = _collect([somar, buscar_cliente], None)
+    nomes: list[str] | None = None
+    _, meta = CodeMode(direct=["somar"]).wrap(specs, funcs, _executar, tool_filter=lambda: nomes)
+
+    code = "try:\n    await call_tool('somar', {'a': 1, 'b': 2})\nexcept ValueError as e:\n    msg = str(e)\nmsg"
+    out = await meta["execute"](code)
+    assert "ferramenta direta" in out and "desconhecida" not in out
+    assert "somar: ferramenta direta" in await meta["get_schema"](["somar"])
+
+    # fora do filtro do usuário, continua "desconhecida" (não revela que existe)
+    nomes = ["buscar_cliente"]
+    assert "somar: ferramenta desconhecida" in await meta["get_schema"](["somar"])
+    assert "desconhecida" in await meta["execute"](code)

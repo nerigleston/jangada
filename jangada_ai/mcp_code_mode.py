@@ -43,6 +43,12 @@ _EXECUTE_DOC = (
 )
 
 
+_MSG_DIRETA = (
+    "ferramenta direta, fora do execute. Chame-a como uma ferramenta normal do servidor "
+    "(ao lado do execute), não com call_tool."
+)
+
+
 def _first_line(text: str | None) -> str:
     return (text or "").strip().splitlines()[0] if (text or "").strip() else ""
 
@@ -192,7 +198,16 @@ class CodeMode:
         specs = [s for s in specs if s.name not in self.direct]
         funcs = {n: f for n, f in funcs.items() if n not in self.direct}
         todas = list(specs)
+        nomes_diretos = {s.name for s in diretas}
         limits, limite_busca = dict(self.limits), self.search_limit
+
+        def _direta_liberada(nome: str) -> bool:
+            # Tools `direct` ficam fora do sandbox. Avisar isso (em vez de "desconhecida")
+            # evita o modelo insistir no call_tool; só para quem o filtro deixa ver.
+            if nome not in nomes_diretos:
+                return False
+            nomes = tool_filter() if tool_filter is not None else None
+            return nomes is None or nome in set(nomes)
 
         def _visiveis() -> list[Tool]:
             nomes = tool_filter() if tool_filter is not None else None
@@ -219,12 +234,19 @@ class CodeMode:
             partes = []
             for nome in tool_names:
                 s = by_name.get(nome)
-                partes.append(_render(s, detail) if s else f"- {nome}: ferramenta desconhecida")
+                if s:
+                    partes.append(_render(s, detail))
+                elif _direta_liberada(nome):
+                    partes.append(f"- {nome}: {_MSG_DIRETA}")
+                else:
+                    partes.append(f"- {nome}: ferramenta desconhecida")
             return "\n\n".join(partes)
 
         async def call_tool(name: str, params: dict | None = None) -> Any:
             fn = funcs.get(name) if any(s.name == name for s in _visiveis()) else None
             if fn is None:
+                if _direta_liberada(name):
+                    raise ValueError(f"{name}: {_MSG_DIRETA}")
                 raise ValueError(f"ferramenta desconhecida: {name}")
             out = await executar(fn, params)
             return _plain(out)

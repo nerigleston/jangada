@@ -191,7 +191,7 @@ def test_code_mode_direct_fica_fora_do_sandbox_com_anotacoes():
         assert "apagar" not in rpc(client, "tools/call", {"name": "search", "arguments": {"query": "apaga registro"}})["content"][0]["text"]
 
         r = rpc(client, "tools/call", {"name": "execute", "arguments": {"code": "await call_tool('apagar', {'codigo': 1})"}})
-        assert r["isError"] and "desconhecida" in r["content"][0]["text"] and apagados == []
+        assert r["isError"] and "ferramenta direta" in r["content"][0]["text"] and apagados == []
         r = rpc(client, "tools/call", {"name": "apagar", "arguments": {"codigo": 7}})
         assert not r.get("isError") and apagados == [7]
 

@@ -8,6 +8,16 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.14.3] - 2026-11-14
+
+### Alterado
+- **Code Mode diz quando uma tool é `direct`.** Chamar uma tool `direct` com
+  `call_tool` dentro do `execute` (ou pedir o `get_schema` dela) respondia
+  "ferramenta desconhecida", e o modelo concluía que a tool não existia ou que a
+  permissão não tinha sido salva. Agora a resposta diz que ela é uma ferramenta direta e
+  deve ser chamada fora do `execute`. Quem o `tool_filter` não deixa ver continua
+  recebendo "ferramenta desconhecida". Mesma mudança no port JS (`callTool`).
+
 ## [1.14.2] - 2026-11-13
 
 ### Corrigido
