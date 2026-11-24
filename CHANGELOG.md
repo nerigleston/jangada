@@ -22,8 +22,12 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
   `tool_choice` forçado nesses modelos levanta `UnsupportedError` (não 400 cru).
   Fonte: platform.claude.com/docs/en/models/fable-5-2/migration-guide.
 
-> Nota: os preços de Fable/Mythos 5.2 vivem no catálogo servido
-> (`jangada.dev.br/prices.json`), já atualizado. O auto-refresh entrega sem `pip install -U`.
+### Alterado
+- **Catálogo de preços embutido ressincronizado com o servido** (`updated_at`
+  2026-11-19): Claude Fable/Mythos 5.2, Gemini 4 Carbon/Hydrogen/Neon, Gemini Omni
+  1.2 Flash, GPT-6.1 Terra, GPT-6.2 Astra/Sol, GPT-6 Cyber, GPT-5.5 Cyber, Qwen4-Max,
+  Muse Ember e o novo preço do Mistral Large 4. Quem usa o auto-refresh já recebia
+  esses valores sem atualizar a lib.
 
 ## [1.14.3] - 2026-11-14
 
