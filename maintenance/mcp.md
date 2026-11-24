@@ -394,3 +394,17 @@ tentativa + 4 reaproveitando o cache). Corrigido: o timestamp cacheado agora
 de reconexão) e `test_conexao_inicial_lenta_ainda_usa_cooldown_com_chamadas_concorrentes`
 (caminho da 1ª conexão) — ambos verificados falhando (`5 == 1`) contra o
 código da 1.8.7 antes do fix._
+
+_Última verificação: 2026-11-01 (manutenção diária; **Context7 indisponível** →
+introspecção dos SDKs latest + WebFetch doc oficial). **Sem mudança de código**
+no adapter MCP. Achado de doc (registrado na checklist acima e no
+`maintenance/CLAUDE.md`): o doc oficial do MCP connector da Anthropic agora lista
+DOIS headers beta válidos — `mcp-client-2026-09-15` e `mcp-client-2025-11-20`. O
+`2025-11-20` que a lib envia **continua aceito** (não deprecado; só o `2025-04-04`
+está deprecado) → nada quebra. O `2026-09-15` é superset (adiciona pin opcional da
+lista de tools via blocos `mcp_tool_listing`); adotá-lo é feature, não fix →
+PENDÊNCIA (exige reenvio dos blocos + teste contra server MCP real). SDKs latest
+na venv: anthropic 2.3.0, openai 3.42.0, google-genai 2.34.0, groq 1.7.0,
+mistralai 3.6.0 (import via `mistralai.client.Mistral` — fallback que a lib já
+trata), mcp 2.3.0, ollama 0.6.3, boto3 1.43.123. Suíte: 1025 passed, 2 skipped.
+Fonte: platform.claude.com/docs/en/agents-and-tools/mcp-connector._

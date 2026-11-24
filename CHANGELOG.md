@@ -23,7 +23,9 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
   Fonte: platform.claude.com/docs/en/models/fable-5-2/migration-guide.
 
 > Nota: os preços de Fable/Mythos 5.2 vivem no catálogo servido
-> (`jangada.dev.br/prices.json`), já atualizado. O auto-refresh entrega sem `pip install -U`.## [1.14.3] - 2026-11-14
+> (`jangada.dev.br/prices.json`), já atualizado. O auto-refresh entrega sem `pip install -U`.
+
+## [1.14.3] - 2026-11-14
 
 ### Alterado
 - **Code Mode diz quando uma tool é `direct`.** Chamar uma tool `direct` com
