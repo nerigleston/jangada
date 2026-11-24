@@ -102,6 +102,11 @@ verificar na web/context7 → alterar código → rodar `tests/test_<feature>.py
 - MCP remoto via Messages API: `mcp_servers` + `MCPToolset` no `tools`, **header
   beta** `anthropic-beta: mcp-client-2025-11-20` (⚠️ MUDOU de `2025-04-04` —
   reconfirmar sempre). Mandamos via `extra_headers`/`extra_body` (robusto a versão).
+  ⚠️ **2026-10-29**: a página oficial agora lista DUAS versões ativas
+  (`mcp-client-2026-09-15, mcp-client-2025-11-20`). A `2025-11-20` que usamos
+  **segue válida/suportada** (só a `2025-04-04` está deprecada) → nada quebra. A
+  `2026-09-15` é superset (adiciona pin da lista de tools) — migrar é oportunidade,
+  não correção. Ver `maintenance/mcp.md` ("Última verificação" 2026-10-29).
 - Sem `seed`. `max_tokens` obrigatório.
 
 ### Capacidades por provider (reconfirmar)
