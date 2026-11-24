@@ -2,8 +2,8 @@
 
 Structured output usa a estratégia de forçar uma ferramenta cujo input_schema é
 o JSON Schema do modelo Pydantic. Nos modelos que REJEITAM forced tool use (Opus
-5.5, Sonnet 5.5, Fable 5.1, Mythos 5.1 — ver `_NO_FORCED_TOOLS`) o `parse` cai para
-`tool_choice="auto"` + strict tool use, que é a migração recomendada oficialmente.
+5.5, Sonnet 5.5, Fable 5.1/5.2, Mythos 5.1/5.2 — ver `_NO_FORCED_TOOLS`) o `parse`
+cai para `tool_choice="auto"` + strict tool use, a migração recomendada oficialmente.
 """
 from __future__ import annotations
 
@@ -49,10 +49,12 @@ _PLAIN_BLOCKS = {"text", "tool_use", "thinking", "redacted_thinking"}
 # 400 invalid_request_error ("tool_choice: type 'tool' and 'any' are not supported
 # for this model"). Nesses modelos o structured output usa `tool_choice="auto"` +
 # strict tool use — a migração recomendada oficialmente. Breaking change do Opus 5.5
-# e Fable 5.1 (anunciado 2026-09-22) e do Sonnet 5.5 (2026-09-28). Fontes:
+# e Fable 5.1 (anunciado 2026-09-22), do Sonnet 5.5 (2026-09-28) e do Fable/Mythos 5.2
+# (2026-11-09, mesmo comportamento confirmado no migration guide). Fontes:
 # platform.claude.com/docs/en/models/opus-5-5/whats-new-opus-5-5
 # platform.claude.com/docs/en/models/sonnet-5-5/whats-new-sonnet-5-5
-_NO_FORCED_TOOLS = re.compile(r"(?:opus-5[.-]5|sonnet-5[.-]5|fable-5[.-]1|mythos-5[.-]1)")
+# platform.claude.com/docs/en/models/fable-5-2/migration-guide
+_NO_FORCED_TOOLS = re.compile(r"(?:opus-5[.-]5|sonnet-5[.-]5|fable-5[.-][12]|mythos-5[.-][12])")
 
 
 def _strict_schema(node: Any) -> Any:

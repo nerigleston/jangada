@@ -52,6 +52,10 @@
 `tests/test_adapters.py` (parse por provider), `tests/test_structured*` e
 `tests/test_truncation.py` (normalização de finish_reason + TruncatedError).
 
+⚠️ **Ao surgir um Claude 5.x novo, confira se ele rejeita forced tool use** (a
+regra desde Opus/Sonnet 5.5 e Fable/Mythos 5.1) e, se sim, inclua-o em
+`_NO_FORCED_TOOLS` (`providers/anthropic.py`) + testes. Já mordeu em 5.2 (v1.14.4).
+
 ---
 _Última verificação: 2026-07-17 (Context7 `/anthropics/anthropic-sdk-python`,
 `/openai/openai-python`, `/googleapis/python-genai`, `/groq/groq-python`). OpenAI
@@ -92,6 +96,20 @@ tratamento, MAS o suporte a strict tool use na Converse API não foi confirmado 
 validar ao vivo antes. (2) migração p/ structured output **nativo**
 (`messages.parse(output_format=)`, GA) segue como oportunidade — não aplicada
 (auto+strict resolve o break com blast radius mínimo)._
+
+_⚠️ Atualização 2026-11-13 (publicada na v1.14.4) — **Fable 5.2 e Mythos 5.2 herdaram o break**:
+os modelos `claude-fable-5-2` e `claude-mythos-5-2` (GA 2026-11-09) rejeitam forced
+tool use (400 `invalid_request_error`), como toda a família Claude 5.x. O regex
+`_NO_FORCED_TOOLS` cobria só `fable-5.1`/`mythos-5.1` → `parse()`/`aparse()` estourava
+400. Ampliado para `fable-5[.-][12]`/`mythos-5[.-][12]`; mesmo caminho auto+strict do
+Opus/Sonnet 5.5. **Context7 indisponível** nesta sessão (conector `connected` mas
+`enabledInChat: false`) → shape do SDK verificado por introspecção (anthropic 2.8.0) +
+suíte completa; comportamento do modelo confirmado por WebFetch do migration guide
+oficial. Testes: `test_anthropic_parse_fable52_usa_auto_e_strict` (+ async, mythos52,
+e o UnsupportedError do complete). Fonte:
+platform.claude.com/docs/en/models/fable-5-2/migration-guide. Pendência Bedrock segue
+idêntica. Nota lateral da família (temperature/top_p/top_k não-default → 400) segue
+não aplicada (decisão humana)._
 
 _⚠️ Atualização 2026-09-30 (v1.9.3) — **Sonnet 5.5 herdou o mesmo break**: o
 `claude-sonnet-5-5` (GA 2026-09-28) é um dos cinco breaking changes vs. Sonnet 5 e

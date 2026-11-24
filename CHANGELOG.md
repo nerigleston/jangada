@@ -8,7 +8,22 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
-## [1.14.3] - 2026-11-14
+## [1.14.4] - 2026-11-24
+
+### Corrigido
+- **`parse()` da Anthropic quebrava no Claude Fable 5.2 e Mythos 5.2** (GA
+  2026-11-09). Esses modelos herdam o breaking change da família Claude 5.x:
+  forced tool use (`tool_choice` do tipo `"tool"`/`"any"`) retorna 400
+  `invalid_request_error`. Como o structured output força a tool `extract`,
+  `parse()`/`aparse()` estourava 400. O regex `_NO_FORCED_TOOLS` cobria só
+  `fable-5.1`/`mythos-5.1` — ampliado para `fable-5.[12]`/`mythos-5.[12]`, caindo
+  para `tool_choice="auto"` + strict tool use (a migração recomendada
+  oficialmente), igual ao tratamento de Opus 5.5 / Sonnet 5.5. `complete()` com
+  `tool_choice` forçado nesses modelos levanta `UnsupportedError` (não 400 cru).
+  Fonte: platform.claude.com/docs/en/models/fable-5-2/migration-guide.
+
+> Nota: os preços de Fable/Mythos 5.2 vivem no catálogo servido
+> (`jangada.dev.br/prices.json`), já atualizado. O auto-refresh entrega sem `pip install -U`.## [1.14.3] - 2026-11-14
 
 ### Alterado
 - **Code Mode diz quando uma tool é `direct`.** Chamar uma tool `direct` com

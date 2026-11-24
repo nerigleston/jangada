@@ -306,6 +306,49 @@ def test_anthropic_parse_mythos51_tambem_sem_forced():
     assert m.calls[-1]["tool_choice"] == {"type": "auto"}
 
 
+def test_anthropic_parse_fable52_usa_auto_e_strict():
+    # Fable 5.2 (GA 2026-11-09) herda o break: forced tool use dá 400. parse cai
+    # para auto + strict. Fonte: platform.claude.com/.../fable-5-2/migration-guide.
+    prov = AnthropicProvider(model="claude-fable-5-2")
+    blocks = [_Obj(type="tool_use", input={"nome": "Fla"})]
+    prov._client, m = _anthropic_client(_anthropic_resp(blocks))
+    comp = prov.parse(MSGS, P)
+    assert comp.parsed == P(nome="Fla")
+    kw = m.calls[-1]
+    assert kw["tool_choice"] == {"type": "auto"}       # NÃO force (evita 400)
+    assert kw["tools"][0]["strict"] is True             # strict tool use
+    assert kw["tools"][0]["input_schema"]["additionalProperties"] is False
+
+
+async def test_anthropic_aparse_fable52_usa_auto_e_strict():
+    # paridade async do caminho auto+strict no Fable 5.2.
+    prov = AnthropicProvider(model="claude-fable-5-2")
+    blocks = [_Obj(type="tool_use", input={"nome": "Gil"})]
+    prov._aclient, m = _anthropic_aclient(_anthropic_resp(blocks))
+    comp = await prov.aparse(MSGS, P)
+    assert comp.parsed == P(nome="Gil")
+    kw = m.calls[-1]
+    assert kw["tool_choice"] == {"type": "auto"}
+    assert kw["tools"][0]["strict"] is True
+
+
+def test_anthropic_parse_mythos52_tambem_sem_forced():
+    prov = AnthropicProvider(model="claude-mythos-5-2")
+    blocks = [_Obj(type="tool_use", input={"nome": "Hel"})]
+    prov._client, m = _anthropic_client(_anthropic_resp(blocks))
+    prov.parse(MSGS, P)
+    assert m.calls[-1]["tool_choice"] == {"type": "auto"}
+
+
+def test_anthropic_complete_forced_tool_choice_fable52_levanta():
+    # complete com tool_choice forçado no Fable 5.2 falha alto e claro (não 400 cru).
+    from jangada_ai.errors import UnsupportedError
+    prov = AnthropicProvider(model="claude-fable-5-2")
+    prov._client, _ = _anthropic_client(_anthropic_resp([_Obj(type="text", text="x")]))
+    with pytest.raises(UnsupportedError):
+        prov.complete(MSGS, tools=[_tool_clima], tool_choice="required")
+
+
 def test_anthropic_parse_sonnet55_usa_auto_e_strict():
     # Sonnet 5.5 (GA 2026-09-28) também rejeita forced tool use (400): parse cai
     # para auto + strict, como Opus 5.5. Fonte: platform.claude.com/.../sonnet-5-5.
