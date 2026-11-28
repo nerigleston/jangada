@@ -85,6 +85,12 @@ def _deepseek() -> type[Provider]:
     return DeepSeekProvider
 
 
+def _omniroute() -> type[Provider]:
+    from .openai_compat import OmniRouteProvider
+
+    return OmniRouteProvider
+
+
 def _ollama() -> type[Provider]:
     from .ollama import OllamaProvider
 
@@ -102,3 +108,4 @@ register("vertex", _vertex)      # Vertex AI (Gemini no Google Cloud)
 register("mistral", _mistral)    # Mistral (SDK oficial mistralai)
 register("deepseek", _deepseek)  # DeepSeek (chat.completions compatível, base_url próprio)
 register("ollama", _ollama)      # Ollama local (localhost:11434) ou Cloud (host="https://ollama.com")
+register("omniroute", _omniroute)  # OmniRoute/JangadaRouter self-hosted (localhost:20128/v1 ou base_url=)

@@ -15,6 +15,13 @@
     `deepseek-v4-pro`, `deepseek-v4-flash-vision-exp` (experimental). Preço tem
     variação por horário (pico/fora de pico, UTC) e cache hit/miss — a tabela
     embutida (`prices.json`) usa um valor único aproximado, não modela isso.
+  - OmniRoute (`omniroute`, gateway self-hosted; fork JangadaRouter em
+    `lib-ai/jangada-router`): não tem catálogo próprio, repassa para os providers
+    do painel. Checar em `docs/reference/API_REFERENCE.md` do repo do router: porta
+    padrão (hoje `20128`), endpoints `/v1/chat/completions`, `/v1/embeddings`,
+    `/v1/audio/transcriptions`, suporte a `stream_options.include_usage` (chunk final
+    com `choices: []`) e a regra de `REQUIRE_API_KEY=false` ignorar chave inválida
+    (a jangada manda um marcador quando não há `OMNIROUTE_API_KEY`).
 - [ ] **Novos params de geração** comuns (e se algum vira canônico) — `COMMON_PARAMS` no `client.py`.
 - [ ] **Versão mínima dos SDKs** no `pyproject.toml` (extras `anthropic/openai/groq/gemini`).
   - ⚠️ A **Responses API** (`client.responses.create`, usada no MCP) só existe em

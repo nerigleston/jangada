@@ -15,7 +15,7 @@
 </div>
 
 Uma camada fina e adaptável sobre os SDKs de LLM. Uma jangada leve que te leva
-entre **Anthropic, OpenAI, Groq, Gemini, Mistral, Ollama** (e Bedrock, Azure, Vertex, OpenRouter, DeepSeek) sem trocar o leme: você muda `provider / model / api_key` e o resto do código continua igual.
+entre **Anthropic, OpenAI, Groq, Gemini, Mistral, Ollama** (e Bedrock, Azure, Vertex, OpenRouter, DeepSeek, OmniRoute) sem trocar o leme: você muda `provider / model / api_key` e o resto do código continua igual.
 
 ```bash
 pip install "jangada-ai[anthropic]"     # ou [openai] / [groq] / [gemini] / [mistral] / [ollama] / [all]

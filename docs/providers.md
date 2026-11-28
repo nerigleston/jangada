@@ -13,6 +13,7 @@ os tipos normalizados (`Message`/`Completion`) para o SDK nativo.
 | OpenRouter  | `openrouter` | `OPENROUTER_API_KEY` | `jangada-ai[openai]`        |
 | DeepSeek    | `deepseek`   | `DEEPSEEK_API_KEY`   | `jangada-ai[openai]`        |
 | Ollama      | `ollama`     | `OLLAMA_API_KEY` (opcional; local não usa) | `jangada-ai[ollama]` |
+| OmniRoute   | `omniroute`  | `OMNIROUTE_API_KEY` (opcional) + `OMNIROUTE_BASE_URL` | `jangada-ai[openai]` |
 
 ## OpenRouter (gateway para centenas de modelos)
 
@@ -45,6 +46,21 @@ para JSON Object mode), vision, tools/function calling, **transcrição de áudi
 (`openai/text-embedding-3-*`, `google/gemini-embedding-001`, `qwen/qwen3-embedding-*`,
 ...). O único recurso não suportado é **MCP server-side**: ele depende da Responses
 API da OpenAI, que o OpenRouter não expõe — esse caminho levanta `UnsupportedError`.
+
+## OmniRoute (gateway self-hosted)
+
+[OmniRoute](https://github.com/diegosouzapw/OmniRoute) (JangadaRouter, no
+ecossistema jangada) é um gateway que você hospeda. As chaves dos providers ficam
+no painel dele, e a jangada fala com ele pelo SDK `openai`:
+
+```python
+LLM("omniroute", "openai/gpt-5.5")                     # localhost:20128/v1, sem chave
+LLM("omniroute", "combo-padrao",
+    base_url="https://router.minhaempresa.com/v1", api_key="sk-...")
+```
+
+O `model` é um id do catálogo do router (`provider/modelo`, alias ou combo).
+Detalhes em [OmniRoute](llm-omniroute.md).
 
 ## DeepSeek (raciocínio + thinking mode)
 
@@ -95,7 +111,7 @@ O `.env` é detectado de forma não-destrutiva na importação (desative com
 - **Gemini**: `config.response_schema=Modelo` → `resp.parsed`
 - **Anthropic**: tool-forcing (`tool_choice` fixo) → valida `tool_use.input`
 - **Mistral**: helper nativo `chat.parse(response_format=Modelo)` → `.message.parsed`
-- **OpenRouter**: igual ao Groq (json_schema com fallback p/ JSON Object mode)
+- **OpenRouter** e **OmniRoute**: igual ao Groq (json_schema com fallback p/ JSON Object mode)
 - **DeepSeek**: sem json_schema — vai direto pro JSON Object mode (sem tentar
   json_schema primeiro, diferente do fallback do Groq/OpenRouter)
 

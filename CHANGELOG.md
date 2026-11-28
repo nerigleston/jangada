@@ -8,6 +8,17 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.15.0] - 2026-11-28
+
+### Adicionado
+- **Provider `omniroute`**: conecta a jangada a um gateway OmniRoute/JangadaRouter
+  hospedado por você. Usa o SDK `openai` (extra `[openai]`). Endereço por
+  `base_url=`, `OMNIROUTE_BASE_URL` ou o padrão `http://localhost:20128/v1`; chave
+  `OMNIROUTE_API_KEY`, opcional com `REQUIRE_API_KEY=false` no router. O `model` é
+  um id do catálogo do router (`provider/modelo`, alias ou combo). Texto, stream
+  com usage, `parse` (json_schema com fallback para JSON mode), tools, vision,
+  embeddings e transcrição. Doc em `docs/llm-omniroute.md`.
+
 ## [1.14.4] - 2026-11-24
 
 ### Corrigido

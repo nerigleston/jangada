@@ -1421,6 +1421,70 @@ class OpenRouterProvider(_OpenAICompatible):
         return await self._aembed(texts, batch_size, opts)
 
 
+class OmniRouteProvider(_OpenAICompatible):
+    """OmniRoute / JangadaRouter (gateway self-hosted, repo ``jangada-router``):
+    um servidor seu que recebe o dialeto ``chat.completions`` da OpenAI e repassa
+    para os providers cadastrados no painel dele (com fallback, combos, cache e
+    custo por chave). Reusa o SDK ``openai`` apontando para o endereço do router.
+
+    Endereço: ``base_url=`` no construtor, ou ``OMNIROUTE_BASE_URL``, ou o padrão
+    local ``http://localhost:20128/v1``. Chave: ``OMNIROUTE_API_KEY`` (uma API key
+    criada no painel do router). Sem chave, manda um marcador: com
+    ``REQUIRE_API_KEY=false`` (padrão do router local) ele ignora a chave.
+
+    Modelos são os ids do catálogo do router: ``<provider>/<modelo>``
+    (``openai/gpt-5.5``, ``anthropic/claude-sonnet-5-5``), alias curtos ou o nome
+    de um combo. ``GET /v1/models`` do router lista o que a chave enxerga.
+
+    Como cada modelo de destino tem suas quirks, structured output vai por
+    json_schema com fallback para JSON Object mode (mesmo caminho do OpenRouter).
+    Embeddings e transcrição usam os endpoints ``/v1/embeddings`` e
+    ``/v1/audio/transcriptions`` do router.
+    """
+    name = "omniroute"
+    env_key = "OMNIROUTE_API_KEY"
+    sdk_module = "openai"
+    sync_class = "OpenAI"
+    async_class = "AsyncOpenAI"
+    install_hint = 'pip install "jangada-ai[openai]"'
+    supports_parse_helper = False
+    # o router repassa o chunk final de usage (choices: []) do include_usage
+    supports_stream_usage = True
+
+    DEFAULT_BASE_URL = "http://localhost:20128/v1"
+    # Marcador enviado quando não há chave: o SDK da OpenAI exige uma, e o router
+    # com REQUIRE_API_KEY=false ignora chave inválida.
+    NO_KEY = "omniroute-sem-chave"
+
+    def _router_kwargs(self) -> dict[str, Any]:
+        import os
+
+        kwargs = dict(self.client_kwargs)
+        base = kwargs.pop("base_url", None) or os.environ.get("OMNIROUTE_BASE_URL") or self.DEFAULT_BASE_URL
+        kwargs["base_url"] = str(base).rstrip("/")
+        kwargs["api_key"] = self._resolve_api_key() or self.NO_KEY
+        return kwargs
+
+    def _build_client(self) -> Any:
+        return self._import(self.sync_class)(**self._router_kwargs())
+
+    def _build_async_client(self) -> Any:
+        return self._import(self.async_class)(**self._router_kwargs())
+
+    # --- embeddings (/v1/embeddings do router; modelo `provider/modelo`) ---
+    def embed(
+        self, texts: list[str], *, task: str | None = None,
+        batch_size: int | None = None, **opts,
+    ) -> list[list[float]]:
+        return self._embed(texts, batch_size, opts)
+
+    async def aembed(
+        self, texts: list[str], *, task: str | None = None,
+        batch_size: int | None = None, **opts,
+    ) -> list[list[float]]:
+        return await self._aembed(texts, batch_size, opts)
+
+
 class AzureOpenAIProvider(_OpenAICompatible):
     """Azure OpenAI Service: a mesma API ``chat.completions``/``responses`` da
     OpenAI, mas servida pela Azure. Reusa todo o adapter `_OpenAICompatible` — só

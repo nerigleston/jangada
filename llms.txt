@@ -2,7 +2,7 @@
 
 > `jangada` é uma camada fina e adaptável sobre os SDKs oficiais de LLM
 > (Anthropic, OpenAI, Groq, Gemini, Mistral, Ollama, Bedrock, Azure, Vertex,
-> OpenRouter, DeepSeek). Permite trocar **provider / model /
+> OpenRouter, DeepSeek, OmniRoute). Permite trocar **provider / model /
 > api_key** sem mudar o resto do código, com templates `{{ }}`, structured
 > output (Pydantic), vision, ingestão de documentos (docx/pdf/csv/xlsx),
 > streaming, async, retry com backoff e fallback automático por tipo de erro.
@@ -24,7 +24,7 @@ instalado.
 
 - [Começando](https://raw.githubusercontent.com/nerigleston/jangada/master/docs/getting-started.md): instalação, primeira chamada e como trocar de provider.
 - [JavaScript / TypeScript](https://raw.githubusercontent.com/nerigleston/jangada/master/docs/javascript.md): a jangada no npm (`jangada-ai`), em JS e TS, com paridade com o Python: instalação, providers, structured output com Zod, tools, agentes, MCP, RAG, A2A, eval e diferenças em relação ao Python.
-- [Providers e chaves](https://raw.githubusercontent.com/nerigleston/jangada/master/docs/providers.md): os providers (Anthropic, OpenAI, Groq, Gemini, Mistral, Ollama, OpenRouter, DeepSeek, Bedrock, Azure, Vertex), variáveis de ambiente e precedência de chave.
+- [Providers e chaves](https://raw.githubusercontent.com/nerigleston/jangada/master/docs/providers.md): os providers (Anthropic, OpenAI, Groq, Gemini, Mistral, Ollama, OpenRouter, DeepSeek, OmniRoute, Bedrock, Azure, Vertex), variáveis de ambiente e precedência de chave.
 - [Matriz de capacidades](https://raw.githubusercontent.com/nerigleston/jangada/master/docs/capabilities.md): o que cada provider suporta (vision, áudio, structured, params).
 - [OpenAI](https://raw.githubusercontent.com/nerigleston/jangada/master/docs/llm-openai.md): modelos, recursos e quirks do provider OpenAI.
 - [Groq](https://raw.githubusercontent.com/nerigleston/jangada/master/docs/llm-groq.md): modelos, recursos e quirks do provider Groq.
@@ -35,6 +35,7 @@ instalado.
 - [Vertex AI](https://raw.githubusercontent.com/nerigleston/jangada/master/docs/llm-vertex.md): provider `vertex` — Gemini no Google Cloud (ADC + project/location); herda tudo do provider `gemini`.
 - [Mistral](https://raw.githubusercontent.com/nerigleston/jangada/master/docs/llm-mistral.md): provider `mistral` — SDK oficial `mistralai`; texto, vision, streaming, structured (helper nativo `chat.parse`), tools, embeddings (`mistral-embed`), OCR/Document AI (`ocr()` com `mistral-ocr-latest`) e transcrição Voxtral; env `MISTRAL_API_KEY`.
 - [DeepSeek](https://raw.githubusercontent.com/nerigleston/jangada/master/docs/llm-deepseek.md): provider `deepseek` — base_url próprio sobre o SDK `openai` (mesma receita do OpenRouter); modelos `deepseek-v4-flash`/`-pro`/`-flash-vision-exp`; modo `thinking` via `extra=` (empacotado em `extra_body`); sem JSON Schema estrito (vai direto pro JSON Object mode), sem MCP server-side, sem transcrição; env `DEEPSEEK_API_KEY`.
+- [OmniRoute](https://raw.githubusercontent.com/nerigleston/jangada/master/docs/llm-omniroute.md): provider `omniroute`, gateway self-hosted OmniRoute/JangadaRouter sobre o SDK `openai`; endereço por `base_url=`/`OMNIROUTE_BASE_URL` (padrão `http://localhost:20128/v1`), chave opcional `OMNIROUTE_API_KEY`; model = id do catálogo do router (`provider/modelo`, alias ou combo); parse com json_schema e fallback para JSON mode, stream com usage, embeddings e transcrição.
 - [Ollama](https://raw.githubusercontent.com/nerigleston/jangada/master/docs/llm-ollama.md): provider `ollama` — API nativa do Ollama (SDK `ollama`, extra `jangada-ai[ollama]`); modelos locais sem chave e Ollama Cloud (`host=`/`OLLAMA_HOST`, `OLLAMA_API_KEY`); `num_ctx`/`keep_alive`/`think` via `extra=`; `parse` com `format`=JSON Schema; tools com schema aninhado; vision; embeddings; `web_search`/`web_fetch`.
 - [Parâmetros e perfis](https://raw.githubusercontent.com/nerigleston/jangada/master/docs/parameters.md): params canônicos (temperature, max_tokens, ...) e normalização por modelo (gpt-5, gemini-3.x); thinking do Gemini via `extra=`/`params=`.
 - [Structured output](https://raw.githubusercontent.com/nerigleston/jangada/master/docs/structured-output.md): `parse()`/`aparse()` com Pydantic, uniforme entre providers; trunca por max_tokens levanta `TruncatedError`; JSON fora do schema levanta `OutputValidationError` e entra no failover (tenta o próximo modelo); `comp.parsed` é coagido do texto se o SDK devolver None.

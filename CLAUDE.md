@@ -64,7 +64,7 @@ jangada_ai/
   providers/
     base.py             # ABC Provider: complete/acomplete/parse/aparse/stream/astream
     anthropic.py        # adapter Claude (structured = tool-forcing)
-    openai_compat.py    # adapters OpenAI, Groq, OpenRouter, Azure OpenAI e DeepSeek (chat.completions)
+    openai_compat.py    # adapters OpenAI, Groq, OpenRouter, Azure OpenAI, DeepSeek e OmniRoute (chat.completions)
     gemini.py           # adapter Gemini + Vertex AI (vertexai=True; async via client.aio)
     bedrock.py          # adapter AWS Bedrock (boto3 Converse API; async via asyncio.to_thread)
     mistral.py          # adapter Mistral (SDK oficial mistralai; OCR + Voxtral transcribe)
