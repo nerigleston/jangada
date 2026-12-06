@@ -50,7 +50,7 @@ from .native_tools import (
     web_search,
 )
 from .agents import Agent, AgentResult, Squad, SquadResult, SquadStep, RAGMemory, plan
-from .guardrails import Guardrail, GuardResult, ScopeGuard
+from .guardrails import Guardrail, GuardResult, PIIGuard, ScopeGuard
 from .mcp import MCPClient, MCPServer, mcp_tools, run_agent, tool_result_text
 from .mcp_code_mode import CodeMode
 from .mcp_server import CurrentUser, build_mcp_app, build_mcp_server, current_user, request_headers, serve_mcp
@@ -110,6 +110,7 @@ __all__ = [
     "RAGMemory",
     "plan",
     "ScopeGuard",
+    "PIIGuard",
     "Guardrail",
     "GuardResult",
     "Cache",

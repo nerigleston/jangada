@@ -8,6 +8,19 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.16.0] - 2026-12-06
+
+### Adicionado
+- **`PIIGuard`**: guardrail de dados pessoais (LGPD). Detecta CPF e CNPJ
+  (inclusive o alfanumérico, com dígitos verificadores), e-mail e telefone
+  brasileiro, e no modo `"redact"` (padrão) troca por `[CPF]`, `[EMAIL]`... antes
+  de enviar ao provider; `mode="block"` recusa. Vale para mensagens do usuário e
+  resultados de tool (inclusive no loop do `Agent`) e, com `check="output"`, para
+  a resposta. `patterns=` aceita regex extras. Sem LLM e sem dependência nova.
+  Doc em `docs/guardrails.md`.
+- **`GuardResult(messages=..., completion=...)`**: um guardrail customizado pode
+  reescrever as mensagens enviadas ou a resposta em vez de só barrar.
+
 ## [1.15.0] - 2026-11-28
 
 ### Adicionado
