@@ -316,6 +316,8 @@ class LLM:
                     if g.raise_on_block:
                         raise GuardrailError(r.reason or "entrada barrada", provider=self.provider_name)
                     return self._refusal(g.message, r.reason)
+                if r.messages is not None:  # guard que reescreve (ex.: PIIGuard redact)
+                    messages[:] = r.messages
         finally:
             _GUARDING.reset(token)
         return None
@@ -331,6 +333,8 @@ class LLM:
                     if g.raise_on_block:
                         raise GuardrailError(r.reason or "saída barrada", provider=self.provider_name)
                     return self._refusal(g.message, r.reason, paid=comp)
+                if r.completion is not None:
+                    comp = r.completion
         finally:
             _GUARDING.reset(token)
         return comp
@@ -346,6 +350,8 @@ class LLM:
                     if g.raise_on_block:
                         raise GuardrailError(r.reason or "entrada barrada", provider=self.provider_name)
                     return self._refusal(g.message, r.reason)
+                if r.messages is not None:  # guard que reescreve (ex.: PIIGuard redact)
+                    messages[:] = r.messages
         finally:
             _GUARDING.reset(token)
         return None
@@ -361,6 +367,8 @@ class LLM:
                     if g.raise_on_block:
                         raise GuardrailError(r.reason or "saída barrada", provider=self.provider_name)
                     return self._refusal(g.message, r.reason, paid=comp)
+                if r.completion is not None:
+                    comp = r.completion
         finally:
             _GUARDING.reset(token)
         return comp

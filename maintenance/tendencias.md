@@ -111,6 +111,11 @@ O primeiro é `reasoning=` canônico, porque é uma tabela em `profiles.py` e `p
 A jangada se destaca na abstração entre providers (thinking blocks preservados, tools nativas normalizadas, code mode no MCP, preços dinâmicos) e fica atrás no loop de agente. Por isso a lista favorece itens em que a lib traduz um conceito que cada provider expõe de jeito diferente (effort, compaction, cache, tool search), terreno em que ela já tem vantagem, e trata durabilidade e sandbox como integrações. O risco que as notas não cobrem é o ritmo: MCP, A2A e as convenções OTel mudaram de versão em 2026 e as três têm nova revisão prevista sem data oficial confirmada. Isso pesa a favor de implementar seguindo os SDKs oficiais e as tabelas de profile com testes de contrato, em vez de codificar a spec à mão.
 
 
+## Achados da rotina
+
+- 2026-12-06: Langfuse lançou AI Gateway com guardrails embutidos de PII, segredos e prompt injection, e integração com Bedrock Guardrails ([Langfuse, 27/11/2026](https://langfuse.com/changelog/2026-11-27-ai-gateway-guardrails)). Reforça o item 9; o `InjectionGuard` sobre resultados de tool segue no backlog.
+- 2026-12-06: AI SDK 7.1 trouxe steering no meio da run (`steer()`/`queue()` em `generateText`, `streamText` e `ToolLoopAgent`), batch e code mode ([Vercel, AI SDK 7](https://vercel.com/blog/ai-sdk-7); 7.1 por [AlphaSignal](https://alphasignal.ai/news/vercel-s-ai-sdk-7-1-lets-developers-steer-and-fix-agents-mid-run), fonte secundária). Candidato novo: injetar mensagem do usuário no loop do `Agent` entre iterações; depende do item 2 (HITL).
+
 ---
 
 ## Registro da rotina
