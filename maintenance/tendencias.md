@@ -122,3 +122,4 @@ A jangada se destaca na abstração entre providers (thinking blocks preservados
 
 | Data | Item | Versão py/js | Status |
 |------|------|--------------|--------|
+| 2026-12-06 | #9 `PIIGuard` pt-BR (CPF, CNPJ, e-mail, telefone; redact/block) + `GuardResult.messages/completion` | 1.16.0 / 1.3.0 | PRs mergeados (jangada #136, jangada-js #1, jangada-doc #9, jangada-lp #61); npm 1.3.0 publicado pela CI; PyPI 1.16.0 NÃO publicado: build do workflow falhou com "Artifact storage quota has been hit", sem `PYPI_API_TOKEN` no ambiente e push de tag barrado (403) pelo proxy |
