@@ -101,6 +101,7 @@ jobs:
       url: https://pypi.org/project/jangada-ai/
     permissions:
       id-token: write  # exigido pelo Trusted Publishing (OIDC). NÃO use token/senha.
+      contents: read   # checkout do repo privado (o build é feito neste job)
     steps:
       # Gera o pacote aqui mesmo em vez de baixar artifact do job build: a cota de
       # armazenamento de artifacts do Actions estourou em 06/12/2026 e travou o publish.
