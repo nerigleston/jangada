@@ -184,6 +184,46 @@ rag = RAG(LLM("openai", "text-embedding-3-small"), InMemoryVectorStore())
 agente = Agent(llm, role="Suporte", memory=RAGMemory(rag, k=3))
 ```
 
+## Teto de custo (`max_cost`)
+
+`max_cost` (em US$) limita o gasto de uma execução do agente. Depois de cada
+chamada ao modelo a lib soma o custo; se o total chegou ao teto e o modelo ainda
+pediu tools, o loop para **sem executá-las** e o resultado volta com
+`stopped_by_budget=True` (e um `UserWarning`). Vale para `run`, `arun` e
+`astream`.
+
+```python
+from jangada_ai import LLM, Agent
+
+def buscar(termo: str) -> str:
+    "Busca um termo na base interna."
+    return f"3 resultados para {termo}"
+
+agente = Agent(
+    LLM("openai", "gpt-4o-mini"),
+    role="Pesquisador",
+    tools=[buscar],
+    max_cost=0.05,          # no máximo ~5 centavos de dólar por execução
+)
+
+res = agente.run("Levante tudo o que houver sobre jangadas")
+if res.stopped_by_budget:
+    print(f"parou no teto: gastou US$ {res.cost:.4f}")
+else:
+    print(res.text)
+```
+
+- A checagem acontece **entre passos**: o custo de uma chamada só é conhecido
+  depois dela, então o total pode passar do teto pelo valor de uma chamada.
+- Se a resposta final do modelo (sem tools pendentes) passar do teto, ela é
+  devolvida normalmente: `stopped_by_budget` só marca quando havia trabalho
+  pendente.
+- Chamadas de modelo sem preço na tabela (`cost_complete=False`) não contam.
+  Os preços são aproximados; use o teto como proteção contra loop caro, não
+  como controle de cobrança.
+- `stopped_by_limit` continua indicando `max_iterations`; os dois campos não
+  ficam `True` ao mesmo tempo.
+
 ## Squad — vários agentes colaborando
 
 `Squad` orquestra um time de agentes. Dois processos:
@@ -233,6 +273,32 @@ res = squad.run("Produza um resumo sobre o tema X.")
 ```
 
 Tanto `run` quanto `arun` agregam `usage`/`cost` de todo o time.
+
+### Teto de custo do time
+
+`Squad(max_cost=...)` aplica um teto ao time inteiro, por execução:
+
+```python
+from jangada_ai import LLM, Agent, Squad
+
+llm = LLM("openai", "gpt-4o-mini")
+pesquisador = Agent(llm, role="Pesquisador", goal="levantar fatos")
+escritor = Agent(llm, role="Escritor", goal="escrever um texto claro")
+
+squad = Squad([pesquisador, escritor], max_cost=0.10)
+res = squad.run("Escreva um parágrafo sobre jangadas nordestinas.")
+print(res.cost, res.stopped_by_budget)
+```
+
+- **Sequencial**: cada agente roda com o que sobrou do teto (o menor entre o
+  `max_cost` dele e o restante do time). Se o teto acabar, os agentes seguintes
+  não rodam e `res.outputs` traz só quem rodou.
+- **Hierárquico**: o gerente conta o próprio gasto mais o das delegações. Uma
+  delegação pedida com o teto esgotado é recusada (o gerente recebe a recusa
+  como resultado da tool e pode responder com o que já tem).
+- `SquadResult.stopped_by_budget=True` indica que o teto interrompeu o time.
+  Os `Agent` originais não são alterados (a lib usa uma cópia rasa com o teto
+  restante).
 
 ## Planejamento
 

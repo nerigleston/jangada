@@ -8,6 +8,19 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.17.0] - 2026-12-07
+
+### Adicionado
+- **Teto de custo no `Agent` e no `Squad`** (`max_cost=`, em US$). Depois de
+  cada chamada ao modelo a lib soma o custo; se o total chegou ao teto e o modelo
+  ainda pediu tools, o loop para sem executá-las e devolve
+  `AgentResult.stopped_by_budget=True` (com `UserWarning`). Vale para `run`,
+  `arun` e `astream`. No `Squad`, o teto é do time: no modo sequencial cada
+  agente roda com o que sobrou e os seguintes não rodam se acabar; no
+  hierárquico o gerente conta o próprio gasto mais o das delegações e delegação
+  pedida com o teto esgotado é recusada (`SquadResult.stopped_by_budget`).
+  Chamadas sem preço conhecido não contam. Doc em `docs/agents.md`.
+
 ## [1.16.0] - 2026-12-06
 
 ### Adicionado

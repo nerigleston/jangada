@@ -112,6 +112,22 @@ def _warn_limit(comp: Any, max_iterations: int) -> Any:
     return comp
 
 
+def _warn_budget(comp: Any, gasto: float, max_cost: float) -> None:
+    """Avisa quando o loop parou por bater em `max_cost` com tool_calls pendentes."""
+    warnings.warn(
+        f"agente atingiu max_cost={max_cost} (gasto: {gasto:.6f}) com tool_calls "
+        "pendentes; a resposta devolvida não é a final do modelo. Aumente max_cost "
+        "se a tarefa precisar de mais rodadas.",
+        stacklevel=3,
+    )
+
+
+def _check_max_cost(max_cost: float | None) -> float | None:
+    if max_cost is not None and max_cost < 0:
+        raise ValueError(f"max_cost não pode ser negativo (recebido: {max_cost!r}).")
+    return max_cost
+
+
 # ----------------------------- resultados -----------------------------
 
 @dataclass
@@ -128,6 +144,10 @@ class AgentResult:
     # ainda pendentes — `text`/`messages` NÃO são a resposta final do modelo,
     # são o último passo do loop. Sem este campo isso passava em silêncio.
     stopped_by_limit: bool = False
+    # True quando o loop parou por bater em `max_cost` com tool_calls ainda
+    # pendentes (as tools pedidas não foram executadas). Como em
+    # `stopped_by_limit`, `text` NÃO é a resposta final do modelo.
+    stopped_by_budget: bool = False
     # {"call", "result", "is_error"} de TODAS as tool calls do turno (function
     # tools e MCP), na ordem — útil para observabilidade/auditoria.
     tool_trace: list[dict] = field(default_factory=list)
@@ -153,6 +173,9 @@ class SquadResult:
     cost_complete: bool = True
     # métricas por agente (sequencial) ou por delegação (hierárquico)
     steps: list[SquadStep] = field(default_factory=list)
+    # True se o time parou por bater em `max_cost`: algum agente parou no meio,
+    # um agente da sequência não rodou ou uma delegação foi recusada.
+    stopped_by_budget: bool = False
 
 
 # ----------------------------- agente -----------------------------
@@ -183,6 +206,13 @@ class Agent:
     `mcp_allowed_tools` continua sendo aplicado por cima de `mcp_tools_cache`
     (filtra a lista já pronta), então dá pra listar sem filtro e restringir
     por instância.
+
+    `max_cost` (US$) é um teto de custo por execução (`run`/`arun`/`astream`):
+    depois de cada chamada ao modelo a lib soma o custo e, se o total chegou ao
+    teto e o modelo ainda pediu tools, para sem executá-las e devolve
+    `stopped_by_budget=True`. A checagem é entre passos, então o total pode passar
+    do teto pelo custo de uma chamada. Chamadas sem preço conhecido
+    (`cost_complete=False`) não contam.
     """
 
     def __init__(
@@ -200,6 +230,7 @@ class Agent:
         on_tool_result: Callable[..., Any] | None = None,
         memory: Any = None,
         max_iterations: int = 8,
+        max_cost: float | None = None,
     ) -> None:
         self.llm = llm
         self.role = role
@@ -212,6 +243,10 @@ class Agent:
         self.on_tool_result = on_tool_result
         self.memory = memory
         self.max_iterations = max_iterations
+        self.max_cost = _check_max_cost(max_cost)
+        # custo já gasto por outros agentes do mesmo Squad (modo hierárquico):
+        # entra na conta do teto do gerente. None fora do Squad.
+        self._spent_by_others: Callable[[], float] | None = None
         self.last_stream_result: AgentResult | None = None  # preenchido por astream
         # tools NATIVAS (web_search(), code_execution()...) o provider executa —
         # vão na chamada, mas nunca rodam localmente nem viram skill no card.
@@ -283,6 +318,12 @@ class Agent:
             card["security"] = security
         return card
 
+    def _budget_hit(self, cost: float) -> bool:
+        if self.max_cost is None:
+            return False
+        extra = self._spent_by_others() if self._spent_by_others is not None else 0.0
+        return cost + extra >= self.max_cost
+
     def _initial_history(
         self, task: str, context: str | None, history: list[Message] | None = None
     ) -> list[Message]:
@@ -332,6 +373,7 @@ class Agent:
         cost_known = True
         trace: list[dict] = []
         comp = None
+        por_orcamento = False
         i = 0
         for i in range(1, self.max_iterations + 1):
             comp = self.llm.complete(None, history=history, system=self.system_prompt(),
@@ -342,6 +384,10 @@ class Agent:
             _merge_usage(usage, comp.usage)
             _trace_server(trace, comp)
             if not comp.tool_calls:
+                break
+            if self._budget_hit(cost):
+                por_orcamento = True
+                _warn_budget(comp, cost, self.max_cost)  # type: ignore[arg-type]
                 break
             history.append(comp.assistant_message())
             results = []
@@ -356,8 +402,8 @@ class Agent:
         self._remember(task, texto, final=not (comp and comp.tool_calls))
         return AgentResult(text=texto, messages=history, usage=usage, cost=cost,
                            cost_complete=cost_known, iterations=i,
-                           stopped_by_limit=bool(comp and comp.tool_calls),
-                           tool_trace=trace)
+                           stopped_by_limit=bool(comp and comp.tool_calls) and not por_orcamento,
+                           stopped_by_budget=por_orcamento, tool_trace=trace)
 
     def _exec_sync(self, call: Any) -> Any:
         if self.on_tool_call is not None:
@@ -420,6 +466,7 @@ class Agent:
         cost_known = True
         trace: list[dict] = []
         comp = None
+        por_orcamento = False
         i = 0
         for i in range(1, self.max_iterations + 1):
             comp = await self.llm.acomplete(None, history=history, system=self.system_prompt(),
@@ -430,6 +477,10 @@ class Agent:
             _merge_usage(usage, comp.usage)
             _trace_server(trace, comp)
             if not comp.tool_calls:
+                break
+            if self._budget_hit(cost):
+                por_orcamento = True
+                _warn_budget(comp, cost, self.max_cost)  # type: ignore[arg-type]
                 break
             history.append(comp.assistant_message())
             results = []
@@ -444,8 +495,8 @@ class Agent:
         self._remember(task, texto, final=not (comp and comp.tool_calls))
         return AgentResult(text=texto, messages=history, usage=usage, cost=cost,
                            cost_complete=cost_known, iterations=i,
-                           stopped_by_limit=bool(comp and comp.tool_calls),
-                           tool_trace=trace)
+                           stopped_by_limit=bool(comp and comp.tool_calls) and not por_orcamento,
+                           stopped_by_budget=por_orcamento, tool_trace=trace)
 
     async def _exec_async(self, call: Any, mcp_names: set[str] | None = None) -> Any:
         """Executa uma tool call (function local ou MCP). `mcp_names` = nomes das
@@ -537,6 +588,7 @@ class Agent:
         cost_known = True
         trace: list[dict] = []
         comp = None
+        por_orcamento = False
         i = 0
         for i in range(1, self.max_iterations + 1):
             comp = await self.llm.acomplete(None, history=hist,
@@ -547,6 +599,10 @@ class Agent:
             _merge_usage(usage, comp.usage)
             _trace_server(trace, comp)
             if not comp.tool_calls:
+                break
+            if self._budget_hit(cost):
+                por_orcamento = True
+                _warn_budget(comp, cost, self.max_cost)  # type: ignore[arg-type]
                 break
             hist.append(comp.assistant_message())
             results = []
@@ -565,7 +621,8 @@ class Agent:
         self._remember(task, texto, final=not parou)
         self.last_stream_result = AgentResult(
             text=texto, messages=hist, usage=usage, cost=cost, cost_complete=cost_known,
-            iterations=i, stopped_by_limit=parou, tool_trace=trace)
+            iterations=i, stopped_by_limit=parou and not por_orcamento,
+            stopped_by_budget=por_orcamento, tool_trace=trace)
 
 
 # ----------------------------- time (squad) -----------------------------
@@ -583,10 +640,16 @@ class Squad:
 
         # com gerente que delega:
         squad = Squad([pesquisador, escritor], manager=Agent(llm, role="Gerente"))
+
+    `max_cost` (US$) é um teto de custo para o time inteiro, por execução. No modo
+    sequencial, cada agente roda com o que sobrou do teto e os seguintes não rodam
+    se ele acabar. No hierárquico, o gerente conta o próprio gasto mais o das
+    delegações, e uma delegação pedida com o teto esgotado é recusada. Em ambos,
+    `SquadResult.stopped_by_budget=True` indica a parada.
     """
 
     def __init__(self, agents: list[Agent], *, manager: Agent | None = None,
-                 context: str = "last") -> None:
+                 context: str = "last", max_cost: float | None = None) -> None:
         if not agents:
             raise ValueError("Squad precisa de pelo menos um agente.")
         if context not in ("last", "full"):
@@ -596,6 +659,21 @@ class Squad:
         # handoff sequencial: "last" (padrão) passa só a saída do agente anterior;
         # "full" passa o transcript acumulado (todas as saídas rotuladas por papel).
         self.context = context
+        self.max_cost = _check_max_cost(max_cost)
+
+    def _with_budget(self, agent: Agent, gasto: float) -> Agent:
+        """O agente com o teto que sobrou do time (cópia rasa só se precisar)."""
+        if self.max_cost is None:
+            return agent
+        restante = max(0.0, self.max_cost - gasto)
+        if agent.max_cost is not None and agent.max_cost <= restante:
+            return agent
+        a = copy.copy(agent)
+        a.max_cost = restante
+        return a
+
+    def _esgotado(self, gasto: float) -> bool:
+        return self.max_cost is not None and gasto >= self.max_cost
 
     def _handoff_context(self, contexto: str | None, transcript: list[str]) -> str | None:
         return ("\n\n".join(transcript) or None) if self.context == "full" else contexto
@@ -610,8 +688,11 @@ class Squad:
     def _run_sequential(self, task: str) -> SquadResult:
         acc = _SeqAcc(self)
         for agent, key in zip(self.agents, self._output_keys()):
+            if self._esgotado(acc.cost):
+                acc.stopped_by_budget = True
+                break
             t0 = time.perf_counter()
-            res = agent.run(task, context=acc.handoff())
+            res = self._with_budget(agent, acc.cost).run(task, context=acc.handoff())
             acc.add(agent, key, res, time.perf_counter() - t0)
         return acc.result()
 
@@ -619,6 +700,7 @@ class Squad:
     def _delegation_tools(
         self, *, is_async: bool = False,
         sink: list[tuple[Agent, str, AgentResult, float]] | None = None,
+        recusas: list[str] | None = None,
     ) -> list[Callable[..., Any]]:
         """Tools `delegar_para_<papel>` (uma por membro). `is_async=True` gera
         corrotinas que usam `m.arun` — não bloqueia o event loop e preserva
@@ -637,15 +719,32 @@ class Squad:
                         sink.append((m, k, res, dt))
                     return res.text
 
+                def gasto() -> float:
+                    return sum(r.cost for _, _, r, _ in sink) if sink is not None else 0.0
+
+                def recusa() -> str | None:
+                    if not self._esgotado(gasto()):
+                        return None
+                    if recusas is not None:
+                        recusas.append(m.role)
+                    return (f"delegação a '{m.role}' recusada: o teto de custo do time "
+                            f"(max_cost={self.max_cost}) acabou. Responda com o que já tem.")
+
                 if is_async:
                     async def delegar(tarefa: str) -> str:
+                        msg = recusa()
+                        if msg is not None:
+                            return msg
                         t0 = time.perf_counter()
-                        res = await m.arun(tarefa)
+                        res = await self._with_budget(m, gasto()).arun(tarefa)
                         return registra(res, time.perf_counter() - t0)
                 else:
                     def delegar(tarefa: str) -> str:  # type: ignore[misc]
+                        msg = recusa()
+                        if msg is not None:
+                            return msg
                         t0 = time.perf_counter()
-                        res = m.run(tarefa)
+                        res = self._with_budget(m, gasto()).run(tarefa)
                         return registra(res, time.perf_counter() - t0)
                 return delegar
 
@@ -660,16 +759,23 @@ class Squad:
     def _manager_agent(
         self, *, is_async: bool = False,
         sink: list[tuple[Agent, str, AgentResult, float]] | None = None,
+        recusas: list[str] | None = None,
     ) -> Agent:
         """Cópia do gerente + tools de delegação. É uma **cópia rasa** (não uma
         reconstrução campo a campo): `on_tool_call`/`on_tool_result` (veto de
         tool), `mcp_client`/`mcp_allowed_tools`/`mcp_tools_cache`, memória e
         qualquer campo futuro seguem valendo no modo hierárquico."""
         g = copy.copy(self.manager)
-        extras = self._delegation_tools(is_async=is_async, sink=sink)
+        extras = self._delegation_tools(is_async=is_async, sink=sink, recusas=recusas)
         novas = [to_tool(f) for f in extras]
         g._tools = [*self.manager._tools, *novas]
         g._fns = {**self.manager._fns, **{t.name: f for t, f in zip(novas, extras)}}
+        if self.max_cost is not None:
+            # o gerente conta o próprio gasto + o das delegações contra o teto do time
+            if g.max_cost is None or g.max_cost > self.max_cost:
+                g.max_cost = self.max_cost
+            itens = sink if sink is not None else []
+            g._spent_by_others = lambda: sum(r.cost for _, _, r, _ in itens)
         return g
 
     @staticmethod
@@ -677,7 +783,8 @@ class Squad:
         return list(agent._fns.values())
 
     def _hier_result(self, res: AgentResult,
-                     sink: list[tuple[Agent, str, AgentResult, float]]) -> SquadResult:
+                     sink: list[tuple[Agent, str, AgentResult, float]],
+                     recusas: list[str] | None = None) -> SquadResult:
         usage = dict(res.usage)
         cost = res.cost
         cost_known = res.cost_complete
@@ -692,25 +799,32 @@ class Squad:
             outputs[key] = r.text
             steps.append(SquadStep(m.role, dict(r.usage), r.cost, r.cost_complete, dt))
         outputs[self.manager.role] = res.text
+        parou = (res.stopped_by_budget or bool(recusas)
+                 or any(r.stopped_by_budget for _, _, r, _ in sink))
         return SquadResult(text=res.text, outputs=outputs, usage=usage, cost=cost,
-                           cost_complete=cost_known, steps=steps)
+                           cost_complete=cost_known, steps=steps, stopped_by_budget=parou)
 
     def run(self, task: str) -> SquadResult:
         if self.manager is None:
             return self._run_sequential(task)
         sink: list[tuple[Agent, str, AgentResult, float]] = []
-        res = self._manager_agent(sink=sink).run(task)
-        return self._hier_result(res, sink)
+        recusas: list[str] = []
+        res = self._manager_agent(sink=sink, recusas=recusas).run(task)
+        return self._hier_result(res, sink, recusas)
 
     async def arun(self, task: str) -> SquadResult:
         if self.manager is not None:
             sink: list[tuple[Agent, str, AgentResult, float]] = []
-            res = await self._manager_agent(is_async=True, sink=sink).arun(task)
-            return self._hier_result(res, sink)
+            recusas: list[str] = []
+            res = await self._manager_agent(is_async=True, sink=sink, recusas=recusas).arun(task)
+            return self._hier_result(res, sink, recusas)
         acc = _SeqAcc(self)
         for agent, key in zip(self.agents, self._output_keys()):
+            if self._esgotado(acc.cost):
+                acc.stopped_by_budget = True
+                break
             t0 = time.perf_counter()
-            res = await agent.arun(task, context=acc.handoff())
+            res = await self._with_budget(agent, acc.cost).arun(task, context=acc.handoff())
             acc.add(agent, key, res, time.perf_counter() - t0)
         return acc.result()
 
@@ -728,6 +842,7 @@ class _SeqAcc:
         self.cost_known = True
         self.texto = ""
         self.steps: list[SquadStep] = []
+        self.stopped_by_budget = False
 
     def handoff(self) -> str | None:
         return self.squad._handoff_context(self.contexto, self.transcript)
@@ -741,10 +856,12 @@ class _SeqAcc:
         self.cost += res.cost
         self.cost_known = self.cost_known and res.cost_complete
         self.steps.append(SquadStep(agent.role, dict(res.usage), res.cost, res.cost_complete, dt))
+        self.stopped_by_budget = self.stopped_by_budget or res.stopped_by_budget
 
     def result(self) -> SquadResult:
         return SquadResult(text=self.texto, outputs=self.outputs, usage=self.usage,
-                           cost=self.cost, cost_complete=self.cost_known, steps=self.steps)
+                           cost=self.cost, cost_complete=self.cost_known, steps=self.steps,
+                           stopped_by_budget=self.stopped_by_budget)
 
 
 # ----------------------------- planejamento -----------------------------
