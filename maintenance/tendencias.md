@@ -115,6 +115,7 @@ A jangada se destaca na abstração entre providers (thinking blocks preservados
 
 - 2026-12-06: Langfuse lançou AI Gateway com guardrails embutidos de PII, segredos e prompt injection, e integração com Bedrock Guardrails ([Langfuse, 27/11/2026](https://langfuse.com/changelog/2026-11-27-ai-gateway-guardrails)). Reforça o item 9; o `InjectionGuard` sobre resultados de tool segue no backlog.
 - 2026-12-06: AI SDK 7.1 trouxe steering no meio da run (`steer()`/`queue()` em `generateText`, `streamText` e `ToolLoopAgent`), batch e code mode ([Vercel, AI SDK 7](https://vercel.com/blog/ai-sdk-7); 7.1 por [AlphaSignal](https://alphasignal.ai/news/vercel-s-ai-sdk-7-1-lets-developers-steer-and-fix-agents-mid-run), fonte secundária). Candidato novo: injetar mensagem do usuário no loop do `Agent` entre iterações; depende do item 2 (HITL).
+- 2026-12-07: teto de custo por run virou recurso comum em frameworks de agente: Mastra tem `CostGuardProcessor` que checa antes de cada chamada ([Mastra](https://app.unpkg.com/@mastra/core@1.50.1/files/dist/docs/references/reference-processors-cost-guard-processor.md)), o runtime de agentes do Docker tem `max_cost` checado entre turnos e avisa que modelo sem preço não conta ([Docker](https://docs.docker.com/ai/docker-agent/configuration/budget/)), e o LiteLLM tem orçamento por iteração para agentes A2A ([LiteLLM](https://docs.litellm.ai/docs/a2a_iteration_budgets.md)). Base do `max_cost` de hoje; o `Budget` por dia/usuário no `LLM` e o circuit breaker do item 6 seguem pendentes.
 
 ---
 

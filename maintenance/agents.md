@@ -83,3 +83,21 @@ também os passos intermediários — revisar quando `providers/*.stream` evolui
 
 `_exec_async` aguarda corrotinas (`inspect.isawaitable`); `_exec_sync` recusa
 tool async com erro claro. Manter os dois em paridade ao mexer no laço.
+
+## Teto de custo (`max_cost`, 1.17.0)
+
+`Agent(max_cost=)` e `Squad(max_cost=)` limitam o gasto por execução usando o
+`Completion.cost` que o client já calcula (`pricing.compute_cost`). Regras:
+
+- Checagem **entre passos**, depois de cada `complete`/`acomplete`: se o total
+  chegou ao teto e há `tool_calls` pendentes, o loop para sem executá-las
+  (`AgentResult.stopped_by_budget`). Resposta final sem tools passa mesmo acima.
+- Custo `None` (modelo sem preço) não conta. Se a tabela de preços mudar de
+  formato, conferir que o teto continua somando o mesmo `cost` do `AgentResult`.
+- Squad sequencial: cópia rasa do agente com `max_cost=min(próprio, restante)`.
+  Hierárquico: o gerente recebe `_spent_by_others` (soma das delegações) e as
+  delegações com o teto esgotado viram resultado de tool com a recusa.
+- O que conferir nas outras libs ao revisar: Claude Agent SDK (`maxBudgetUsd`),
+  Pydantic AI (`UsageLimits`), Mastra (`CostGuardProcessor`). Se algum padronizar
+  orçamento por dia/usuário, avaliar um `Budget` no `LLM` (item 6 do backlog,
+  parte ainda não feita) em vez de esticar o `max_cost` do agente.
