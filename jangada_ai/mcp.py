@@ -792,6 +792,7 @@ async def run_agent(
     on_tool_call: Callable[[Any], Any] | None = None,
     on_tool_result: Callable[[Any, Any], Any] | None = None,
     tools: list["Tool"] | None = None,  # noqa: F821
+    parallel_tool_calls: bool | None = None,
 ) -> Any:
     """Roda o agente MCP: lista as tools do `client`, e itera
     (modelo pede tool → `client.call_tool` → reenvia) até a resposta final ou
@@ -821,6 +822,9 @@ async def run_agent(
     `await mcp_tools(client)` e reuse; `allowed_tools=` continua sendo
     aplicado por cima de `tools=` (filtra a lista já pronta), então dá pra
     listar sem filtro e restringir por chamada.
+
+    `parallel_tool_calls=False` pede ao modelo no máximo uma tool call por
+    rodada (repassado ao `acomplete`); `None` mantém o padrão do provider.
 
         from jangada_ai import LLM
         from jangada_ai.mcp import MCPClient, mcp_tools, run_agent
@@ -859,7 +863,9 @@ async def run_agent(
     cost_complete = True
     i = 0
     for i in range(1, max_iterations + 1):
-        comp = await llm.acomplete(None, history=msgs, system=system, tools=tools)
+        comp = await llm.acomplete(None, history=msgs, system=system, tools=tools,
+                                   **({} if parallel_tool_calls is None
+                                      else {"parallel_tool_calls": parallel_tool_calls}))
         if comp.cost is None:
             cost_complete = False
         cost_total += comp.cost or 0.0

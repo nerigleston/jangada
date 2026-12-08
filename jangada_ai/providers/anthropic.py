@@ -167,7 +167,8 @@ class AnthropicProvider(Provider):
     def _translate(self, params) -> dict[str, Any]:
         out: dict[str, Any] = {}
         for k, v in params.items():
-            if v is None or k in ("seed", "tools", "tool_choice", "mcp_servers"):
+            if v is None or k in ("seed", "tools", "tool_choice", "parallel_tool_calls",
+                                  "mcp_servers"):
                 continue
             out["stop_sequences" if k == "stop" else k] = v
         return out
@@ -292,6 +293,12 @@ class AnthropicProvider(Provider):
                         "Use tool_choice='auto' (com strict tool use, se quiser garantir "
                         "o schema) ou structured output via parse().", provider=self.name)
                 kw["tool_choice"] = tc
+            if params.get("parallel_tool_calls") is False:
+                # Anthropic: fica DENTRO do tool_choice (não há param no topo).
+                # tool_choice "none" não aceita o campo (e já não chama tool).
+                tc = kw.get("tool_choice") or {"type": "auto"}
+                if tc.get("type") != "none":
+                    kw["tool_choice"] = {**tc, "disable_parallel_tool_use": True}
             container = self._container_from(messages, params["tools"])
             if container:
                 kw["container"] = container

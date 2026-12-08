@@ -8,6 +8,19 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.18.0] - 2026-12-08
+
+### Adicionado
+- **`parallel_tool_calls=`** em `complete`, `acomplete`, `stream_complete`,
+  `astream_complete`, `Agent(...)` e `run_agent(...)`. Com `False` o modelo pede
+  no máximo uma tool call por resposta, útil quando uma tool depende do resultado
+  da outra. `None` (padrão) não envia nada e mantém o comportamento do provider.
+  Tradução: `parallel_tool_calls` na OpenAI e compatíveis (chat.completions e
+  Responses API), Groq e Mistral (`chat.complete`);
+  `tool_choice.disable_parallel_tool_use` na Anthropic; descartado no Gemini,
+  Vertex, Bedrock, Ollama e na Conversations API da Mistral. Sem `tools`, é
+  ignorado. Doc em `docs/tools.md` e `docs/agents.md`.
+
 ## [1.17.0] - 2026-12-07
 
 ### Adicionado
