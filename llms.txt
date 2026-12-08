@@ -13,6 +13,8 @@ resto da lib só conhece os tipos normalizados `Message` e `Completion`. Os
 imports dos SDKs são preguiçosos — `import jangada_ai` funciona sem nenhum SDK
 instalado.
 
+Desenvolvido e mantido por Neri Filho: https://nerifilho.com.br
+
 ## Tutoriais (passo a passo)
 
 - [Primeiros passos](https://raw.githubusercontent.com/nerigleston/jangada/master/docs/tutorial-primeiros-passos.md): do zero ao fallback — instalar, primeira chamada, trocar provider, templates, async, retry+fallback.

@@ -33,6 +33,7 @@ streaming retry-fallback cost cache observability errors flows agents interactio
   echo "> único fetch. Instalação: pip install jangada-ai (importa-se como import jangada_ai)."
   echo
   echo "Fonte: https://github.com/nerigleston/jangada — índice curto em llms.txt."
+  echo "Desenvolvido e mantido por Neri Filho: https://nerifilho.com.br"
   for f in $DOCS_ORDER; do echo; echo "---"; echo; cat "$SRC/docs/$f.md"; done
 } > "$SRC/llms-full.txt"
 
@@ -91,6 +92,7 @@ sed -i '' \
   echo "> único fetch. Instalação: pip install jangada-ai (importa-se como import jangada_ai)."
   echo
   echo "Pacote no PyPI: https://pypi.org/project/jangada-ai/ — índice curto em llms.txt."
+  echo "Desenvolvido e mantido por Neri Filho: https://nerifilho.com.br"
   for f in $DOCS_ORDER; do echo; echo "---"; echo; cat "docs/$f.md"; done
 } > llms-full.txt
 
