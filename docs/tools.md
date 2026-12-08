@@ -44,6 +44,47 @@ print(comp2.text)
 `tool_choice` controla a escolha: `"auto"` (padrão), `"none"`, `"required"`, ou
 o **nome** de uma ferramenta para forçá-la.
 
+## Uma tool call por vez (`parallel_tool_calls`)
+
+Por padrão o modelo pode pedir várias tools na mesma resposta. Quando uma
+ferramenta depende do resultado da outra (buscar o cliente e depois o pedido
+dele, por exemplo), passe `parallel_tool_calls=False`: o modelo pede no máximo
+uma tool call por resposta. `None` (padrão) mantém o comportamento do provider.
+
+```python
+from jangada_ai import LLM
+
+def buscar_cliente(nome: str) -> str:
+    """Retorna o id do cliente pelo nome."""
+    return "c-42"
+
+def pedidos_do_cliente(cliente_id: str) -> str:
+    """Lista os pedidos de um cliente pelo id."""
+    return "pedido 1001: entregue"
+
+llm = LLM("openai", "gpt-4o-mini")
+comp = llm.complete(
+    "Qual o status do último pedido da Maria?",
+    tools=[buscar_cliente, pedidos_do_cliente],
+    parallel_tool_calls=False,
+)
+print(len(comp.tool_calls))  # no máximo 1
+```
+
+Vale em `complete`, `acomplete`, `stream_complete` e `astream_complete`, no
+`Agent(..., parallel_tool_calls=False)` e no `run_agent(..., parallel_tool_calls=False)`.
+Sem `tools`, o parâmetro é ignorado. Tradução por provider:
+
+| Provider | O que vai na API |
+|----------|------------------|
+| OpenAI, Azure, Groq, OpenRouter, DeepSeek, OmniRoute | `parallel_tool_calls` (chat.completions e Responses API) |
+| Anthropic | `tool_choice.disable_parallel_tool_use=True` (com `tool_choice="none"` nada muda) |
+| Mistral | `parallel_tool_calls` no `chat.complete`; descartado na Conversations API |
+| Gemini, Vertex, Bedrock, Ollama | descartado (a API não tem controle equivalente) |
+
+`True` só vai explícito para os providers que têm o campo no topo; na Anthropic
+o padrão já é paralelo, então nada é enviado.
+
 ## Peças
 
 - `Completion.tool_calls`: lista de `ToolCall(id, name, args)`. Cada call também

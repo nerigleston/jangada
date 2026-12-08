@@ -69,7 +69,8 @@ CLOUD_HOST = "https://ollama.com"
 # chaves que vão no TOPO do request /api/chat (o resto de params vira `options`)
 _TOP_LEVEL = ("think", "keep_alive", "format", "logprobs", "top_logprobs")
 # params que a jangada usa internamente e nunca vão para o request
-_INTERNAL = ("tools", "tool_choice", "mcp_servers", "schema")
+# (parallel_tool_calls: a API do Ollama não tem; descartado)
+_INTERNAL = ("tools", "tool_choice", "parallel_tool_calls", "mcp_servers", "schema")
 
 # --- web_search/web_fetch como tools NATIVAS (execução client-side) ---
 # A API do Ollama não executa tools do lado do servidor: `web_search()`/`web_fetch()`

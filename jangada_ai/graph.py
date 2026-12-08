@@ -32,7 +32,7 @@ _DEFAULT_SUMMARIZE = (
 # `params="texto"` -> AttributeError), não como variável de template.
 RESERVED_NAMES = frozenset({
     "self", "prompt", "schema", "system", "history", "images", "files",
-    "tools", "tool_choice", "mcp_servers", "params",
+    "tools", "tool_choice", "parallel_tool_calls", "mcp_servers", "params",
 })
 
 

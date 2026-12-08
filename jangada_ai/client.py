@@ -118,8 +118,12 @@ def _summarize_embedding_input(texts: list[str]) -> list[str]:
     return out
 
 
-def _tool_extra(tools, tool_choice) -> dict[str, Any]:
-    """Monta os kwargs de ferramentas para o provider (só quando há tools)."""
+def _tool_extra(tools, tool_choice, parallel_tool_calls=None) -> dict[str, Any]:
+    """Monta os kwargs de ferramentas para o provider (só quando há tools).
+
+    `parallel_tool_calls=False` pede ao modelo no máximo uma tool call por
+    resposta; `None` (padrão) deixa o default do provider. Sem tools, é ignorado.
+    """
     from .tools import normalize_tools
 
     norm = normalize_tools(tools)
@@ -128,6 +132,8 @@ def _tool_extra(tools, tool_choice) -> dict[str, Any]:
     extra: dict[str, Any] = {"tools": norm}
     if tool_choice is not None:
         extra["tool_choice"] = tool_choice
+    if parallel_tool_calls is not None:
+        extra["parallel_tool_calls"] = bool(parallel_tool_calls)
     return extra
 
 
@@ -754,9 +760,10 @@ class LLM:
 
     # ----- texto -----
     def complete(self, prompt, *, system=None, history=None, images=None, files=None,
-                 tools=None, tool_choice=None, mcp_servers=None, params=None, **variables) -> Completion:
+                 tools=None, tool_choice=None, parallel_tool_calls=None, mcp_servers=None, params=None,
+                 **variables) -> Completion:
         messages = self._messages(prompt, system, history, images, variables, files)
-        extra = _tool_extra(tools, tool_choice)
+        extra = _tool_extra(tools, tool_choice, parallel_tool_calls)
         if mcp_servers:
             extra["mcp_servers"] = list(mcp_servers)
         caps = detect_capabilities(
@@ -766,9 +773,10 @@ class LLM:
         return self._run("complete", messages, params, caps=caps, **extra)
 
     async def acomplete(self, prompt, *, system=None, history=None, images=None, files=None,
-                        tools=None, tool_choice=None, mcp_servers=None, params=None, **variables) -> Completion:
+                        tools=None, tool_choice=None, parallel_tool_calls=None, mcp_servers=None, params=None,
+                        **variables) -> Completion:
         messages = self._messages(prompt, system, history, images, variables, files)
-        extra = _tool_extra(tools, tool_choice)
+        extra = _tool_extra(tools, tool_choice, parallel_tool_calls)
         if mcp_servers:
             extra["mcp_servers"] = list(mcp_servers)
         caps = detect_capabilities(
@@ -902,9 +910,10 @@ class LLM:
     # um "done" com a Completion igual à de `complete` (tool_calls, usage, cost).
     # Retry/fallback antes do 1º evento, como no `stream`. Guard de saída não se
     # aplica (o texto já saiu); cache não é usado.
-    def _stream_prepare(self, method, prompt, system, history, images, files, tools, tool_choice, mcp_servers, variables):
+    def _stream_prepare(self, method, prompt, system, history, images, files, tools, tool_choice, mcp_servers,
+                        variables, parallel_tool_calls=None):
         messages = self._messages(prompt, system, history, images, variables, files)
-        extra = _tool_extra(tools, tool_choice)
+        extra = _tool_extra(tools, tool_choice, parallel_tool_calls)
         if mcp_servers:
             extra["mcp_servers"] = list(mcp_servers)
         caps = detect_capabilities(
@@ -922,10 +931,11 @@ class LLM:
         return comp
 
     def stream_complete(self, prompt, *, system=None, history=None, images=None, files=None,
-                        tools=None, tool_choice=None, mcp_servers=None, params=None,
-                        **variables) -> Iterator[StreamEvent]:
+                        tools=None, tool_choice=None, parallel_tool_calls=None, mcp_servers=None,
+                        params=None, **variables) -> Iterator[StreamEvent]:
         messages, extra, caps = self._stream_prepare(
-            "stream_complete", prompt, system, history, images, files, tools, tool_choice, mcp_servers, variables)
+            "stream_complete", prompt, system, history, images, files, tools, tool_choice, mcp_servers, variables,
+            parallel_tool_calls)
         refusal = self._guard_input(messages)
         if refusal is not None:
             yield StreamEvent("text", text=refusal.text)
@@ -974,10 +984,11 @@ class LLM:
         raise last  # type: ignore[misc]
 
     async def astream_complete(self, prompt, *, system=None, history=None, images=None, files=None,
-                               tools=None, tool_choice=None, mcp_servers=None, params=None,
-                               **variables) -> AsyncIterator[StreamEvent]:
+                               tools=None, tool_choice=None, parallel_tool_calls=None, mcp_servers=None,
+                               params=None, **variables) -> AsyncIterator[StreamEvent]:
         messages, extra, caps = self._stream_prepare(
-            "astream_complete", prompt, system, history, images, files, tools, tool_choice, mcp_servers, variables)
+            "astream_complete", prompt, system, history, images, files, tools, tool_choice, mcp_servers, variables,
+            parallel_tool_calls)
         refusal = await self._aguard_input(messages)
         if refusal is not None:
             yield StreamEvent("text", text=refusal.text)

@@ -16,6 +16,18 @@
     https://github.com/googleapis/python-genai (seção function calling)
 - [ ] Gemini sem `id` de tool call → usamos o **nome como id**. Reconfirmar.
 - [ ] `tool_choice`: valores aceitos (`auto`/`none`/`required`/nome).
+- [ ] `parallel_tool_calls` (canônico desde 1.18.0): conferir se cada provider
+  ainda tem o controle e onde ele mora.
+  - OpenAI/Groq/Azure/OpenRouter/DeepSeek/OmniRoute: `parallel_tool_calls` no topo
+    do `chat.completions.create` e do `responses.create`. Só vai com `tools`
+    (a OpenAI responde 400 se vier sem tools).
+  - Anthropic: `tool_choice.disable_parallel_tool_use` (em `auto`/`any`/`tool`;
+    `ToolChoiceNone` não tem o campo).
+    https://platform.claude.com/docs/en/agents-and-tools/tool-use/parallel-tool-use
+  - Mistral: `parallel_tool_calls` no `chat.complete`; o `CompletionArgs` da
+    Conversations API não tem o campo (descartado com log debug).
+  - Gemini, Bedrock Converse, Ollama: sem controle equivalente, descartado.
+    Se algum ganhar, traduzir no adapter e tirar da lista de descarte.
 
 ## Pontos sensíveis
 
@@ -31,6 +43,8 @@
 ## Como validar
 
 `tests/test_tools.py` (schema + request + parse + round-trip nos 4 providers).
+`tests/test_parallel_tool_calls.py` (tradução por provider, Agent, run_agent,
+stream_complete) e `tests/test_sdk_contracts.py` (campo presente nos SDKs reais).
 
 ---
 _Última verificação: 2026-07-09 (Context7 `/anthropics/anthropic-sdk-python`,
@@ -49,3 +63,9 @@ da function_response do Gemini estava documentado (e implementado) como
 só estourou 400 `INVALID_ARGUMENT` num modelo com validação estrita. Corrigido
 em `_contents()` (`gemini.py`) para `role="user"` — v1.8.2. Teste de regressão:
 `tests/test_tools.py::TestGeminiTools::test_tool_result_vira_role_user_nao_tool`._
+
+_2026-12-08 (rotina de tendências, v1.18.0): `parallel_tool_calls=` canônico.
+Conferido por introspecção nos SDKs instalados: `openai` (chat e responses),
+`groq` e `mistralai` 3.11 (`chat.complete`/`stream`) aceitam `parallel_tool_calls`;
+`anthropic` tem `disable_parallel_tool_use` em `ToolChoiceAuto/Any/ToolParam`.
+Mesmo nome de parâmetro no port TS (`parallelToolCalls`)._

@@ -224,6 +224,37 @@ else:
 - `stopped_by_limit` continua indicando `max_iterations`; os dois campos não
   ficam `True` ao mesmo tempo.
 
+## Uma tool por passo (`parallel_tool_calls`)
+
+Com `parallel_tool_calls=False` o agente pede ao modelo no máximo uma tool call
+por passo. Use quando a ordem importa: a segunda tool precisa do resultado da
+primeira, ou a tool altera dados e você quer uma ação de cada vez.
+
+```python
+from jangada_ai import LLM, Agent
+
+def buscar_cliente(nome: str) -> str:
+    "Retorna o id do cliente pelo nome."
+    return "c-42"
+
+def pedidos_do_cliente(cliente_id: str) -> str:
+    "Lista os pedidos de um cliente pelo id."
+    return "pedido 1001: entregue"
+
+agente = Agent(
+    LLM("anthropic", "claude-sonnet-4-6"),
+    role="Atendente",
+    tools=[buscar_cliente, pedidos_do_cliente],
+    parallel_tool_calls=False,
+)
+print(agente.run("Qual o status do último pedido da Maria?").text)
+```
+
+O padrão (`None`) mantém o comportamento do provider. A tradução por provider
+está em [Tools](tools.md#uma-tool-call-por-vez-parallel_tool_calls); no Gemini,
+Bedrock e Ollama o parâmetro é descartado. O `run_agent` do MCP aceita o mesmo
+parâmetro.
+
 ## Squad — vários agentes colaborando
 
 `Squad` orquestra um time de agentes. Dois processos:

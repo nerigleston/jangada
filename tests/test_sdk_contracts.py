@@ -42,11 +42,12 @@ def test_openai_chat_e_responses():
     chat = _params(Completions.create)
     for p in ("model", "messages", "temperature", "top_p", "max_tokens",
               "max_completion_tokens", "seed", "stop", "tools", "tool_choice",
-              "response_format", "stream_options"):
+              "response_format", "stream_options", "parallel_tool_calls"):
         assert p in chat, p
     assert hasattr(Completions, "parse")
     resp = _params(Responses.create)
-    for p in ("model", "input", "tools", "tool_choice", "include", "instructions"):
+    for p in ("model", "input", "tools", "tool_choice", "include", "instructions",
+              "parallel_tool_calls"):
         assert p in resp, p
     from openai import LengthFinishReasonError  # noqa: F401  (usado no parse)
 
@@ -56,7 +57,8 @@ def test_groq_chat():
     from groq.resources.chat.completions import Completions
 
     ps = _params(Completions.create)
-    for p in ("model", "messages", "temperature", "max_tokens", "seed", "tools", "response_format"):
+    for p in ("model", "messages", "temperature", "max_tokens", "seed", "tools", "response_format",
+              "parallel_tool_calls"):
         assert p in ps, p
 
 
@@ -81,6 +83,27 @@ def test_mistral_cliente_importavel():
         from mistralai import Mistral  # noqa: F401
     except ImportError:
         from mistralai.client import Mistral  # noqa: F401  (mistralai>=2)
+
+
+def test_parallel_tool_calls_nos_sdks():
+    """`parallel_tool_calls=False`: Anthropic põe no tool_choice; Mistral no topo."""
+    pytest.importorskip("anthropic")
+    import anthropic.types as at
+
+    for tipo in (at.ToolChoiceAutoParam, at.ToolChoiceAnyParam, at.ToolChoiceToolParam):
+        assert "disable_parallel_tool_use" in tipo.__annotations__, tipo.__name__
+
+
+def test_mistral_chat_aceita_parallel_tool_calls():
+    pytest.importorskip("mistralai")
+    try:
+        from mistralai import Mistral
+    except ImportError:
+        from mistralai.client import Mistral  # mistralai>=2
+
+    chat = Mistral(api_key="k").chat
+    for meth in ("complete", "complete_async", "stream", "stream_async"):
+        assert "parallel_tool_calls" in _params(getattr(chat, meth)), meth
 
 
 def test_ollama_caminho_privado_usado_pelo_adapter():

@@ -219,7 +219,8 @@ class _OpenAICompatible(Provider):
     def _translate(self, params) -> dict[str, Any]:
         out: dict[str, Any] = {}
         for k, v in params.items():
-            if v is None or k in ("top_k", "tools", "tool_choice", "mcp_servers"):
+            if v is None or k in ("top_k", "tools", "tool_choice", "parallel_tool_calls",
+                                  "mcp_servers"):
                 continue
             out[k] = v
         return out
@@ -241,6 +242,8 @@ class _OpenAICompatible(Provider):
                     {"type": "function", "function": {"name": tc}}
                     if tc not in ("auto", "none", "required") else tc
                 )
+            if params.get("parallel_tool_calls") is not None:
+                kw["parallel_tool_calls"] = params["parallel_tool_calls"]
         return kw
 
     @staticmethod
@@ -492,6 +495,8 @@ class _OpenAICompatible(Provider):
         if tc is not None and params.get("tools"):
             kw["tool_choice"] = (tc if tc in ("auto", "none", "required")
                                  else {"type": "function", "name": tc})
+        if params.get("parallel_tool_calls") is not None and params.get("tools"):
+            kw["parallel_tool_calls"] = params["parallel_tool_calls"]
         if include:
             kw["include"] = [*kw.get("include", []), *include]
         if instructions:

@@ -169,7 +169,8 @@ class MistralProvider(Provider):
     def _translate(self, params) -> dict[str, Any]:
         out: dict[str, Any] = {}
         for k, v in params.items():
-            if v is None or k in ("top_k", "tools", "tool_choice", "mcp_servers"):
+            if v is None or k in ("top_k", "tools", "tool_choice", "parallel_tool_calls",
+                                  "mcp_servers"):
                 continue
             if k == "seed":
                 out["random_seed"] = v
@@ -195,6 +196,8 @@ class MistralProvider(Provider):
                     {"type": "function", "function": {"name": tc}}
                     if tc not in ("auto", "none", "any", "required") else tc
                 )
+            if params.get("parallel_tool_calls") is not None:
+                kw["parallel_tool_calls"] = params["parallel_tool_calls"]
         return kw
 
     def _guard_mcp(self, params) -> None:
@@ -383,6 +386,9 @@ class MistralProvider(Provider):
         if tc is not None:
             args["tool_choice"] = tc if tc in ("auto", "none", "any", "required") else {
                 "type": "function", "function": {"name": tc}}
+        if params.get("parallel_tool_calls") is not None:
+            # CompletionArgs da Conversations API não tem o campo: descartado
+            _log.debug("mistral (conversations): parallel_tool_calls não suportado — descartado")
         store = native.pop("store", False)
         kw: dict[str, Any] = {"inputs": entries, "store": store, "tools": tools}
         for k in ("handoff_execution", "guardrails", "metadata", "name", "description"):

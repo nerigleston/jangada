@@ -154,7 +154,8 @@ class GeminiProvider(Provider):
         # canonical -> chaves do GenerateContentConfig
         out: dict[str, Any] = {}
         for k, v in params.items():
-            if v is None or k in ("tools", "tool_choice", "mcp_servers"):
+            # parallel_tool_calls: a API do Gemini não tem controle equivalente
+            if v is None or k in ("tools", "tool_choice", "parallel_tool_calls", "mcp_servers"):
                 continue
             if k == "max_tokens":
                 out["max_output_tokens"] = v

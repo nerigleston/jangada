@@ -213,6 +213,10 @@ class Agent:
     `stopped_by_budget=True`. A checagem é entre passos, então o total pode passar
     do teto pelo custo de uma chamada. Chamadas sem preço conhecido
     (`cost_complete=False`) não contam.
+
+    `parallel_tool_calls=False` pede ao modelo no máximo uma tool call por passo
+    (útil quando uma tool depende do resultado da outra). `None` mantém o padrão
+    do provider. Veja `LLM.complete` para o suporte por provider.
     """
 
     def __init__(
@@ -231,6 +235,7 @@ class Agent:
         memory: Any = None,
         max_iterations: int = 8,
         max_cost: float | None = None,
+        parallel_tool_calls: bool | None = None,
     ) -> None:
         self.llm = llm
         self.role = role
@@ -244,6 +249,7 @@ class Agent:
         self.memory = memory
         self.max_iterations = max_iterations
         self.max_cost = _check_max_cost(max_cost)
+        self.parallel_tool_calls = parallel_tool_calls
         # custo já gasto por outros agentes do mesmo Squad (modo hierárquico):
         # entra na conta do teto do gerente. None fora do Squad.
         self._spent_by_others: Callable[[], float] | None = None
@@ -261,6 +267,12 @@ class Agent:
         }
 
     # --- prompts ---
+    def _tool_opts(self) -> dict[str, Any]:
+        """kwargs extras de tools para o `complete`/`acomplete` (só os definidos)."""
+        if self.parallel_tool_calls is None:
+            return {}
+        return {"parallel_tool_calls": self.parallel_tool_calls}
+
     def system_prompt(self) -> str:
         linhas = [f"Você é {self.role}."]
         if self.goal:
@@ -377,7 +389,8 @@ class Agent:
         i = 0
         for i in range(1, self.max_iterations + 1):
             comp = self.llm.complete(None, history=history, system=self.system_prompt(),
-                                     tools=(self._tools + self._native) or None)
+                                     tools=(self._tools + self._native) or None,
+                                     **self._tool_opts())
             if comp.cost is None:
                 cost_known = False
             cost += comp.cost or 0.0
@@ -470,7 +483,7 @@ class Agent:
         i = 0
         for i in range(1, self.max_iterations + 1):
             comp = await self.llm.acomplete(None, history=history, system=self.system_prompt(),
-                                            tools=tools or None)
+                                            tools=tools or None, **self._tool_opts())
             if comp.cost is None:
                 cost_known = False
             cost += comp.cost or 0.0
@@ -591,8 +604,8 @@ class Agent:
         por_orcamento = False
         i = 0
         for i in range(1, self.max_iterations + 1):
-            comp = await self.llm.acomplete(None, history=hist,
-                                            system=self.system_prompt(), tools=tools or None)
+            comp = await self.llm.acomplete(None, history=hist, system=self.system_prompt(),
+                                            tools=tools or None, **self._tool_opts())
             if comp.cost is None:
                 cost_known = False
             cost += comp.cost or 0.0
