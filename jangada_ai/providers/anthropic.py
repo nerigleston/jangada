@@ -208,10 +208,16 @@ class AnthropicProvider(Provider):
         from ..tools import split_tools
 
         funcs, natives = split_tools(tools)
-        out: list[dict[str, Any]] = [
-            {"name": t.name, "description": t.description, "input_schema": t.parameters}
-            for t in funcs
-        ]
+        out: list[dict[str, Any]] = []
+        for t in funcs:
+            spec: dict[str, Any] = {"name": t.name, "description": t.description,
+                                    "input_schema": t.parameters}
+            if t.strict:  # strict tool use: exige additionalProperties false em todo objeto
+                spec["strict"] = True
+                spec["input_schema"] = _strict_schema(t.parameters)
+            elif t.strict is False:
+                spec["strict"] = False
+            out.append(spec)
         out.extend(self._native_tool(nt) for nt in natives)
         return out
 

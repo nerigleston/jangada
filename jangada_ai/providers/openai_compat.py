@@ -101,6 +101,9 @@ class _OpenAICompatible(Provider):
     async_class = "AsyncOpenAI"
     install_hint = 'pip install "jangada-ai[openai]"'
     supports_parse_helper = True  # OpenAI sim; Groq não
+    # `strict` na definição da function tool (OpenAI, Azure, OpenRouter). Groq,
+    # DeepSeek (só no endpoint beta) e OmniRoute descartam.
+    supports_tool_strict = True
     # tools nativas: `native_tool(<provider>, spec)` entra cru na lista `tools` do
     # chat.completions (ex.: {"type": "browser_search"} no Groq). Tipos canônicos
     # ficam vazios aqui — cada subclasse declara os seus.
@@ -174,9 +177,7 @@ class _OpenAICompatible(Provider):
 
         funcs, natives = split_tools(tools)
         out: list[dict[str, Any]] = [
-            {"type": "function",
-             "function": {"name": t.name, "description": t.description, "parameters": t.parameters}}
-            for t in funcs
+            {"type": "function", "function": self._function_spec(t)} for t in funcs
         ]
         out.extend(self._chat_native_tool(nt) for nt in natives)
         return out
@@ -347,6 +348,28 @@ class _OpenAICompatible(Provider):
                 start=ini, end=fim, source="web"))
         return citations, [], {}, {}
 
+    def _function_spec(self, t: Any) -> dict[str, Any]:
+        """`{name, description, parameters[, strict]}` de uma function tool.
+
+        `Tool.strict=True` vira `strict: true` com o schema no formato strict
+        (additionalProperties false e todas as propriedades em `required`).
+        Provider sem o campo (`supports_tool_strict=False`) descarta."""
+        spec: dict[str, Any] = {"name": t.name, "description": t.description,
+                                "parameters": t.parameters}
+        strict = getattr(t, "strict", None)
+        if strict is None:
+            return spec
+        if not self.supports_tool_strict:
+            _log.debug("%s: strict tool use não suportado — descartado (tool %s)",
+                       self.name, t.name)
+            return spec
+        spec["strict"] = bool(strict)
+        if strict:
+            from ..tools import strict_schema
+
+            spec["parameters"] = strict_schema(t.parameters, all_required=True)
+        return spec
+
     @staticmethod
     def _strict_json_schema(node: Any) -> Any:
         """json_schema em modo strict exige `additionalProperties: false` em
@@ -471,8 +494,7 @@ class _OpenAICompatible(Provider):
 
         funcs, natives = split_tools(params.get("tools") or [])
         for t in funcs:
-            tools.append({"type": "function", "name": t.name,
-                          "description": t.description, "parameters": t.parameters})
+            tools.append({"type": "function", **self._function_spec(t)})
         include: list[str] = []
         container = self._container_from(messages, natives)
         for nt in natives:
@@ -1155,6 +1177,7 @@ class GroqProvider(_OpenAICompatible):
     sync_class = "Groq"
     async_class = "AsyncGroq"
     install_hint = 'pip install "jangada-ai[groq]"'
+    supports_tool_strict = False
     supports_parse_helper = False
 
     # --- tools nativas (server-side) do Groq ---
@@ -1452,6 +1475,7 @@ class OmniRouteProvider(_OpenAICompatible):
     sync_class = "OpenAI"
     async_class = "AsyncOpenAI"
     install_hint = 'pip install "jangada-ai[openai]"'
+    supports_tool_strict = False
     supports_parse_helper = False
     # o router repassa o chunk final de usage (choices: []) do include_usage
     supports_stream_usage = True
@@ -1624,6 +1648,7 @@ class DeepSeekProvider(_OpenAICompatible):
     sync_class = "OpenAI"
     async_class = "AsyncOpenAI"
     install_hint = 'pip install "jangada-ai[openai]"'
+    supports_tool_strict = False
     supports_parse_helper = False
     supports_stream_usage = True  # doc do DeepSeek: stream_options.include_usage
     native_tool_passthrough = False  # built-ins são ignorados pela API (ver docstring)

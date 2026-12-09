@@ -85,6 +85,44 @@ Sem `tools`, o parâmetro é ignorado. Tradução por provider:
 `True` só vai explícito para os providers que têm o campo no topo; na Anthropic
 o padrão já é paralelo, então nada é enviado.
 
+## Args sempre válidos no schema (`strict`)
+
+Sem strict, o modelo às vezes manda `"dois"` ou `"2"` num campo `integer`, ou
+esquece um campo obrigatório. Com `strict=True` na ferramenta, o provider usa
+decodificação restrita e os argumentos da tool call seguem o JSON Schema à risca.
+
+```python
+from jangada_ai import LLM, to_tool
+
+def reservar(destino: str, passageiros: int) -> str:
+    """Reserva um voo."""
+    return f"reserva para {passageiros} em {destino}"
+
+llm = LLM("anthropic", "claude-opus-4-8")
+comp = llm.complete(
+    "Reserve um voo para Recife para duas pessoas.",
+    tools=[to_tool(reservar, strict=True)],
+)
+for call in comp.tool_calls:
+    print(call.name, call.args)  # {"destino": "Recife", "passageiros": 2}
+```
+
+`to_tool(spec, strict=True)` aceita função, modelo Pydantic, dict ou `Tool`.
+Num dict, a chave `"strict": True` faz o mesmo; num `Tool`, o campo `strict`.
+`None` (padrão) mantém o comportamento do provider e `False` vai explícito.
+A lib ajusta o schema ao que cada API exige (`additionalProperties: false` em
+todo objeto). Funciona igual no `Agent(tools=[to_tool(f, strict=True)])`.
+
+| Provider | O que vai na API |
+|----------|------------------|
+| Anthropic | `strict: true` na tool; campos opcionais seguem opcionais |
+| OpenAI, Azure, OpenRouter | `function.strict` (chat.completions) e `strict` (Responses API); todas as propriedades entram em `required` |
+| Mistral | `function.strict` (chat e Conversations API); todas as propriedades entram em `required` |
+| Groq, DeepSeek, OmniRoute, Gemini, Vertex, Bedrock, Ollama | descartado (sem o campo, ou só em endpoint beta) |
+
+Na OpenAI e na Mistral o strict exige todas as propriedades em `required`: um
+parâmetro com valor padrão passa a ser sempre enviado pelo modelo.
+
 ## Peças
 
 - `Completion.tool_calls`: lista de `ToolCall(id, name, args)`. Cada call também

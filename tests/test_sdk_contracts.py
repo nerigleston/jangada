@@ -127,3 +127,27 @@ def test_mcp_transportes():
     ps = _params(ClientSession.__init__)
     for p in ("sampling_callback", "list_roots_callback", "logging_callback"):
         assert p in ps, p
+
+
+def test_strict_na_definicao_de_tool_dos_sdks():
+    """`Tool(strict=True)`: Anthropic, OpenAI (chat e Responses) e Mistral têm o campo."""
+    if pytest.importorskip("anthropic"):
+        from anthropic.types import ToolParam
+
+        assert "strict" in ToolParam.__annotations__
+    try:
+        from openai.types.responses import FunctionToolParam
+        from openai.types.shared_params import FunctionDefinition
+    except ImportError:
+        pass
+    else:
+        assert "strict" in FunctionDefinition.__annotations__
+        assert "strict" in FunctionToolParam.__annotations__
+    try:
+        from mistralai.models import Function
+    except ImportError:
+        try:
+            from mistralai.client.models import Function  # mistralai>=2
+        except ImportError:
+            return
+    assert "strict" in Function.model_fields
