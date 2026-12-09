@@ -13,6 +13,7 @@ existe o tipo normalizado.
 """
 from __future__ import annotations
 
+import dataclasses
 import inspect
 import types
 import typing
@@ -38,6 +39,10 @@ class Tool:
     # anotações MCP (readOnlyHint, destructiveHint, idempotentHint, openWorldHint, title):
     # clientes como Claude e ChatGPT pedem confirmação ao usuário pelas que alteram dados
     annotations: dict[str, Any] | None = None
+    # strict tool use: o provider garante que os args seguem o schema (constrained
+    # decoding). None = padrão do provider. Anthropic, OpenAI/Azure/OpenRouter e
+    # Mistral honram; os demais descartam (ver docs/tools.md).
+    strict: bool | None = None
 
 
 # `X | None` (PEP 604) tem origin `types.UnionType` no Python 3.10–3.13 (só no
@@ -177,11 +182,21 @@ def _schema_from_callable(fn: Callable[..., Any]) -> Tool:
     )
 
 
-def to_tool(spec: Any) -> Tool:
+def to_tool(spec: Any, *, strict: bool | None = None) -> Tool:
     """Normaliza um spec de ferramenta (callable / Pydantic / dict / Tool) em `Tool`.
+
+    `strict=True` liga o strict tool use (args sempre válidos no schema) nos
+    providers que suportam. Num dict, a chave `"strict"` faz o mesmo.
 
     Uma tool NATIVA do provider (`NativeTool`, de `web_search()` etc.) passa
     intacta — ela não vira function; quem a traduz é o adapter."""
+    if strict is not None:
+        from .native_tools import NativeTool
+
+        if isinstance(spec, NativeTool):
+            raise TypeError("strict= só vale para function tools, não para tools nativas.")
+        base = to_tool(spec)
+        return dataclasses.replace(base, strict=strict)
     if isinstance(spec, Tool):
         return spec
     from .native_tools import NativeTool
@@ -201,6 +216,7 @@ def to_tool(spec: Any) -> Tool:
             name=spec["name"],
             description=spec.get("description", ""),
             parameters=spec.get("parameters", {"type": "object", "properties": {}}),
+            strict=spec.get("strict"),
         )
     if callable(spec):
         return _schema_from_callable(spec)
@@ -212,6 +228,25 @@ def normalize_tools(tools: Any) -> list[Tool] | None:
     if not tools:
         return None
     return [to_tool(t) for t in tools]
+
+
+def strict_schema(node: Any, *, all_required: bool = False) -> Any:
+    """Schema no formato que o strict tool use exige: `additionalProperties: false`
+    em todo objeto (o Pydantic e a derivação por assinatura não põem).
+    `all_required=True` também lista todas as propriedades em `required`
+    (exigência da OpenAI e da Mistral; a Anthropic aceita campos opcionais)."""
+    if isinstance(node, dict):
+        out = {k: strict_schema(v, all_required=all_required) for k, v in node.items()}
+        if out.get("type") == "object" and "additionalProperties" not in out:
+            out["additionalProperties"] = False
+        if all_required and out.get("type") == "object":
+            props = out.get("properties")
+            if isinstance(props, dict) and props:
+                out["required"] = list(props)
+        return out
+    if isinstance(node, list):
+        return [strict_schema(x, all_required=all_required) for x in node]
+    return node
 
 
 def split_tools(tools: Any) -> tuple[list[Tool], list[Any]]:

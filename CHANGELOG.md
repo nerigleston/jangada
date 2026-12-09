@@ -8,6 +8,20 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.19.0] - 2026-12-09
+
+### Adicionado
+- **Strict tool use por ferramenta**: `to_tool(spec, strict=True)`, o campo
+  `Tool.strict` e a chave `"strict"` em tools definidas por dict. Com `True` o
+  provider garante que os argumentos da tool call seguem o JSON Schema
+  (decodificação restrita). A lib ajusta o schema ao que cada API exige
+  (`additionalProperties: false` em todo objeto; na OpenAI e na Mistral todas as
+  propriedades em `required`). Tradução: `strict` na tool da Anthropic,
+  `function.strict` na OpenAI, Azure e OpenRouter (chat.completions) e `strict`
+  na Responses API, `function.strict` na Mistral (chat e Conversations);
+  descartado no Groq, DeepSeek, OmniRoute, Gemini, Vertex, Bedrock e Ollama.
+  `None` (padrão) não envia nada. Doc em `docs/tools.md`.
+
 ## [1.18.0] - 2026-12-08
 
 ### Adicionado

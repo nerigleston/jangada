@@ -57,6 +57,21 @@ _COMPLETION_ARGS = ("stop", "presence_penalty", "frequency_penalty", "temperatur
 _CONV_ID_KEY = "mistral_conversation_id"
 
 
+def _function_spec(t: Any) -> dict[str, Any]:
+    """`function` de uma tool no shape da Mistral. `Tool.strict=True` vira
+    `strict: true` (campo do `Function` do SDK) com o schema no formato strict."""
+    spec: dict[str, Any] = {"name": t.name, "description": t.description,
+                            "parameters": t.parameters}
+    strict = getattr(t, "strict", None)
+    if strict is not None:
+        spec["strict"] = bool(strict)
+        if strict:
+            from ..tools import strict_schema
+
+            spec["parameters"] = strict_schema(t.parameters, all_required=True)
+    return spec
+
+
 class MistralProvider(Provider):
     name = "mistral"
     env_key = "MISTRAL_API_KEY"
@@ -159,11 +174,7 @@ class MistralProvider(Provider):
             raise UnsupportedError(
                 "tools nativas da Mistral só funcionam em complete/acomplete (vão pela "
                 "Conversations API; sem streaming nem parse aqui).", provider=self.name)
-        return [
-            {"type": "function",
-             "function": {"name": t.name, "description": t.description, "parameters": t.parameters}}
-            for t in funcs
-        ]
+        return [{"type": "function", "function": _function_spec(t)} for t in funcs]
 
     # canonical -> nativo. Mistral não tem top_k; usa `random_seed` (não `seed`).
     def _translate(self, params) -> dict[str, Any]:
@@ -375,11 +386,7 @@ class MistralProvider(Provider):
         for aviso in avisos:
             _log.debug("profile: %s", aviso)
         system, entries, conv_id = self._conv_entries(messages)
-        tools: list[Any] = [
-            {"type": "function",
-             "function": {"name": t.name, "description": t.description,
-                          "parameters": t.parameters}}
-            for t in funcs]
+        tools: list[Any] = [{"type": "function", "function": _function_spec(t)} for t in funcs]
         tools.extend(self._conv_tool(nt) for nt in natives)
         args = {k: native.pop(k) for k in list(native) if k in _COMPLETION_ARGS}
         tc = params.get("tool_choice")
