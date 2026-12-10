@@ -129,6 +129,14 @@ def test_mcp_transportes():
         assert p in ps, p
 
 
+def test_input_examples_na_definicao_de_tool_da_anthropic():
+    """`Tool(input_examples=[...])`: campo nativo (GA) do `ToolParam` da Anthropic."""
+    pytest.importorskip("anthropic")
+    from anthropic.types import ToolParam
+
+    assert "input_examples" in ToolParam.__annotations__
+
+
 def test_strict_na_definicao_de_tool_dos_sdks():
     """`Tool(strict=True)`: Anthropic, OpenAI (chat e Responses) e Mistral têm o campo."""
     if pytest.importorskip("anthropic"):

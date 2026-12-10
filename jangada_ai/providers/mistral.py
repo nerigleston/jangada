@@ -60,7 +60,9 @@ _CONV_ID_KEY = "mistral_conversation_id"
 def _function_spec(t: Any) -> dict[str, Any]:
     """`function` de uma tool no shape da Mistral. `Tool.strict=True` vira
     `strict: true` (campo do `Function` do SDK) com o schema no formato strict."""
-    spec: dict[str, Any] = {"name": t.name, "description": t.description,
+    from ..tools import description_with_examples
+
+    spec: dict[str, Any] = {"name": t.name, "description": description_with_examples(t),
                             "parameters": t.parameters}
     strict = getattr(t, "strict", None)
     if strict is not None:

@@ -8,6 +8,18 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.20.0] - 2026-12-10
+
+### Adicionado
+- **Exemplos de entrada por ferramenta**: `to_tool(spec, input_examples=[...])`,
+  o campo `Tool.input_examples` e a chave `"input_examples"` em tools definidas
+  por dict. Cada exemplo é um dict de argumentos que mostra ao modelo como
+  chamar a tool. Tradução: campo nativo `input_examples` na Anthropic (GA, sem
+  header beta); nos demais providers (OpenAI, Azure, OpenRouter, Groq, DeepSeek,
+  OmniRoute, Mistral, Gemini, Vertex, Bedrock, Ollama) os exemplos vão no fim da
+  `description`, um JSON por linha. Formato inválido levanta `TypeError`. Sem
+  exemplos, nada muda. Doc em `docs/tools.md`.
+
 ## [1.19.0] - 2026-12-09
 
 ### Adicionado

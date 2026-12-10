@@ -38,6 +38,12 @@
   - Mistral: `strict` no `Function` (chat e Conversations).
   - Groq, DeepSeek (só endpoint beta) e OmniRoute: `supports_tool_strict = False`.
     Gemini, Bedrock, Ollama: o campo não é lido. Se algum ganhar, ligar no adapter.
+- [ ] `Tool.input_examples` (desde 1.20.0): conferir quem tem campo nativo.
+  - Anthropic: `input_examples` no `ToolParam` (estável, sem beta); a API valida
+    cada exemplo no schema (400 se inválido, exceto schemas com `pattern`).
+    https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools
+  - Demais: sem campo nativo; `description_with_examples()` anexa os exemplos à
+    descrição. Se OpenAI/Gemini/Mistral ganharem campo, trocar no adapter.
 
 ## Pontos sensíveis
 
@@ -54,7 +60,7 @@
 
 `tests/test_tools.py` (schema + request + parse + round-trip nos 4 providers).
 `tests/test_parallel_tool_calls.py` (tradução por provider, Agent, run_agent,
-stream_complete), `tests/test_tool_strict.py` (strict por provider) e `tests/test_sdk_contracts.py` (campo presente nos SDKs reais).
+stream_complete), `tests/test_tool_strict.py` (strict por provider), `tests/test_tool_input_examples.py` (exemplos por provider) e `tests/test_sdk_contracts.py` (campo presente nos SDKs reais).
 
 ---
 _Última verificação: 2026-07-09 (Context7 `/anthropics/anthropic-sdk-python`,
@@ -85,3 +91,8 @@ Conferido por introspecção: `anthropic` 2.18 `ToolParam.strict`, `openai` 3.66
 `FunctionDefinition.strict` e `FunctionToolParam.strict`, `mistralai` `Function.strict`.
 Groq não documenta `strict` em function tools (só em `response_format`), então fica de
 fora. Port TS: `toTool(spec, { strict: true })` e `Tool.strict`._
+
+_2026-12-10 (rotina de tendências, v1.20.0): `Tool.input_examples` / `to_tool(spec,
+input_examples=[...])`. Conferido por introspecção: `anthropic` 2.19 `ToolParam.input_examples`
+(tipo não-beta); doc "Define tools" marca o recurso como stable. OpenAI, Mistral e Gemini
+não têm campo equivalente: exemplos vão na descrição. Port TS: `toTool(spec, { inputExamples })`._

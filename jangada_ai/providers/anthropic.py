@@ -217,6 +217,8 @@ class AnthropicProvider(Provider):
                 spec["input_schema"] = _strict_schema(t.parameters)
             elif t.strict is False:
                 spec["strict"] = False
+            if t.input_examples:  # campo nativo (GA); a API valida cada exemplo no schema
+                spec["input_examples"] = [dict(e) for e in t.input_examples]
             out.append(spec)
         out.extend(self._native_tool(nt) for nt in natives)
         return out
