@@ -213,6 +213,7 @@ class OllamaProvider(Provider):
     @staticmethod
     def _format_tools(tools) -> list[dict[str, Any]]:
         from ..native_tools import NativeTool
+        from ..tools import description_with_examples
 
         if any(isinstance(t, NativeTool) for t in tools):
             raise UnsupportedError(
@@ -221,7 +222,7 @@ class OllamaProvider(Provider):
                 provider="ollama")
         return [
             {"type": "function",
-             "function": {"name": t.name, "description": t.description,
+             "function": {"name": t.name, "description": description_with_examples(t),
                           "parameters": t.parameters}}
             for t in tools
         ]

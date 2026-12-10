@@ -198,7 +198,7 @@ class GeminiProvider(Provider):
         3; só na Gemini API — no Vertex levanta `UnsupportedError`)."""
         from google.genai import types
 
-        from ..tools import split_tools
+        from ..tools import description_with_examples, split_tools
 
         funcs, natives = split_tools(params["tools"])
         tools: list[Any] = []
@@ -206,7 +206,7 @@ class GeminiProvider(Provider):
         if funcs:
             decls = [
                 types.FunctionDeclaration(
-                    name=t.name, description=t.description,
+                    name=t.name, description=description_with_examples(t),
                     parameters_json_schema=self._clean_schema(t.parameters))
                 for t in funcs
             ]

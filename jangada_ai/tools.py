@@ -43,6 +43,10 @@ class Tool:
     # decoding). None = padrão do provider. Anthropic, OpenAI/Azure/OpenRouter e
     # Mistral honram; os demais descartam (ver docs/tools.md).
     strict: bool | None = None
+    # exemplos de entrada (dicts de args) que mostram ao modelo como usar a tool.
+    # Anthropic recebe no campo nativo `input_examples`; nos demais providers os
+    # exemplos entram no fim da descrição (ver `description_with_examples`).
+    input_examples: list[dict[str, Any]] | None = None
 
 
 # `X | None` (PEP 604) tem origin `types.UnionType` no Python 3.10–3.13 (só no
@@ -182,21 +186,32 @@ def _schema_from_callable(fn: Callable[..., Any]) -> Tool:
     )
 
 
-def to_tool(spec: Any, *, strict: bool | None = None) -> Tool:
+def to_tool(spec: Any, *, strict: bool | None = None,
+            input_examples: list[dict[str, Any]] | None = None) -> Tool:
     """Normaliza um spec de ferramenta (callable / Pydantic / dict / Tool) em `Tool`.
 
     `strict=True` liga o strict tool use (args sempre válidos no schema) nos
     providers que suportam. Num dict, a chave `"strict"` faz o mesmo.
 
+    `input_examples=[{...}, ...]` anexa exemplos de argumentos à tool (cada um é
+    um dict que precisa seguir o schema). Num dict, a chave `"input_examples"`
+    faz o mesmo.
+
     Uma tool NATIVA do provider (`NativeTool`, de `web_search()` etc.) passa
     intacta — ela não vira function; quem a traduz é o adapter."""
-    if strict is not None:
+    if strict is not None or input_examples is not None:
         from .native_tools import NativeTool
 
         if isinstance(spec, NativeTool):
-            raise TypeError("strict= só vale para function tools, não para tools nativas.")
+            opcao = "strict=" if strict is not None else "input_examples="
+            raise TypeError(f"{opcao} só vale para function tools, não para tools nativas.")
         base = to_tool(spec)
-        return dataclasses.replace(base, strict=strict)
+        mudancas: dict[str, Any] = {}
+        if strict is not None:
+            mudancas["strict"] = strict
+        if input_examples is not None:
+            mudancas["input_examples"] = _check_examples(input_examples, base.name)
+        return dataclasses.replace(base, **mudancas)
     if isinstance(spec, Tool):
         return spec
     from .native_tools import NativeTool
@@ -217,10 +232,36 @@ def to_tool(spec: Any, *, strict: bool | None = None) -> Tool:
             description=spec.get("description", ""),
             parameters=spec.get("parameters", {"type": "object", "properties": {}}),
             strict=spec.get("strict"),
+            input_examples=(_check_examples(spec["input_examples"], spec["name"])
+                            if spec.get("input_examples") is not None else None),
         )
     if callable(spec):
         return _schema_from_callable(spec)
     raise TypeError(f"Spec de ferramenta inválido: {type(spec)!r}")
+
+
+def _check_examples(examples: Any, name: str) -> list[dict[str, Any]]:
+    if not isinstance(examples, (list, tuple)) or not all(isinstance(e, dict) for e in examples):
+        raise TypeError(
+            f"input_examples da tool {name!r} precisa ser uma lista de dicts "
+            "(cada dict são os argumentos de um exemplo).")
+    return [dict(e) for e in examples]
+
+
+def description_with_examples(tool: Any) -> str:
+    """Descrição da tool com os `input_examples` anexados no fim, um JSON por
+    linha. É o caminho dos providers sem campo nativo para exemplos (OpenAI,
+    Gemini, Groq, Mistral, Bedrock, Ollama...). Sem exemplos, devolve a
+    descrição original."""
+    import json
+
+    examples = getattr(tool, "input_examples", None)
+    if not examples:
+        return tool.description
+    linhas = "\n".join(json.dumps(e, ensure_ascii=False) for e in examples)
+    base = (tool.description or "").rstrip()
+    sep = "\n\n" if base else ""
+    return f"{base}{sep}Exemplos de entrada:\n{linhas}"
 
 
 def normalize_tools(tools: Any) -> list[Tool] | None:

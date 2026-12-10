@@ -175,11 +175,11 @@ class BedrockProvider(Provider):
         return {"systemTool": {"name": nome}}
 
     def _tool_config(self, tools, tool_choice) -> dict[str, Any]:
-        from ..tools import split_tools
+        from ..tools import description_with_examples, split_tools
 
         funcs, natives = split_tools(tools)
         specs: list[dict[str, Any]] = [
-            {"toolSpec": {"name": t.name, "description": t.description or t.name,
+            {"toolSpec": {"name": t.name, "description": description_with_examples(t) or t.name,
                           "inputSchema": {"json": t.parameters}}}
             for t in funcs
         ]

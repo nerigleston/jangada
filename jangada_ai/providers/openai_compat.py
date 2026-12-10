@@ -354,7 +354,9 @@ class _OpenAICompatible(Provider):
         `Tool.strict=True` vira `strict: true` com o schema no formato strict
         (additionalProperties false e todas as propriedades em `required`).
         Provider sem o campo (`supports_tool_strict=False`) descarta."""
-        spec: dict[str, Any] = {"name": t.name, "description": t.description,
+        from ..tools import description_with_examples
+
+        spec: dict[str, Any] = {"name": t.name, "description": description_with_examples(t),
                                 "parameters": t.parameters}
         strict = getattr(t, "strict", None)
         if strict is None:

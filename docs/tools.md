@@ -123,6 +123,46 @@ todo objeto). Funciona igual no `Agent(tools=[to_tool(f, strict=True)])`.
 Na OpenAI e na Mistral o strict exige todas as propriedades em `required`: um
 parâmetro com valor padrão passa a ser sempre enviado pelo modelo.
 
+## Exemplos de entrada (`input_examples`)
+
+Para tool com formato chato (datas, códigos, objetos aninhados, parâmetros
+opcionais), dois ou três exemplos de argumentos ensinam o modelo mais do que
+uma descrição longa. Passe `input_examples=` com uma lista de dicts, cada um
+com os argumentos de uma chamada válida.
+
+```python
+from jangada_ai import LLM, to_tool
+
+def agendar(paciente: str, data: str, turno: str = "manha") -> str:
+    """Agenda uma consulta. `data` no formato AAAA-MM-DD."""
+    return f"consulta de {paciente} em {data} ({turno})"
+
+ferramenta = to_tool(agendar, input_examples=[
+    {"paciente": "Ana Souza", "data": "2026-12-15"},
+    {"paciente": "João Lima", "data": "2027-01-08", "turno": "tarde"},
+])
+
+llm = LLM("anthropic", "claude-opus-4-8")
+comp = llm.complete("Marque a Maria Alves para dia 20 de dezembro à tarde.",
+                    tools=[ferramenta])
+for call in comp.tool_calls:
+    print(call.name, call.args)  # {"paciente": "Maria Alves", "data": "2026-12-20", "turno": "tarde"}
+```
+
+`to_tool(spec, input_examples=[...])` aceita função, modelo Pydantic, dict ou
+`Tool`, e combina com `strict=True`. Num dict, a chave `"input_examples"` faz o
+mesmo; num `Tool`, o campo `input_examples`. Cada exemplo precisa seguir o
+schema da tool: a Anthropic devolve 400 para exemplo inválido. Cada exemplo
+custa tokens de entrada (uns 100 por exemplo simples), então dois ou três
+bastam. Funciona igual no `Agent(tools=[...])`.
+
+| Provider | O que vai na API |
+|----------|------------------|
+| Anthropic | campo nativo `input_examples` na tool; a descrição fica intacta |
+| OpenAI, Azure, OpenRouter, Groq, DeepSeek, OmniRoute, Mistral, Gemini, Vertex, Bedrock, Ollama | os exemplos entram no fim da `description`, um JSON por linha, depois de `Exemplos de entrada:` |
+
+Sem exemplos (padrão), nada muda na definição da tool.
+
 ## Peças
 
 - `Completion.tool_calls`: lista de `ToolCall(id, name, args)`. Cada call também
