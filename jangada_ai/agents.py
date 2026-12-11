@@ -21,6 +21,7 @@ import time
 import unicodedata
 import warnings
 from dataclasses import dataclass, field
+from os import PathLike
 from typing import Any, Callable
 
 from .message import Message
@@ -217,6 +218,11 @@ class Agent:
     `parallel_tool_calls=False` pede ao modelo no máximo uma tool call por passo
     (útil quando uma tool depende do resultado da outra). `None` mantém o padrão
     do provider. Veja `LLM.complete` para o suporte por provider.
+
+    `skills` recebe Agent Skills (pastas com `SKILL.md`, ou objetos `Skill`): o
+    nome e a descrição de cada uma entram no system prompt, e o agente ganha a
+    tool `load_skill`, que carrega as instruções completas (e os arquivos da
+    pasta) só quando o modelo decide usar a skill. Veja `jangada_ai.skills`.
     """
 
     def __init__(
@@ -236,6 +242,7 @@ class Agent:
         max_iterations: int = 8,
         max_cost: float | None = None,
         parallel_tool_calls: bool | None = None,
+        skills: list[Any] | str | PathLike[str] | None = None,
     ) -> None:
         self.llm = llm
         self.role = role
@@ -260,6 +267,13 @@ class Agent:
 
         self._native = [t for t in (tools or []) if isinstance(t, NativeTool)]
         funcs = [t for t in (tools or []) if not isinstance(t, NativeTool)]
+        # Agent Skills: catálogo no system prompt + tool load_skill (sob demanda)
+        self.skills: list[Any] = []
+        if skills:
+            from .skills import load_skills, skill_tool
+
+            self.skills = load_skills(*([skills] if isinstance(skills, (str, PathLike)) else skills))
+            funcs = [*funcs, skill_tool(self.skills)]
         # function tools: guarda o schema (Tool) e o callable por nome
         self._tools = [to_tool(t) for t in funcs]
         self._fns: dict[str, Callable[..., Any]] = {
@@ -279,7 +293,12 @@ class Agent:
             linhas.append(f"Seu objetivo: {self.goal}.")
         if self.backstory:
             linhas.append(self.backstory)
-        return " ".join(linhas)
+        texto = " ".join(linhas)
+        if self.skills:
+            from .skills import skills_prompt
+
+            texto += "\n\n" + skills_prompt(self.skills)
+        return texto
 
     def card(
         self, *, url: str | None = None, version: str = "1.0.0",

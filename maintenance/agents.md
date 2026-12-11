@@ -101,3 +101,26 @@ tool async com erro claro. Manter os dois em paridade ao mexer no laço.
   Pydantic AI (`UsageLimits`), Mastra (`CostGuardProcessor`). Se algum padronizar
   orçamento por dia/usuário, avaliar um `Budget` no `LLM` (item 6 do backlog,
   parte ainda não feita) em vez de esticar o `max_cost` do agente.
+
+## Agent Skills (`skills.py`, 1.21.0)
+
+Fonte do formato: https://agentskills.io/specification (lida em 2026-12-11).
+Spec aberta desde 18/12/2025, doada à Agentic AI Foundation.
+
+O que conferir ao atualizar:
+- **Campos do frontmatter**: `name` (1-64, `[a-z0-9-]`, sem hífen no início/fim/
+  repetido, igual ao nome da pasta), `description` (1-1024), opcionais `license`,
+  `compatibility` (até 500), `metadata` (mapa texto→texto) e `allowed-tools`
+  (experimental, a lib só guarda). Se a spec mudar regra ou campo, ajuste
+  `Skill.__post_init__`/`from_markdown` e o `src/skills.ts` juntos.
+- **Parser de YAML próprio** (sem PyYAML, para não criar dependência): cobre
+  escalares, aspas, blocos `|`/`>` e um nível de mapa. Se skills reais usarem
+  algo além disso (listas, âncoras), avalie aceitar PyYAML como opcional.
+- **Carregamento progressivo**: catálogo no system prompt, `load_skill(name)`
+  devolve o corpo + lista de arquivos, `load_skill(name, file=...)` lê um arquivo.
+  Validador de referência: `skills-ref validate` (github.com/agentskills/agentskills).
+- **Segurança**: só leitura de texto, dentro da pasta (resolve + `is_relative_to`
+  no Python; `realpath` + prefixo no TS). Nunca executar `scripts/`; isso exigiria
+  sandbox (item 17 do `tendencias.md`).
+- **TS**: núcleo sem disco (`Skill.fromMarkdown` + `files`); leitura de pasta em
+  `jangada-ai/node` (`loadSkills`, `skillFromDir`).
