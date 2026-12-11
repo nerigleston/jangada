@@ -50,6 +50,7 @@ from .native_tools import (
     web_search,
 )
 from .agents import Agent, AgentResult, Squad, SquadResult, SquadStep, RAGMemory, plan
+from .skills import Skill, load_skills, skill_tool, skills_prompt
 from .guardrails import Guardrail, GuardResult, PIIGuard, ScopeGuard
 from .mcp import MCPClient, MCPServer, mcp_tools, run_agent, tool_result_text
 from .mcp_code_mode import CodeMode
@@ -103,6 +104,10 @@ __all__ = [
     "Graph",
     "GraphResult",
     "Agent",
+    "Skill",
+    "load_skills",
+    "skill_tool",
+    "skills_prompt",
     "AgentResult",
     "Squad",
     "SquadResult",

@@ -255,6 +255,22 @@ está em [Tools](tools.md#uma-tool-call-por-vez-parallel_tool_calls); no Gemini,
 Bedrock e Ollama o parâmetro é descartado. O `run_agent` do MCP aceita o mesmo
 parâmetro.
 
+## Agent Skills (`skills=`)
+
+`skills=` dá ao agente pastas no formato [Agent Skills](https://agentskills.io/specification)
+(`SKILL.md` com `name`, `description` e instruções). O modelo vê só o nome e a
+descrição de cada skill e carrega as instruções com a tool `load_skill` quando
+precisa.
+
+```python
+from jangada_ai import LLM, Agent
+
+agente = Agent(LLM("openai", "gpt-4o-mini"), role="Assistente fiscal", skills="./skills")
+print(agente.run("Confira esta NF-e: item com CFOP 5102.").text)
+```
+
+Formato, regras de validação e uso sem o `Agent` em [Agent Skills](skills.md).
+
 ## Squad — vários agentes colaborando
 
 `Squad` orquestra um time de agentes. Dois processos:

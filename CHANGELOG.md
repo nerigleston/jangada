@@ -8,6 +8,20 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.21.0] - 2026-12-11
+
+### Adicionado
+- **Agent Skills** (`SKILL.md`, spec aberta de agentskills.io): `Agent(skills=...)`
+  aceita um caminho, uma lista de caminhos ou objetos `Skill`. O nome e a
+  descrição de cada skill entram no system prompt e o agente ganha a tool
+  `load_skill(name, file="")`, que devolve as instruções do `SKILL.md`, a lista de
+  arquivos da pasta e, com `file`, o conteúdo de um arquivo. A lib só lê
+  arquivos de texto de dentro da pasta da skill (caminho que sai dela é
+  recusado) e nunca executa scripts. Novo módulo `jangada_ai.skills` com
+  `Skill` (`from_dir`, `from_markdown`, `list_files`, `read_file`),
+  `load_skills`, `skills_prompt` e `skill_tool`. Frontmatter lido por um parser
+  mínimo, sem dependência nova. Ver `docs/skills.md`.
+
 ## [1.20.0] - 2026-12-10
 
 ### Adicionado
