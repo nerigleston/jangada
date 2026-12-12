@@ -8,6 +8,18 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.22.0] - 2026-12-12
+
+### Adicionado
+- **Eval de trajetória**: `Evaluator.trajectory(key="trajetoria", expected=None,
+  mode="strict")` compara as tools que o agente chamou (`AgentResult.tool_trace`,
+  o `tool_trace` do `run_agent` ou `Completion.tool_calls`) com a trajetória
+  esperada. `expected` é uma lista de nomes ou de `{"name", "args"}` (args casam
+  parcialmente); sem ele, usa o `reference` do exemplo. Modos `strict`,
+  `unordered`, `in_order`, `superset` e `subset`. Nota 1.0 ou 0.0, com esperado e
+  chamado no `comment` quando falha. Sem rede; funciona em `evaluate` e
+  `aevaluate`. No TS: `Evaluator.trajectory(key, { expected, mode })` (1.9.0).
+
 ## [1.21.0] - 2026-12-11
 
 ### Adicionado

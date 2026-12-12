@@ -29,6 +29,23 @@ Guia interno: o que conferir para manter a camada de avaliação em dia. Código
 - **Schema do judge**: `_Verdict {score: float, reason: str}`. Se trocar, manter o
   campo `score`.
 
+## Eval de trajetória (`Evaluator.trajectory`)
+
+Adicionado na 1.22.0 (TS 1.9.0). Python puro sobre o formato do `tool_trace`
+(`{"call", "result", "is_error", "server"?}`) do `Agent`/`run_agent`; se esse
+formato mudar em `agents.py`/`mcp.py`, ajuste `_actual_calls`. Modos copiados dos
+nomes usados no mercado (conferir se algum padrão novo surgir):
+
+- LangChain AgentEvals `create_trajectory_match_evaluator`: `strict`,
+  `unordered`, `subset`, `superset` (https://docs.langchain.com/langsmith/trajectory-evals).
+- Pydantic Evals, evaluators agênticos: `in_order` sobre lista de nomes
+  (https://pydantic.dev/docs/ai/evals/evaluators/agentic/).
+
+Nota binária de propósito (a média no `evaluate` vira taxa de acerto). Args casam
+parcialmente; no TS a igualdade de objeto aninhado é por `JSON.stringify` (ordem
+de chave importa), no Python é `==`. Ideias que ficaram de fora: juiz LLM de
+trajetória sem referência e `Dataset.from_traces()` (item 7 do backlog).
+
 ## Contrato com o backend (push)
 
 `push_experiment` faz `POST /v1/experiments` (no `observability`) com a mesma
