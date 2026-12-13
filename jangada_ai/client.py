@@ -14,7 +14,7 @@ from pydantic import ValidationError as _PydValidationError
 
 from .cache import cache_method, is_cacheable, schema_key
 from .debug import Debugger
-from .errors import DEFAULT_FAILOVER, TRANSIENT, GuardrailError, LLMError, UnsupportedError, classify
+from .errors import DEFAULT_FAILOVER, TRANSIENT, CircuitOpenError, GuardrailError, LLMError, UnsupportedError, classify
 from .message import Audio, AudioPart, Completion, Image, ImagePart, Message, StreamEvent, TextPart
 from . import observability as _obs
 from .observability import auto_report, auto_report_error, detect_capabilities
@@ -200,6 +200,7 @@ class LLM:
         name: str | None = None,
         guardrails: list | None = None,
         cache: Any = None,
+        circuit_breaker: Any = None,
         **client_kwargs: Any,
     ) -> None:
         self.provider_name = provider
@@ -229,6 +230,12 @@ class LLM:
         self.debug = Debugger(debug, self.name)
         self.guardrails = list(guardrails or [])
         self.cache = cache  # Cache opcional (exact/semântico) — consultado em _run/_arun
+        # CircuitBreaker opcional: pula por um tempo o candidato que falhou seguidas vezes.
+        # True = CircuitBreaker() com os padrões. Vale para os fallbacks sem breaker próprio.
+        if circuit_breaker is True:
+            from .circuit import CircuitBreaker
+            circuit_breaker = CircuitBreaker()
+        self.circuit_breaker = circuit_breaker or None
         self._guard_key = next(_guard_keys)  # identidade no ContextVar de reentrância
         self.provider = get_provider(provider)(model=model, api_key=api_key, **client_kwargs)
 
@@ -285,6 +292,47 @@ class LLM:
 
     def _candidates(self) -> list["LLM"]:
         return [self, *self.fallbacks]
+
+    # ----- circuit breaker (por candidato; o do candidato vence o deste LLM) -----
+    def _cb_for(self, cand: "LLM"):
+        return getattr(cand, "circuit_breaker", None) or getattr(self, "circuit_breaker", None)
+
+    def _cb_skip(self, cand: "LLM") -> bool:
+        cb = self._cb_for(cand)
+        if cb is None:
+            return False
+        key = cb.key_for(cand)
+        if cb.allow(key):
+            return False
+        self.debug.note(f"circuito aberto para {key}: pulando ({cb.retry_in(key):.1f}s até testar de novo)")
+        return True
+
+    def _cb_ok(self, cand: "LLM") -> None:
+        cb = self._cb_for(cand)
+        if cb is not None:
+            cb.record_success(cb.key_for(cand))
+
+    def _cb_fail(self, cand: "LLM", err: BaseException | None) -> None:
+        cb = self._cb_for(cand)
+        if cb is not None and err is not None:
+            cb.record_failure(cb.key_for(cand), err)
+
+    def _last_or_open(self, last: LLMError | None, cands: list["LLM"]) -> LLMError:
+        """Erro final do runner: o último erro real ou, se todos os candidatos foram
+        pulados pelo circuit breaker, um `CircuitOpenError`."""
+        if last is not None:
+            return last
+        keys = []
+        for c in cands:
+            cb = self._cb_for(c)
+            if cb is not None:
+                key = cb.key_for(c)
+                keys.append(f"{key} (testa de novo em {cb.retry_in(key):.1f}s)")
+        return CircuitOpenError(
+            "Circuit breaker aberto para todos os candidatos: " + ", ".join(keys)
+            + ". Nenhuma chamada foi feita ao provider.",
+            provider=self.provider_name,
+        )
 
     @staticmethod
     def _finalize(comp: Completion) -> Completion:
@@ -465,6 +513,8 @@ class LLM:
         t_start = time.perf_counter()
         cands = self._candidates()
         for i, cand in enumerate(cands):
+            if self._cb_skip(cand):
+                continue
             call_params = cand._call_params(params)
             self.debug.start(cand.provider_name, cand.model, messages, call_params)
             err: LLMError | None = None
@@ -473,6 +523,7 @@ class LLM:
                 try:
                     _check_native(cand.provider, method, extra)
                     comp = getattr(cand.provider, method)(messages, **{**call_params, **extra})
+                    self._cb_ok(cand)
                     comp = self._ensure_parsed(method, comp, extra)
                     self._finalize(comp)
                     self.debug.end(comp, (time.perf_counter() - t0) * 1000)
@@ -501,13 +552,15 @@ class LLM:
                     break
             self.debug.error(err)  # type: ignore[arg-type]
             last = err
+            self._cb_fail(cand, err)
             if not isinstance(err, self.retry_on):
                 self._report_error(err, method, messages, caps, t_start, started_at)
                 raise err  # type: ignore[misc]
             if i + 1 < len(cands):
                 self.debug.fallback(cands[i + 1].provider_name, cands[i + 1].model)
+        last = self._last_or_open(last, cands)
         self._report_error(last, method, messages, caps, t_start, started_at)
-        raise last  # type: ignore[misc]
+        raise last
 
     async def _arun(self, method: str, messages, params, *, caps=None, **extra) -> Completion:
         refusal = await self._aguard_input(messages)
@@ -524,6 +577,8 @@ class LLM:
         t_start = time.perf_counter()
         cands = self._candidates()
         for i, cand in enumerate(cands):
+            if self._cb_skip(cand):
+                continue
             call_params = cand._call_params(params)
             self.debug.start(cand.provider_name, cand.model, messages, call_params)
             err: LLMError | None = None
@@ -532,6 +587,7 @@ class LLM:
                 try:
                     _check_native(cand.provider, method, extra)
                     comp = await getattr(cand.provider, method)(messages, **{**call_params, **extra})
+                    self._cb_ok(cand)
                     comp = self._ensure_parsed(method, comp, extra)
                     self._finalize(comp)
                     self.debug.end(comp, (time.perf_counter() - t0) * 1000)
@@ -559,13 +615,15 @@ class LLM:
                     break
             self.debug.error(err)  # type: ignore[arg-type]
             last = err
+            self._cb_fail(cand, err)
             if not isinstance(err, self.retry_on):
                 self._report_error(err, method, messages, caps, t_start, started_at)
                 raise err  # type: ignore[misc]
             if i + 1 < len(cands):
                 self.debug.fallback(cands[i + 1].provider_name, cands[i + 1].model)
+        last = self._last_or_open(last, cands)
         self._report_error(last, method, messages, caps, t_start, started_at)
-        raise last  # type: ignore[misc]
+        raise last
 
     # ----- transcrição de áudio (retry+backoff por candidato, depois fallback) -----
     @staticmethod
@@ -580,12 +638,15 @@ class LLM:
         last: LLMError | None = None
         cands = self._candidates()
         for i, cand in enumerate(cands):
+            if self._cb_skip(cand):
+                continue
             self.debug.start(cand.provider_name, cand.model, [f"<audio: {audio.name}>"], opts)
             err: LLMError | None = None
             for attempt in range(cand.max_retries + 1):
                 t0 = time.perf_counter()
                 try:
                     comp = getattr(cand.provider, method)(audio, **opts)
+                    self._cb_ok(cand)
                     self._finalize(comp)
                     self.debug.end(comp, (time.perf_counter() - t0) * 1000)
                     self._report_audio(comp, method, audio, t0)
@@ -600,22 +661,26 @@ class LLM:
                     break
             self.debug.error(err)  # type: ignore[arg-type]
             last = err
+            self._cb_fail(cand, err)
             if not isinstance(err, self.retry_on):
                 raise err  # type: ignore[misc]
             if i + 1 < len(cands):
                 self.debug.fallback(cands[i + 1].provider_name, cands[i + 1].model)
-        raise last  # type: ignore[misc]
+        raise self._last_or_open(last, cands)
 
     async def _arun_audio(self, method: str, audio, opts: dict) -> Completion:
         last: LLMError | None = None
         cands = self._candidates()
         for i, cand in enumerate(cands):
+            if self._cb_skip(cand):
+                continue
             self.debug.start(cand.provider_name, cand.model, [f"<audio: {audio.name}>"], opts)
             err: LLMError | None = None
             for attempt in range(cand.max_retries + 1):
                 t0 = time.perf_counter()
                 try:
                     comp = await getattr(cand.provider, method)(audio, **opts)
+                    self._cb_ok(cand)
                     self._finalize(comp)
                     self.debug.end(comp, (time.perf_counter() - t0) * 1000)
                     self._report_audio(comp, method, audio, t0)
@@ -630,11 +695,12 @@ class LLM:
                     break
             self.debug.error(err)  # type: ignore[arg-type]
             last = err
+            self._cb_fail(cand, err)
             if not isinstance(err, self.retry_on):
                 raise err  # type: ignore[misc]
             if i + 1 < len(cands):
                 self.debug.fallback(cands[i + 1].provider_name, cands[i + 1].model)
-        raise last  # type: ignore[misc]
+        raise self._last_or_open(last, cands)
 
     def transcribe(self, audio, **opts) -> Completion:
         """Transcreve áudio para texto. `audio` é caminho, bytes (via Audio) ou AudioPart.
@@ -819,6 +885,8 @@ class LLM:
         last: LLMError | None = None
         cands = self._candidates()
         for i, cand in enumerate(cands):
+            if self._cb_skip(cand):
+                continue
             call_params = cand._call_params(params)
             self.debug.start(cand.provider_name, cand.model, messages, call_params)
             err: LLMError | None = None
@@ -828,6 +896,7 @@ class LLM:
                     gen = cand.provider.stream(messages, **call_params)
                     first = next(gen)
                 except StopIteration:
+                    self._cb_ok(cand)
                     return iter(())
                 except LLMError as e:
                     err = e
@@ -838,6 +907,7 @@ class LLM:
                         continue
                     break
                 else:
+                    self._cb_ok(cand)
                     def chained(first=first, gen=gen, cand=cand, t0=t0):
                         chunks = [first]
                         yield first
@@ -849,11 +919,12 @@ class LLM:
                     return chained()
             self.debug.error(err)  # type: ignore[arg-type]
             last = err
+            self._cb_fail(cand, err)
             if not isinstance(err, self.retry_on):
                 raise err  # type: ignore[misc]
             if i + 1 < len(cands):
                 self.debug.fallback(cands[i + 1].provider_name, cands[i + 1].model)
-        raise last  # type: ignore[misc]
+        raise self._last_or_open(last, cands)
 
     async def astream(self, prompt, *, system=None, history=None, images=None, files=None, params=None, **variables) -> AsyncIterator[str]:
         messages = self._messages(prompt, system, history, images, variables, files)
@@ -865,6 +936,8 @@ class LLM:
         last: LLMError | None = None
         cands = self._candidates()
         for i, cand in enumerate(cands):
+            if self._cb_skip(cand):
+                continue
             call_params = cand._call_params(params)
             self.debug.start(cand.provider_name, cand.model, messages, call_params)
             err: LLMError | None = None
@@ -875,6 +948,7 @@ class LLM:
                 try:
                     first = await agen.__anext__()
                 except StopAsyncIteration:
+                    self._cb_ok(cand)
                     return
                 except LLMError as e:
                     err = e
@@ -885,6 +959,7 @@ class LLM:
                         continue
                     break
                 else:
+                    self._cb_ok(cand)
                     produced = True
                     chunks = [first]
                     yield first
@@ -898,11 +973,12 @@ class LLM:
                 return
             self.debug.error(err)  # type: ignore[arg-type]
             last = err
+            self._cb_fail(cand, err)
             if not isinstance(err, self.retry_on):
                 raise err  # type: ignore[misc]
             if i + 1 < len(cands):
                 self.debug.fallback(cands[i + 1].provider_name, cands[i + 1].model)
-        raise last  # type: ignore[misc]
+        raise self._last_or_open(last, cands)
 
     # ----- streaming COM a resposta completa (texto + tools + usage + custo) -----
     # `stream`/`astream` entregam só texto. Para agentes com tools (o modelo pede
@@ -945,6 +1021,8 @@ class LLM:
         started_at, t_start = time.time(), time.perf_counter()
         cands = self._candidates()
         for i, cand in enumerate(cands):
+            if self._cb_skip(cand):
+                continue
             call_params = cand._call_params(params)
             self.debug.start(cand.provider_name, cand.model, messages, call_params)
             err: LLMError | None = None
@@ -955,6 +1033,7 @@ class LLM:
                     gen = cand.provider.stream_events(messages, **{**call_params, **extra})
                     first = next(gen)
                 except StopIteration:
+                    self._cb_ok(cand)
                     return
                 except LLMError as e:
                     err = e
@@ -964,6 +1043,7 @@ class LLM:
                         time.sleep(delay)
                         continue
                     break
+                self._cb_ok(cand)
                 try:
                     for ev in itertools.chain([first], gen):
                         if ev.type == "done" and ev.completion is not None:
@@ -975,13 +1055,15 @@ class LLM:
                 return
             self.debug.error(err)  # type: ignore[arg-type]
             last = err
+            self._cb_fail(cand, err)
             if not isinstance(err, self.retry_on):
                 self._report_error(err, "stream_complete", messages, caps, t_start, started_at)
                 raise err  # type: ignore[misc]
             if i + 1 < len(cands):
                 self.debug.fallback(cands[i + 1].provider_name, cands[i + 1].model)
+        last = self._last_or_open(last, cands)
         self._report_error(last, "stream_complete", messages, caps, t_start, started_at)
-        raise last  # type: ignore[misc]
+        raise last
 
     async def astream_complete(self, prompt, *, system=None, history=None, images=None, files=None,
                                tools=None, tool_choice=None, parallel_tool_calls=None, mcp_servers=None,
@@ -998,6 +1080,8 @@ class LLM:
         started_at, t_start = time.time(), time.perf_counter()
         cands = self._candidates()
         for i, cand in enumerate(cands):
+            if self._cb_skip(cand):
+                continue
             call_params = cand._call_params(params)
             self.debug.start(cand.provider_name, cand.model, messages, call_params)
             err: LLMError | None = None
@@ -1008,6 +1092,7 @@ class LLM:
                     agen = cand.provider.astream_events(messages, **{**call_params, **extra})
                     first = await agen.__anext__()
                 except StopAsyncIteration:
+                    self._cb_ok(cand)
                     return
                 except LLMError as e:
                     err = e
@@ -1017,6 +1102,7 @@ class LLM:
                         await asyncio.sleep(delay)
                         continue
                     break
+                self._cb_ok(cand)
                 try:
                     ev = first
                     while True:
@@ -1033,13 +1119,15 @@ class LLM:
                 return
             self.debug.error(err)  # type: ignore[arg-type]
             last = err
+            self._cb_fail(cand, err)
             if not isinstance(err, self.retry_on):
                 self._report_error(err, "astream_complete", messages, caps, t_start, started_at)
                 raise err  # type: ignore[misc]
             if i + 1 < len(cands):
                 self.debug.fallback(cands[i + 1].provider_name, cands[i + 1].model)
+        last = self._last_or_open(last, cands)
         self._report_error(last, "astream_complete", messages, caps, t_start, started_at)
-        raise last  # type: ignore[misc]
+        raise last
 
     # ----- helpers -----
     def _clone(self) -> "LLM":

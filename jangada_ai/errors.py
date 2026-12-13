@@ -76,6 +76,12 @@ class TruncatedError(LLMError):
     # aumentar max_tokens, não trocar de provider.
 
 
+class CircuitOpenError(LLMError):
+    category = "circuit_open"  # todos os candidatos com o circuit breaker aberto.
+    # A chamada nem foi ao provider. Fica fora de TRANSIENT/DEFAULT_FAILOVER: num
+    # LLM aninhado como fallback de outro, o candidato de fora decide o que fazer.
+
+
 class OutputValidationError(LLMError):
     category = "output_validation"  # parse() devolveu JSON que não casa com o schema.
     # Entra em DEFAULT_FAILOVER (tenta o PRÓXIMO modelo — outro pode acertar) mas
