@@ -41,11 +41,66 @@ LLM(
     retry_on=None,          # default: errors.DEFAULT_FAILOVER
     backoff_on=None,        # default: errors.TRANSIENT
     fallbacks=[reserva],
+    circuit_breaker=None,   # CircuitBreaker(...) ou True (veja abaixo)
 )
 ```
 
 Os erros são normalizados (com `status_code`) — veja [Erros](errors.md). Para o
 custo agregado entre candidatos, veja [Custo e tokens](cost.md).
+
+## Circuit breaker (1.23.0)
+
+Sem breaker, toda chamada tenta o primário de novo, com todos os retries e
+backoffs, mesmo que ele esteja fora do ar há minutos. Com `circuit_breaker=`, depois
+de `failures` falhas seguidas de um candidato o circuito dele abre e as próximas
+chamadas vão direto para o próximo candidato durante `cooldown` segundos.
+
+```python
+from jangada_ai import LLM, CircuitBreaker
+from jangada_ai.errors import CircuitOpenError
+
+breaker = CircuitBreaker(failures=3, cooldown=30)
+
+llm = LLM(
+    "openai", "gpt-4o-mini",
+    circuit_breaker=breaker,
+    fallbacks=[LLM("anthropic", "claude-haiku-4-5-20251001")],
+)
+
+try:
+    resp = llm.complete("Resuma em uma frase: o que é um circuit breaker?")
+    print(resp.provider, resp.text)
+except CircuitOpenError as e:
+    print("todos os candidatos com o circuito aberto:", e)
+
+print(breaker.state("openai:gpt-4o-mini"))  # "closed", "open" ou "half_open"
+```
+
+Como funciona:
+
+- Uma falha é contada **depois dos retries** do candidato: `max_retries=2` com três
+  erros 503 conta como uma falha só.
+- Contam os erros de `count_on` (padrão `errors.TRANSIENT`: rate limit, timeout,
+  conexão e 5xx). Auth e bad request não contam.
+- Passado o `cooldown`, o circuito fica meio aberto (`"half_open"`): a próxima
+  chamada testa o candidato. Sucesso fecha o circuito; falha abre de novo por mais
+  um `cooldown`.
+- Se todos os candidatos estiverem com o circuito aberto, a chamada levanta
+  `CircuitOpenError` sem ir ao provider. Ele não entra em `TRANSIENT` nem em
+  `DEFAULT_FAILOVER`.
+- O breaker do `LLM` principal vale para os fallbacks que não têm um próprio. Um
+  fallback com `circuit_breaker=` próprio usa o dele.
+- O estado fica no objeto `CircuitBreaker`, por chave `"provider:name"` (o `name`
+  do `LLM` é o modelo, se não for passado). Um mesmo breaker pode ser compartilhado
+  por vários `LLM` do processo. Para duas chaves de API do mesmo modelo, dê um
+  `name=` diferente a cada `LLM`.
+- `circuit_breaker=True` cria um `CircuitBreaker()` com os padrões. Vale em
+  `complete`, `parse`, `stream`, `stream_complete`, `transcribe` e nas versões async.
+- `breaker.reset()` fecha todos os circuitos; `breaker.reset("openai:gpt-4o-mini")`
+  fecha um. `breaker.retry_in(chave)` diz quantos segundos faltam para testar de novo.
+
+O estado vive na memória do processo. Em Lambda ou em vários workers, cada processo
+tem o seu.
 
 ## O que mudou na 1.9.0
 

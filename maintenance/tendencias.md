@@ -127,6 +127,8 @@ A jangada se destaca na abstração entre providers (thinking blocks preservados
 
 - 2026-12-12: pesquisa do dia sem lançamento novo relevante (nenhuma release de dezembro encontrada para AI SDK, Pydantic AI e OpenAI Agents SDK). Escolhido o primeiro pedaço do item 7, `Evaluator.trajectory`, com os modos usados no mercado: `strict`/`unordered`/`subset`/`superset` do LangChain AgentEvals ([LangSmith](https://docs.langchain.com/langsmith/trajectory-evals)) e `in_order` dos evaluators agênticos do Pydantic Evals ([Pydantic](https://pydantic.dev/docs/ai/evals/evaluators/agentic/)). Do item 7 seguem pendentes juiz LLM de trajetória sem referência, `Dataset.from_traces()` e plugin pytest.
 
+- 2026-12-13: pesquisa do dia sem lançamento novo relevante (nenhuma release de dezembro encontrada para AI SDK, Pydantic AI e OpenAI Agents SDK; a última entrada da API Claude achada é de novembro). Escolhido o pedaço circuit breaker do item 6: `CircuitBreaker(failures, cooldown)` por candidato do fallback, nos moldes do cooldown de deployments do Router do LiteLLM. Do item 6 segue pendente o `Budget` por dia/usuário no `LLM`.
+
 ---
 
 ## Registro da rotina

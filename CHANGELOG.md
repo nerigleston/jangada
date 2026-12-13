@@ -8,6 +8,20 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.23.0] - 2026-12-13
+
+### Adicionado
+- **Circuit breaker no fallback**: `LLM(..., circuit_breaker=CircuitBreaker(failures=3,
+  cooldown=30))`. Depois de `failures` falhas seguidas de um candidato (contadas
+  depois dos retries), as chamadas pulam esse candidato por `cooldown` segundos e
+  vão direto ao próximo; passado o cooldown, uma chamada testa de novo (sucesso
+  fecha, falha reabre). Contam os erros de `count_on` (padrão `errors.TRANSIENT`).
+  Com todos os candidatos abertos, levanta o novo `errors.CircuitOpenError` sem
+  chamar o provider. Estado por chave `"provider:name"`, compartilhável entre `LLM`s;
+  `circuit_breaker=True` usa os padrões. Vale em complete/parse/stream/
+  stream_complete/transcribe, sync e async. No TS: `new LLM(p, m, { circuitBreaker })`
+  (1.10.0).
+
 ## [1.22.0] - 2026-12-12
 
 ### Adicionado

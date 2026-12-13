@@ -30,6 +30,7 @@ Todas herdam de `errors.LLMError`. As principais categorias:
 | `AuthError`          | 401/403                            | **não**          |
 | `BadRequestError`    | 400 (params inválidos)             | **não**          |
 | `TruncatedError`     | resposta cortada (`max_tokens`)    | **não** (suba `max_tokens`) |
+| `CircuitOpenError`   | todos os candidatos com o circuit breaker aberto ([Retry e fallback](retry-fallback.md)) | **não** (nenhuma chamada foi feita) |
 
 ## Conjuntos usados pela política
 

@@ -92,6 +92,21 @@ provider não aceita. Params específicos de um provider vão em `extra`.
 Toda chamada aceita `signal` (`AbortSignal`) para cancelar, inclusive retries e
 fallbacks pendentes.
 
+Com `circuitBreaker`, o candidato que falhou 3 vezes seguidas é pulado por 30 s e
+as chamadas vão direto ao fallback (veja [Retry e fallback](retry-fallback.md)):
+
+```js
+import { CircuitBreaker, LLM } from "jangada-ai";
+
+const breaker = new CircuitBreaker({ failures: 3, cooldownMs: 30_000 });
+const comBreaker = new LLM("openai", "gpt-4o-mini", {
+  circuitBreaker: breaker,
+  fallbacks: [new LLM("anthropic", "claude-haiku-4-5")],
+});
+await comBreaker.complete("Oi");
+console.log(breaker.state("openai:gpt-4o-mini")); // "closed", "open" ou "half_open"
+```
+
 ## Structured output
 
 Com Zod 4.2 ou mais novo, `parsed` vem validado e tipado:
