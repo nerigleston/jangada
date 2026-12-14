@@ -42,6 +42,7 @@ LLM(
     backoff_on=None,        # default: errors.TRANSIENT
     fallbacks=[reserva],
     circuit_breaker=None,   # CircuitBreaker(...) ou True (veja abaixo)
+    budget=None,            # Budget(...) ou número: teto de gasto (veja Custo e tokens)
 )
 ```
 

@@ -88,6 +88,72 @@ número exato de um modelo específico.
   (sem custo). Para o custo, use `detect_objects_full`/`adetect_objects_full`, que
   devolvem um `DetectionResult` com `.detections` **e** `.completion`/`.cost`/`.usage`.
 
+## Teto de gasto por janela (Budget, 1.24.0)
+
+`LLM(..., budget=Budget(max_cost=5.0, per="day"))` soma o `Completion.cost` de cada
+chamada e, quando o gasto da janela chega no teto, as próximas chamadas levantam
+`BudgetExceededError` sem ir ao provider. A janela (`"minute"`, `"hour"`, `"day"`,
+`"week"` ou `"month"`, sempre em UTC) vira sozinha e o gasto volta a zero. Sem
+`per`, o teto vale pela vida do objeto. Um número também serve: `budget=2.0` é
+`Budget(2.0)`.
+
+```python
+from jangada_ai import LLM, Budget
+from jangada_ai.errors import BudgetExceededError
+
+orcamento = Budget(max_cost=1.00, per="day")
+llm = LLM("openai", "gpt-4o-mini", budget=orcamento)
+
+try:
+    resp = llm.complete("Resuma em uma frase: o que é um orçamento?")
+    print(resp.text, resp.cost)
+except BudgetExceededError as e:
+    print("teto do dia atingido:", e)
+
+print(f"gasto hoje: US$ {orcamento.spent():.4f}, resta US$ {orcamento.remaining():.4f}")
+```
+
+**Por usuário ou tenant.** `key=` recebe uma função sem argumentos que devolve a
+chave da chamada atual. Com um `ContextVar` preenchido pelo middleware do seu app,
+cada usuário tem o próprio teto no mesmo `LLM`:
+
+```python
+import contextvars
+from jangada_ai import LLM, Budget
+
+usuario_atual = contextvars.ContextVar("usuario_atual", default=None)
+llm = LLM("openai", "gpt-4o-mini",
+          budget=Budget(max_cost=0.50, per="day", key=usuario_atual.get))
+
+usuario_atual.set("cliente-42")
+llm.complete("Oi")
+print(llm.budget.spent("cliente-42"))
+```
+
+O que saber:
+
+- A checagem é **antes** da chamada e o custo só é conhecido **depois**: a última
+  chamada da janela pode passar um pouco do teto.
+- Chamada de modelo sem preço (`cost=None`) não conta. Registre o preço com
+  `register_price` se precisar dele no teto.
+- Vale em `complete`, `parse`, `stream_complete`, `transcribe` e nas versões async.
+  `stream`/`astream` (só texto, sem usage) são barrados com o teto estourado, mas
+  não somam. Resposta do cache não conta nem é barrada. `embed` fica de fora.
+- O teto é do `LLM` que você chama; os fallbacks entram na mesma conta. Clones
+  (`with_params`, `with_fallback`) e vários `LLM` podem dividir o mesmo `Budget`.
+- `BudgetExceededError` fica fora do retry e do failover: é política, não falha.
+- O estado fica em memória, no processo. Com vários workers, cada um tem o seu;
+  para teto global entre máquinas, use um gateway ou guarde o gasto no seu banco e
+  chame `budget.add(custo, chave)` você mesmo.
+- Métodos: `spent(key)`, `remaining(key)`, `exceeded(key)`, `check(key)`,
+  `add(cost, key)`, `reset(key)` e `resets_in()` (segundos até a janela virar).
+
+Para teto por **execução de agente** (e não por janela de tempo), use
+`Agent(max_cost=...)`, descrito em [Agentes](agents.md).
+
+No TypeScript: `new LLM(p, m, { budget: new Budget({ maxCost: 1, per: "day", key }) })`
+(veja [JavaScript](javascript.md)).
+
 ## Onde isso aparece
 
 - `Completion.cost` / `Completion.usage` em cada chamada.
@@ -151,6 +217,8 @@ rejeita regex perigosa e **substitui** o lote remoto a cada atualização (antes
 acumulava).
 
 ## Exemplo
+
+[`examples/budget_example.py`](https://raw.githubusercontent.com/nerigleston/jangada/master/examples/budget_example.py) — teto de gasto por dia com `Budget`.
 
 [`examples/retry_cost_example.py`](https://raw.githubusercontent.com/nerigleston/jangada/master/examples/retry_cost_example.py) — script executável.
 

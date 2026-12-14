@@ -129,6 +129,8 @@ A jangada se destaca na abstração entre providers (thinking blocks preservados
 
 - 2026-12-13: pesquisa do dia sem lançamento novo relevante (nenhuma release de dezembro encontrada para AI SDK, Pydantic AI e OpenAI Agents SDK; a última entrada da API Claude achada é de novembro). Escolhido o pedaço circuit breaker do item 6: `CircuitBreaker(failures, cooldown)` por candidato do fallback, nos moldes do cooldown de deployments do Router do LiteLLM. Do item 6 segue pendente o `Budget` por dia/usuário no `LLM`.
 
+- 2026-12-14: pesquisa do dia sem lançamento novo relevante (nenhuma release de dezembro achada para AI SDK, Pydantic AI e OpenAI Agents SDK; última do Agents SDK achada é 0.22.x de setembro). Escolhida a última parte do item 6, `Budget` por janela no `LLM`, no molde do `max_budget` + `budget_duration` por usuário do proxy do LiteLLM ([LiteLLM](https://docs.litellm.ai/docs/proxy/users)). Com isso o item 6 fica completo. Fora do escopo: teto compartilhado entre processos (precisa de store externo) e `embed`.
+
 ---
 
 ## Registro da rotina

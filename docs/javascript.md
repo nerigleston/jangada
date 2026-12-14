@@ -107,6 +107,29 @@ await comBreaker.complete("Oi");
 console.log(breaker.state("openai:gpt-4o-mini")); // "closed", "open" ou "half_open"
 ```
 
+Com `budget`, o `LLM` para de chamar o provider quando o gasto da janela chega no
+teto e lança `BudgetExceededError` (veja [Custo e tokens](cost.md)). `key` separa
+o teto por usuário:
+
+```js
+import { AsyncLocalStorage } from "node:async_hooks";
+import { Budget, BudgetExceededError, LLM } from "jangada-ai";
+
+const usuario = new AsyncLocalStorage();
+const orcamento = new Budget({ maxCost: 0.5, per: "day", key: () => usuario.getStore() });
+const comTeto = new LLM("openai", "gpt-4o-mini", { budget: orcamento });
+
+await usuario.run("cliente-42", async () => {
+  try {
+    await comTeto.complete("Oi");
+  } catch (e) {
+    if (e instanceof BudgetExceededError) console.log("teto do dia atingido");
+    else throw e;
+  }
+});
+console.log(orcamento.spent("cliente-42"), orcamento.resetsInMs());
+```
+
 ## Structured output
 
 Com Zod 4.2 ou mais novo, `parsed` vem validado e tipado:
