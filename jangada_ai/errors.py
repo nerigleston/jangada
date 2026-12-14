@@ -82,6 +82,12 @@ class CircuitOpenError(LLMError):
     # LLM aninhado como fallback de outro, o candidato de fora decide o que fazer.
 
 
+class BudgetExceededError(LLMError):
+    category = "budget_exceeded"  # teto de gasto do Budget atingido na janela atual.
+    # A chamada nem foi ao provider. Fica fora de TRANSIENT/DEFAULT_FAILOVER: trocar
+    # de modelo não muda o orçamento; é política, como o GuardrailError.
+
+
 class OutputValidationError(LLMError):
     category = "output_validation"  # parse() devolveu JSON que não casa com o schema.
     # Entra em DEFAULT_FAILOVER (tenta o PRÓXIMO modelo — outro pode acertar) mas

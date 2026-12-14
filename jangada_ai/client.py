@@ -14,7 +14,7 @@ from pydantic import ValidationError as _PydValidationError
 
 from .cache import cache_method, is_cacheable, schema_key
 from .debug import Debugger
-from .errors import DEFAULT_FAILOVER, TRANSIENT, CircuitOpenError, GuardrailError, LLMError, UnsupportedError, classify
+from .errors import DEFAULT_FAILOVER, TRANSIENT, BudgetExceededError, CircuitOpenError, GuardrailError, LLMError, UnsupportedError, classify
 from .message import Audio, AudioPart, Completion, Image, ImagePart, Message, StreamEvent, TextPart
 from . import observability as _obs
 from .observability import auto_report, auto_report_error, detect_capabilities
@@ -201,6 +201,7 @@ class LLM:
         guardrails: list | None = None,
         cache: Any = None,
         circuit_breaker: Any = None,
+        budget: Any = None,
         **client_kwargs: Any,
     ) -> None:
         self.provider_name = provider
@@ -236,6 +237,12 @@ class LLM:
             from .circuit import CircuitBreaker
             circuit_breaker = CircuitBreaker()
         self.circuit_breaker = circuit_breaker or None
+        # Budget opcional: teto de gasto (US$) por janela/chave. Um número vira
+        # Budget(max_cost=n) sem janela. Checado antes de cada chamada.
+        if budget is not None and not hasattr(budget, "check"):
+            from .budget import Budget
+            budget = Budget(budget)
+        self.budget = budget
         self._guard_key = next(_guard_keys)  # identidade no ContextVar de reentrância
         self.provider = get_provider(provider)(model=model, api_key=api_key, **client_kwargs)
 
@@ -333,6 +340,26 @@ class LLM:
             + ". Nenhuma chamada foi feita ao provider.",
             provider=self.provider_name,
         )
+
+    # ----- budget (teto de gasto do LLM chamado; o dos fallbacks não é consultado) -----
+    def _budget_check(self) -> str | None:
+        """Levanta BudgetExceededError se o teto já foi atingido. Devolve a chave
+        do budget resolvida UMA vez por chamada (a mesma usada para somar)."""
+        b = getattr(self, "budget", None)
+        if b is None:
+            return None
+        key = b.current_key()
+        try:
+            b.check(key, provider=self.provider_name)
+        except BudgetExceededError as e:
+            self.debug.note(str(e))
+            raise
+        return key
+
+    def _budget_add(self, comp: Completion | None, key: str | None) -> None:
+        b = getattr(self, "budget", None)
+        if b is not None and comp is not None:
+            b.add(getattr(comp, "cost", None), key)
 
     @staticmethod
     def _finalize(comp: Completion) -> Completion:
@@ -508,6 +535,7 @@ class LLM:
             if hit is not None:
                 self.debug.note("cache hit")
                 return hit
+        bkey = self._budget_check()
         last: LLMError | None = None
         started_at = time.time()
         t_start = time.perf_counter()
@@ -526,6 +554,7 @@ class LLM:
                     self._cb_ok(cand)
                     comp = self._ensure_parsed(method, comp, extra)
                     self._finalize(comp)
+                    self._budget_add(comp, bkey)
                     self.debug.end(comp, (time.perf_counter() - t0) * 1000)
                     guarded = self._guard_output(comp)
                     if scope is not None and i == 0 and guarded is comp:
@@ -572,6 +601,7 @@ class LLM:
             if hit is not None:
                 self.debug.note("cache hit")
                 return hit
+        bkey = self._budget_check()
         last: LLMError | None = None
         started_at = time.time()
         t_start = time.perf_counter()
@@ -590,6 +620,7 @@ class LLM:
                     self._cb_ok(cand)
                     comp = self._ensure_parsed(method, comp, extra)
                     self._finalize(comp)
+                    self._budget_add(comp, bkey)
                     self.debug.end(comp, (time.perf_counter() - t0) * 1000)
                     guarded = await self._aguard_output(comp)
                     if scope is not None and i == 0 and guarded is comp:
@@ -635,6 +666,7 @@ class LLM:
         )
 
     def _run_audio(self, method: str, audio, opts: dict) -> Completion:
+        bkey = self._budget_check()
         last: LLMError | None = None
         cands = self._candidates()
         for i, cand in enumerate(cands):
@@ -648,6 +680,7 @@ class LLM:
                     comp = getattr(cand.provider, method)(audio, **opts)
                     self._cb_ok(cand)
                     self._finalize(comp)
+                    self._budget_add(comp, bkey)
                     self.debug.end(comp, (time.perf_counter() - t0) * 1000)
                     self._report_audio(comp, method, audio, t0)
                     return comp
@@ -669,6 +702,7 @@ class LLM:
         raise self._last_or_open(last, cands)
 
     async def _arun_audio(self, method: str, audio, opts: dict) -> Completion:
+        bkey = self._budget_check()
         last: LLMError | None = None
         cands = self._candidates()
         for i, cand in enumerate(cands):
@@ -682,6 +716,7 @@ class LLM:
                     comp = await getattr(cand.provider, method)(audio, **opts)
                     self._cb_ok(cand)
                     self._finalize(comp)
+                    self._budget_add(comp, bkey)
                     self.debug.end(comp, (time.perf_counter() - t0) * 1000)
                     self._report_audio(comp, method, audio, t0)
                     return comp
@@ -882,6 +917,7 @@ class LLM:
         refusal = self._guard_input(messages)  # guard de output não se aplica a stream
         if refusal is not None:
             return iter((refusal.text,))
+        self._budget_check()  # stream de texto não traz usage: barra, mas não soma
         last: LLMError | None = None
         cands = self._candidates()
         for i, cand in enumerate(cands):
@@ -933,6 +969,7 @@ class LLM:
         if refusal is not None:
             yield refusal.text
             return
+        self._budget_check()  # stream de texto não traz usage: barra, mas não soma
         last: LLMError | None = None
         cands = self._candidates()
         for i, cand in enumerate(cands):
@@ -1017,6 +1054,7 @@ class LLM:
             yield StreamEvent("text", text=refusal.text)
             yield StreamEvent("done", completion=refusal)
             return
+        bkey = self._budget_check()
         last: LLMError | None = None
         started_at, t_start = time.time(), time.perf_counter()
         cands = self._candidates()
@@ -1048,6 +1086,7 @@ class LLM:
                     for ev in itertools.chain([first], gen):
                         if ev.type == "done" and ev.completion is not None:
                             ev = StreamEvent("done", completion=cand._stream_done(ev.completion, messages, caps, t0, started_at))
+                            self._budget_add(ev.completion, bkey)
                         yield ev
                 except LLMError as e:  # depois do 1º evento não há retry: o texto já saiu
                     self._report_error(e, "stream_complete", messages, caps, t_start, started_at)
@@ -1076,6 +1115,7 @@ class LLM:
             yield StreamEvent("text", text=refusal.text)
             yield StreamEvent("done", completion=refusal)
             return
+        bkey = self._budget_check()
         last: LLMError | None = None
         started_at, t_start = time.time(), time.perf_counter()
         cands = self._candidates()
@@ -1108,6 +1148,7 @@ class LLM:
                     while True:
                         if ev.type == "done" and ev.completion is not None:
                             ev = StreamEvent("done", completion=cand._stream_done(ev.completion, messages, caps, t0, started_at))
+                            self._budget_add(ev.completion, bkey)
                         yield ev
                         try:
                             ev = await agen.__anext__()

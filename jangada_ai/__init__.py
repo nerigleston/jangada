@@ -6,6 +6,7 @@ fallback automático entre modelos/providers conforme o tipo de erro da API.
 """
 from . import errors, pricing, profiles
 from .cache import Cache, ExactCache, SemanticCache
+from .budget import Budget
 from .circuit import CircuitBreaker
 from .client import LLM, REMOVE
 from .env import _auto_load, load_env
@@ -120,6 +121,7 @@ __all__ = [
     "Guardrail",
     "GuardResult",
     "CircuitBreaker",
+    "Budget",
     "Cache",
     "ExactCache",
     "SemanticCache",

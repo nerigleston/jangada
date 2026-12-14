@@ -31,6 +31,7 @@ Todas herdam de `errors.LLMError`. As principais categorias:
 | `BadRequestError`    | 400 (params inválidos)             | **não**          |
 | `TruncatedError`     | resposta cortada (`max_tokens`)    | **não** (suba `max_tokens`) |
 | `CircuitOpenError`   | todos os candidatos com o circuit breaker aberto ([Retry e fallback](retry-fallback.md)) | **não** (nenhuma chamada foi feita) |
+| `BudgetExceededError` | teto de gasto do `Budget` atingido na janela ([Custo e tokens](cost.md)) | **não** (nenhuma chamada foi feita) |
 
 ## Conjuntos usados pela política
 

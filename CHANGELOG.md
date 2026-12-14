@@ -8,6 +8,18 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.24.0] - 2026-12-14
+
+### Adicionado
+- **Teto de gasto por janela**: `LLM(..., budget=Budget(max_cost=5.0, per="day"))`
+  soma o `Completion.cost` de cada chamada e, com o teto atingido, levanta o novo
+  `errors.BudgetExceededError` sem chamar o provider. Janelas `"minute"`, `"hour"`,
+  `"day"`, `"week"` e `"month"` em UTC (ou `None`, sem zerar). `key=` separa o
+  gasto por usuário/tenant (função sem argumentos, ex.: `ContextVar.get`).
+  `budget=<número>` vira `Budget(número)`. Vale em complete/parse/stream_complete/
+  transcribe, sync e async; `stream`/`astream` são barrados mas não somam (sem
+  usage). Fora do retry e do failover. No TS: `new LLM(p, m, { budget })` (1.11.0).
+
 ## [1.23.0] - 2026-12-13
 
 ### Adicionado
