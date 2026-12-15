@@ -6,6 +6,7 @@ import contextvars
 import itertools
 import logging
 import random
+import threading
 import time
 from collections.abc import AsyncIterator, Iterator
 from typing import Any
@@ -14,7 +15,7 @@ from pydantic import ValidationError as _PydValidationError
 
 from .cache import cache_method, is_cacheable, schema_key
 from .debug import Debugger
-from .errors import DEFAULT_FAILOVER, TRANSIENT, BudgetExceededError, CircuitOpenError, GuardrailError, LLMError, UnsupportedError, classify
+from .errors import DEFAULT_FAILOVER, TRANSIENT, APITimeoutError, BudgetExceededError, CircuitOpenError, GuardrailError, LLMError, UnsupportedError, classify
 from .message import Audio, AudioPart, Completion, Image, ImagePart, Message, StreamEvent, TextPart
 from . import observability as _obs
 from .observability import auto_report, auto_report_error, detect_capabilities
@@ -46,6 +47,51 @@ def _as_audio(audio) -> AudioPart:
     if isinstance(audio, AudioPart):
         return audio
     return Audio.from_path(audio)
+
+
+def _first_timeout_error(cand: "LLM", timeout: float) -> APITimeoutError:
+    return APITimeoutError(
+        f"O primeiro pedaço do stream não chegou em {timeout:g}s (first_token_timeout) "
+        f"em {cand.provider_name}/{cand.model}.",
+        provider=cand.provider_name,
+    )
+
+
+def _next_within(gen: Iterator[Any], timeout: float | None, cand: "LLM") -> Any:
+    """`next(gen)` com prazo. Sem prazo, chama direto. Com prazo, espera numa thread
+    daemon (copiando o contexto): se estourar, levanta `APITimeoutError` e o gerador
+    fica abandonado (a thread termina quando o SDK desistir da conexão)."""
+    if not timeout:
+        return next(gen)
+    out: dict[str, Any] = {}
+    done = threading.Event()
+    ctx = contextvars.copy_context()
+
+    def run() -> None:
+        try:
+            out["value"] = ctx.run(next, gen)
+        except BaseException as e:  # noqa: BLE001 - repassado para a thread de quem chamou
+            out["error"] = e
+        finally:
+            done.set()
+
+    threading.Thread(target=run, name="jangada-first-token", daemon=True).start()
+    if not done.wait(timeout):
+        raise _first_timeout_error(cand, timeout)
+    if "error" in out:
+        raise out["error"]
+    return out["value"]
+
+
+async def _anext_within(agen: AsyncIterator[Any], timeout: float | None, cand: "LLM") -> Any:
+    """`await agen.__anext__()` com prazo; ao estourar cancela a espera (o que
+    fecha o stream do provider) e levanta `APITimeoutError`."""
+    if not timeout:
+        return await agen.__anext__()
+    try:
+        return await asyncio.wait_for(agen.__anext__(), timeout)
+    except asyncio.TimeoutError:
+        raise _first_timeout_error(cand, timeout) from None
 
 
 _INPUT_MAX = 20_000  # corta conteúdos enormes (docs extraídos) antes de enviar
@@ -202,6 +248,7 @@ class LLM:
         cache: Any = None,
         circuit_breaker: Any = None,
         budget: Any = None,
+        first_token_timeout: float | None = None,
         **client_kwargs: Any,
     ) -> None:
         self.provider_name = provider
@@ -243,6 +290,11 @@ class LLM:
             from .budget import Budget
             budget = Budget(budget)
         self.budget = budget
+        # Prazo (s) para o 1º pedaço dos métodos de stream. Estourou: APITimeoutError,
+        # que segue a política de retry/fallback. O do candidato vence o deste LLM.
+        if first_token_timeout is not None and not first_token_timeout > 0:
+            raise ValueError(f"first_token_timeout deve ser > 0 em segundos (recebi {first_token_timeout!r}).")
+        self.first_token_timeout = first_token_timeout
         self._guard_key = next(_guard_keys)  # identidade no ContextVar de reentrância
         self.provider = get_provider(provider)(model=model, api_key=api_key, **client_kwargs)
 
@@ -299,6 +351,10 @@ class LLM:
 
     def _candidates(self) -> list["LLM"]:
         return [self, *self.fallbacks]
+
+    def _ftt(self, cand: "LLM") -> float | None:
+        """first_token_timeout do candidato; sem um próprio, vale o deste LLM."""
+        return getattr(cand, "first_token_timeout", None) or self.first_token_timeout
 
     # ----- circuit breaker (por candidato; o do candidato vence o deste LLM) -----
     def _cb_for(self, cand: "LLM"):
@@ -930,7 +986,7 @@ class LLM:
                 t0 = time.perf_counter()
                 try:
                     gen = cand.provider.stream(messages, **call_params)
-                    first = next(gen)
+                    first = _next_within(gen, self._ftt(cand), cand)
                 except StopIteration:
                     self._cb_ok(cand)
                     return iter(())
@@ -983,7 +1039,7 @@ class LLM:
                 t0 = time.perf_counter()
                 agen = cand.provider.astream(messages, **call_params)
                 try:
-                    first = await agen.__anext__()
+                    first = await _anext_within(agen, self._ftt(cand), cand)
                 except StopAsyncIteration:
                     self._cb_ok(cand)
                     return
@@ -1069,7 +1125,7 @@ class LLM:
                 try:
                     _check_native(cand.provider, "complete", extra)
                     gen = cand.provider.stream_events(messages, **{**call_params, **extra})
-                    first = next(gen)
+                    first = _next_within(gen, self._ftt(cand), cand)
                 except StopIteration:
                     self._cb_ok(cand)
                     return
@@ -1130,7 +1186,7 @@ class LLM:
                 try:
                     _check_native(cand.provider, "acomplete", extra)
                     agen = cand.provider.astream_events(messages, **{**call_params, **extra})
-                    first = await agen.__anext__()
+                    first = await _anext_within(agen, self._ftt(cand), cand)
                 except StopAsyncIteration:
                     self._cb_ok(cand)
                     return

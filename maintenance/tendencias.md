@@ -131,6 +131,8 @@ A jangada se destaca na abstração entre providers (thinking blocks preservados
 
 - 2026-12-14: pesquisa do dia sem lançamento novo relevante (nenhuma release de dezembro achada para AI SDK, Pydantic AI e OpenAI Agents SDK; última do Agents SDK achada é 0.22.x de setembro). Escolhida a última parte do item 6, `Budget` por janela no `LLM`, no molde do `max_budget` + `budget_duration` por usuário do proxy do LiteLLM ([LiteLLM](https://docs.litellm.ai/docs/proxy/users)). Com isso o item 6 fica completo. Fora do escopo: teto compartilhado entre processos (precisa de store externo) e `embed`.
 
+- 2026-12-15: LiteLLM 1.114.0-rc.1 (09/12/2026) trouxe `stream_ttft_timeout`, que limita o tempo até o primeiro pedaço do stream e dispara fallback ([release notes](https://docs.litellm.ai/release_notes/v1.114.0rc1/v1-114-0-rc-1.md)); a mesma versão tem conciliação de gasto com a fatura do provider e preço com data de virada. LiteLLM 1.113.0 (08/12) trouxe limite de tokens de entrada/saída por chave. Nenhuma release de dezembro achada para AI SDK, Pydantic AI (última 2.74.0, 25/11) e OpenAI Agents SDK. Escolhido `first_token_timeout=` (TS: `firstTokenTimeoutMs`) no `LLM`: hoje o retry/fallback do stream só reage a erro, e um provider que aceita a conexão e não manda nada prendia a chamada até o timeout do SDK. Fora do escopo: prazo entre pedaços (chunk timeout).
+
 ---
 
 ## Registro da rotina

@@ -34,4 +34,5 @@ modelos, headers beta e preços mudam com frequência).
 - [embeddings-rag.md](embeddings-rag.md)
 - [observability.md](observability.md)
 - [circuit-breaker.md](circuit-breaker.md): circuit breaker do fallback
+- [first-token-timeout.md](first-token-timeout.md): prazo para o 1º pedaço do stream
 - [budget.md](budget.md): teto de gasto por janela/usuário (`Budget`)
