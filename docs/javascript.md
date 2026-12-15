@@ -182,6 +182,20 @@ for await (const ev of llm.streamComplete("Uma curiosidade sobre o Recife.")) {
 }
 ```
 
+Com `firstTokenTimeoutMs`, a tentativa que não manda o primeiro pedaço no prazo é
+abortada e vira `APITimeoutError`, que segue o retry e o fallback (veja
+[Retry e fallback](retry-fallback.md)):
+
+```js
+import { LLM } from "jangada-ai";
+
+const comPrazo = new LLM("openai", "gpt-4o-mini", {
+  firstTokenTimeoutMs: 3000,
+  fallbacks: [new LLM("anthropic", "claude-haiku-4-5")],
+});
+for await (const pedaco of comPrazo.stream("Conte até 5.")) process.stdout.write(pedaco);
+```
+
 ## Vision e arquivos
 
 ```js

@@ -8,6 +8,16 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.25.0] - 2026-12-15
+
+### Adicionado
+- **Prazo para o primeiro token no stream**: `LLM(..., first_token_timeout=3)`
+  (segundos). Em `stream`, `astream`, `stream_complete` e `astream_complete`, se o
+  primeiro pedaço não chega no prazo, a tentativa vira `errors.APITimeoutError` e
+  segue o retry/fallback de sempre, antes de qualquer texto sair. O prazo de um
+  fallback com valor próprio vence; sem ele, herda o do principal. Conta no circuit
+  breaker. No TS: `new LLM(p, m, { firstTokenTimeoutMs })` (1.12.0).
+
 ## [1.24.0] - 2026-12-14
 
 ### Adicionado

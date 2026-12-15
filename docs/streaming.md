@@ -50,6 +50,22 @@ stream falhar com erro transitório, a jangada tenta de novo (backoff) e, se
 preciso, cai para o próximo candidato — tudo antes de você receber qualquer
 conteúdo. Depois que o primeiro token sai, o stream segue até o fim.
 
+Provider que aceita a conexão e não manda nada também pode cair para o fallback:
+com `first_token_timeout=` (segundos), a tentativa vira `APITimeoutError` quando o
+primeiro pedaço não chega no prazo (1.25.0).
+
+```python
+from jangada_ai import LLM
+
+llm = LLM(
+    "openai", "gpt-4o-mini",
+    first_token_timeout=3,
+    fallbacks=[LLM("anthropic", "claude-haiku-4-5-20251001")],
+)
+for pedaco in llm.stream("Conte até 5."):
+    print(pedaco, end="", flush=True)
+```
+
 Veja [Retry e fallback](retry-fallback.md) para a política completa.
 
 ## Observações

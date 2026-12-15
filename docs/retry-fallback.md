@@ -43,6 +43,7 @@ LLM(
     fallbacks=[reserva],
     circuit_breaker=None,   # CircuitBreaker(...) ou True (veja abaixo)
     budget=None,            # Budget(...) ou número: teto de gasto (veja Custo e tokens)
+    first_token_timeout=None,  # segundos até o 1º pedaço do stream (veja abaixo)
 )
 ```
 
@@ -102,6 +103,50 @@ Como funciona:
 
 O estado vive na memória do processo. Em Lambda ou em vários workers, cada processo
 tem o seu.
+
+## Prazo para o primeiro token no stream (1.25.0)
+
+No streaming, retry e fallback só valem até o primeiro pedaço chegar. Se o provider
+aceita a conexão e fica parado sem mandar nada, o usuário fica olhando para a tela
+vazia até o timeout do SDK (que costuma ser de minutos). Com
+`first_token_timeout=` (segundos), a jangada desiste da tentativa quando o primeiro
+pedaço não chega no prazo e levanta `APITimeoutError`, que segue a política normal:
+repete no mesmo candidato (`backoff_on`) e depois cai para o fallback (`retry_on`).
+
+```python
+from jangada_ai import LLM
+from jangada_ai.errors import APITimeoutError
+
+llm = LLM(
+    "openai", "gpt-4o-mini",
+    max_retries=0,              # estourou: vai direto para o reserva
+    first_token_timeout=3,      # segundos até o 1º pedaço
+    fallbacks=[LLM("anthropic", "claude-haiku-4-5-20251001")],
+)
+
+try:
+    for pedaco in llm.stream("Explique em três frases o que é streaming de tokens."):
+        print(pedaco, end="", flush=True)
+    print()
+except APITimeoutError as e:
+    print("nenhum candidato respondeu a tempo:", e)
+```
+
+Como funciona:
+
+- Vale em `stream`, `astream`, `stream_complete` e `astream_complete`. O prazo conta
+  só até o **primeiro** pedaço (ou evento); depois dele o stream segue sem limite.
+- O prazo de um fallback com `first_token_timeout=` próprio vence; sem um próprio,
+  ele herda o do `LLM` principal.
+- O estouro conta como falha no [circuit breaker](#circuit-breaker-1230), então um
+  provider que trava sempre passa a ser pulado.
+- No async, a espera é cancelada e o stream do provider é fechado. No sync, a espera
+  roda numa thread daemon; ao estourar, a jangada larga aquele stream e segue para a
+  próxima tentativa (a thread termina quando o SDK desistir da conexão).
+- `complete`/`parse` não usam esse prazo. Para eles, configure o timeout do próprio
+  SDK no construtor (ex.: `LLM("openai", "gpt-4o-mini", timeout=20)`).
+- No TypeScript o parâmetro é `firstTokenTimeoutMs`, em milissegundos, e a
+  tentativa é abortada pelo `AbortSignal`.
 
 ## O que mudou na 1.9.0
 
