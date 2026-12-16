@@ -8,6 +8,17 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.26.0] - 2026-12-16
+
+### Adicionado
+- **Prazo entre pedaços do stream**: `LLM(..., chunk_timeout=10)` (segundos). Em
+  `stream`, `astream`, `stream_complete` e `astream_complete`, se depois do primeiro
+  pedaço o próximo não chega no prazo, o stream é encerrado com
+  `errors.APITimeoutError` para quem consome. Sem retry nem fallback (o texto já
+  saiu). Conta no circuit breaker. O prazo de um fallback com valor próprio vence;
+  sem ele, herda o do principal. Complementa o `first_token_timeout`. No TS:
+  `new LLM(p, m, { chunkTimeoutMs })` (1.13.0).
+
 ## [1.25.0] - 2026-12-15
 
 ### Adicionado
