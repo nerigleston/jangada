@@ -66,6 +66,22 @@ for pedaco in llm.stream("Conte até 5."):
     print(pedaco, end="", flush=True)
 ```
 
+Para o stream que começa e trava no meio, use `chunk_timeout=` (segundos máximos
+entre dois pedaços, 1.26.0). Ao estourar, o `APITimeoutError` vai para quem consome,
+sem fallback, porque o texto já saiu:
+
+```python
+from jangada_ai import LLM
+from jangada_ai.errors import APITimeoutError
+
+llm = LLM("openai", "gpt-4o-mini", first_token_timeout=3, chunk_timeout=10)
+try:
+    for pedaco in llm.stream("Conte até 50."):
+        print(pedaco, end="", flush=True)
+except APITimeoutError:
+    print("\n[o stream parou no meio]")
+```
+
 Veja [Retry e fallback](retry-fallback.md) para a política completa.
 
 ## Observações

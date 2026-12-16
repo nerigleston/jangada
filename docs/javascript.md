@@ -196,6 +196,25 @@ const comPrazo = new LLM("openai", "gpt-4o-mini", {
 for await (const pedaco of comPrazo.stream("Conte até 5.")) process.stdout.write(pedaco);
 ```
 
+Com `chunkTimeoutMs`, o stream que trava no meio (nenhum pedaço novo no prazo) é
+abortado e lança `APITimeoutError` para quem consome, sem fallback, porque o texto
+já saiu:
+
+```js
+import { APITimeoutError, LLM } from "jangada-ai";
+
+const vigiado = new LLM("openai", "gpt-4o-mini", {
+  firstTokenTimeoutMs: 3000,
+  chunkTimeoutMs: 10_000,
+});
+try {
+  for await (const pedaco of vigiado.stream("Conte até 50.")) process.stdout.write(pedaco);
+} catch (e) {
+  if (e instanceof APITimeoutError) console.log("\n[o stream parou no meio]");
+  else throw e;
+}
+```
+
 ## Vision e arquivos
 
 ```js

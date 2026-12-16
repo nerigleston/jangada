@@ -5,6 +5,7 @@ import asyncio
 import contextvars
 import itertools
 import logging
+import queue
 import random
 import threading
 import time
@@ -83,6 +84,67 @@ def _next_within(gen: Iterator[Any], timeout: float | None, cand: "LLM") -> Any:
     return out["value"]
 
 
+def _chunk_timeout_error(cand: "LLM", timeout: float) -> APITimeoutError:
+    err = APITimeoutError(
+        f"O stream parou: nenhum pedaço novo em {timeout:g}s (chunk_timeout) "
+        f"em {cand.provider_name}/{cand.model}.",
+        provider=cand.provider_name,
+    )
+    err.chunk_stall = True  # type: ignore[attr-defined] - distingue do timeout do SDK
+    return err
+
+
+_FIM = object()  # sentinela do fim do gerador em `_iter_within`
+
+
+def _iter_within(gen: Iterator[Any], timeout: float | None, cand: "LLM") -> Iterator[Any]:
+    """Itera o resto de `gen` com prazo entre pedaços. Sem prazo, devolve `gen`.
+    Com prazo, uma thread daemon (com o contexto copiado) puxa os pedaços para uma
+    fila; se nenhum chega em `timeout`, levanta `APITimeoutError`. Quem parar de
+    consumir (ou o estouro) sinaliza a thread, que fecha o gerador no próximo pedaço."""
+    if not timeout:
+        return gen
+    fila: queue.SimpleQueue[tuple[str, Any]] = queue.SimpleQueue()
+    parar = threading.Event()
+    ctx = contextvars.copy_context()
+
+    def puxa() -> None:
+        try:
+            for item in gen:
+                if parar.is_set():
+                    break
+                fila.put(("item", item))
+            else:
+                fila.put(("fim", _FIM))
+        except BaseException as e:  # noqa: BLE001 - repassado para a thread de quem chama
+            fila.put(("erro", e))
+        finally:
+            if parar.is_set():
+                try:
+                    gen.close()
+                except Exception:  # noqa: BLE001 - fechar é best-effort
+                    pass
+
+    threading.Thread(target=lambda: ctx.run(puxa), name="jangada-chunk", daemon=True).start()
+
+    def consome() -> Iterator[Any]:
+        try:
+            while True:
+                try:
+                    tipo, valor = fila.get(timeout=timeout)
+                except queue.Empty:
+                    raise _chunk_timeout_error(cand, timeout) from None
+                if tipo == "fim":
+                    return
+                if tipo == "erro":
+                    raise valor
+                yield valor
+        finally:
+            parar.set()
+
+    return consome()
+
+
 async def _anext_within(agen: AsyncIterator[Any], timeout: float | None, cand: "LLM") -> Any:
     """`await agen.__anext__()` com prazo; ao estourar cancela a espera (o que
     fecha o stream do provider) e levanta `APITimeoutError`."""
@@ -92,6 +154,22 @@ async def _anext_within(agen: AsyncIterator[Any], timeout: float | None, cand: "
         return await asyncio.wait_for(agen.__anext__(), timeout)
     except asyncio.TimeoutError:
         raise _first_timeout_error(cand, timeout) from None
+
+
+async def _aiter_within(agen: AsyncIterator[Any], timeout: float | None, cand: "LLM") -> AsyncIterator[Any]:
+    """Itera o resto de `agen` com prazo entre pedaços; ao estourar cancela a espera
+    (o que fecha o stream do provider) e levanta `APITimeoutError`."""
+    while True:
+        try:
+            if timeout:
+                item = await asyncio.wait_for(agen.__anext__(), timeout)
+            else:
+                item = await agen.__anext__()
+        except StopAsyncIteration:
+            return
+        except asyncio.TimeoutError:
+            raise _chunk_timeout_error(cand, timeout) from None  # type: ignore[arg-type]
+        yield item
 
 
 _INPUT_MAX = 20_000  # corta conteúdos enormes (docs extraídos) antes de enviar
@@ -249,6 +327,7 @@ class LLM:
         circuit_breaker: Any = None,
         budget: Any = None,
         first_token_timeout: float | None = None,
+        chunk_timeout: float | None = None,
         **client_kwargs: Any,
     ) -> None:
         self.provider_name = provider
@@ -295,6 +374,11 @@ class LLM:
         if first_token_timeout is not None and not first_token_timeout > 0:
             raise ValueError(f"first_token_timeout deve ser > 0 em segundos (recebi {first_token_timeout!r}).")
         self.first_token_timeout = first_token_timeout
+        # Prazo (s) entre pedaços do stream, depois do 1º. Estourou: APITimeoutError
+        # para quem consome (sem retry/fallback: o texto já saiu). Conta no breaker.
+        if chunk_timeout is not None and not chunk_timeout > 0:
+            raise ValueError(f"chunk_timeout deve ser > 0 em segundos (recebi {chunk_timeout!r}).")
+        self.chunk_timeout = chunk_timeout
         self._guard_key = next(_guard_keys)  # identidade no ContextVar de reentrância
         self.provider = get_provider(provider)(model=model, api_key=api_key, **client_kwargs)
 
@@ -355,6 +439,16 @@ class LLM:
     def _ftt(self, cand: "LLM") -> float | None:
         """first_token_timeout do candidato; sem um próprio, vale o deste LLM."""
         return getattr(cand, "first_token_timeout", None) or self.first_token_timeout
+
+    def _ct(self, cand: "LLM") -> float | None:
+        """chunk_timeout do candidato; sem um próprio, vale o deste LLM."""
+        return getattr(cand, "chunk_timeout", None) or getattr(self, "chunk_timeout", None)
+
+    def _chunk_stall(self, cand: "LLM", err: LLMError) -> None:
+        """Pedaço que não veio no meio do stream: registra no debug e no breaker."""
+        if getattr(err, "chunk_stall", False):
+            self.debug.error(err)
+            self._cb_fail(cand, err)
 
     # ----- circuit breaker (por candidato; o do candidato vence o deste LLM) -----
     def _cb_for(self, cand: "LLM"):
@@ -1003,9 +1097,13 @@ class LLM:
                     def chained(first=first, gen=gen, cand=cand, t0=t0):
                         chunks = [first]
                         yield first
-                        for token in gen:
-                            chunks.append(token)
-                            yield token
+                        try:
+                            for token in _iter_within(gen, self._ct(cand), cand):
+                                chunks.append(token)
+                                yield token
+                        except APITimeoutError as e:
+                            self._chunk_stall(cand, e)
+                            raise
                         self.debug.note("stream concluído")
                         self._report_stream(cand, "stream", chunks, messages, caps, t0)
                     return chained()
@@ -1056,9 +1154,13 @@ class LLM:
                     produced = True
                     chunks = [first]
                     yield first
-                    async for token in agen:
-                        chunks.append(token)
-                        yield token
+                    try:
+                        async for token in _aiter_within(agen, self._ct(cand), cand):
+                            chunks.append(token)
+                            yield token
+                    except APITimeoutError as e:
+                        self._chunk_stall(cand, e)
+                        raise
                     self.debug.note("stream concluído")
                     self._report_stream(cand, "astream", chunks, messages, caps, t0)
                     return
@@ -1139,12 +1241,14 @@ class LLM:
                     break
                 self._cb_ok(cand)
                 try:
-                    for ev in itertools.chain([first], gen):
+                    for ev in itertools.chain([first], _iter_within(gen, self._ct(cand), cand)):
                         if ev.type == "done" and ev.completion is not None:
                             ev = StreamEvent("done", completion=cand._stream_done(ev.completion, messages, caps, t0, started_at))
                             self._budget_add(ev.completion, bkey)
                         yield ev
                 except LLMError as e:  # depois do 1º evento não há retry: o texto já saiu
+                    if isinstance(e, APITimeoutError):
+                        self._chunk_stall(cand, e)
                     self._report_error(e, "stream_complete", messages, caps, t_start, started_at)
                     raise
                 return
@@ -1201,16 +1305,19 @@ class LLM:
                 self._cb_ok(cand)
                 try:
                     ev = first
+                    resto = _aiter_within(agen, self._ct(cand), cand)
                     while True:
                         if ev.type == "done" and ev.completion is not None:
                             ev = StreamEvent("done", completion=cand._stream_done(ev.completion, messages, caps, t0, started_at))
                             self._budget_add(ev.completion, bkey)
                         yield ev
                         try:
-                            ev = await agen.__anext__()
+                            ev = await resto.__anext__()
                         except StopAsyncIteration:
                             break
                 except LLMError as e:
+                    if isinstance(e, APITimeoutError):
+                        self._chunk_stall(cand, e)
                     self._report_error(e, "astream_complete", messages, caps, t_start, started_at)
                     raise
                 return

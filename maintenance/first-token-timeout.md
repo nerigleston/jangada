@@ -23,8 +23,8 @@ dispara fallback ([release notes](https://docs.litellm.ai/release_notes/v1.114.0
   Sem prazo, chama `next(gen)` direto (nenhuma thread).
 - `_anext_within(agen, timeout, cand)` (async): `asyncio.wait_for(agen.__anext__())`.
   O cancelamento entra no gerador do adapter e fecha o stream do SDK.
-- O prazo NÃO vale depois do 1º pedaço. Um "prazo entre pedaços" (chunk timeout)
-  seria outro parâmetro; depois do 1º pedaço não há fallback, então o ganho é menor.
+- O prazo NÃO vale depois do 1º pedaço. O prazo entre pedaços é o `chunk_timeout`
+  (1.26.0), documentado em `chunk-timeout.md`.
 
 Ao criar um runner novo de stream, troque o `next(...)`/`__anext__()` do 1º pedaço
 pelos helpers.
@@ -33,7 +33,8 @@ pelos helpers.
 
 `jangada-js/src/client.ts`: `LLMOptions.firstTokenTimeoutMs` (ms, como
 `backoffBaseMs`/`cooldownMs`) e `firstTokenDeadline(cand, signal)`. No TS a tentativa
-recebe `AbortSignal.any([signal do usuário, signal do prazo])`; ao estourar, o prazo
+recebe `AbortSignal.any([signal do usuário, signal do prazo])`. Desde a 1.13.0 o
+helper se chama `streamDeadline` e também serve o `chunkTimeoutMs`; ao estourar, o prazo
 rejeita primeiro com `APITimeoutError`, depois aborta o signal (o SDK fecha a
 conexão) e chama `it.return()` sem `await`. O abort do usuário continua subindo o
 `signal.reason` dele (o `toLLMError` só olha o signal do usuário).

@@ -44,6 +44,7 @@ LLM(
     circuit_breaker=None,   # CircuitBreaker(...) ou True (veja abaixo)
     budget=None,            # Budget(...) ou número: teto de gasto (veja Custo e tokens)
     first_token_timeout=None,  # segundos até o 1º pedaço do stream (veja abaixo)
+    chunk_timeout=None,     # segundos máximos entre pedaços do stream (veja abaixo)
 )
 ```
 
@@ -147,6 +148,54 @@ Como funciona:
   SDK no construtor (ex.: `LLM("openai", "gpt-4o-mini", timeout=20)`).
 - No TypeScript o parâmetro é `firstTokenTimeoutMs`, em milissegundos, e a
   tentativa é abortada pelo `AbortSignal`.
+
+## Prazo entre pedaços do stream (1.26.0)
+
+O `first_token_timeout` cobre o provider que não começa. O outro caso é o stream que
+começa e trava no meio: o modelo mandou metade da resposta e a conexão fica aberta
+sem mandar mais nada. Com `chunk_timeout=` (segundos), a jangada desiste quando o
+intervalo entre dois pedaços passa do prazo e levanta `APITimeoutError` para quem
+está consumindo o stream.
+
+```python
+from jangada_ai import LLM
+from jangada_ai.errors import APITimeoutError
+
+llm = LLM(
+    "openai", "gpt-4o-mini",
+    first_token_timeout=3,  # até o 1º pedaço: estourou, tenta o fallback
+    chunk_timeout=10,       # entre pedaços: estourou, avisa quem consome
+    fallbacks=[LLM("anthropic", "claude-haiku-4-5-20251001")],
+)
+
+texto = []
+try:
+    for pedaco in llm.stream("Escreva um parágrafo sobre jangadas do Ceará."):
+        texto.append(pedaco)
+        print(pedaco, end="", flush=True)
+    print()
+except APITimeoutError as e:
+    print("\n[stream parou no meio]", e)
+    print("recebido até aqui:", "".join(texto))
+```
+
+Como funciona:
+
+- Vale em `stream`, `astream`, `stream_complete` e `astream_complete`, a partir do
+  segundo pedaço (ou evento). O primeiro é coberto pelo `first_token_timeout`.
+- Não há retry nem fallback depois que o texto começou a sair: o erro vai direto
+  para quem consome, junto com o que já foi recebido. Em `stream_complete`, o evento
+  `done` não chega e a falha vai para a observabilidade como erro.
+- O estouro conta como falha no [circuit breaker](#circuit-breaker-1230), então o
+  provider que trava no meio passa a ser pulado nas próximas chamadas.
+- O prazo de um fallback com `chunk_timeout=` próprio vence; sem um próprio, ele
+  herda o do `LLM` principal.
+- No async, a espera é cancelada e o stream do provider é fechado. No sync, uma
+  thread daemon lê o stream do provider e passa os pedaços por uma fila; ao
+  estourar, ou quando você para de consumir, a thread é avisada e fecha o stream no
+  próximo pedaço.
+- No TypeScript o parâmetro é `chunkTimeoutMs`, em milissegundos, e o stream é
+  abortado pelo `AbortSignal`.
 
 ## O que mudou na 1.9.0
 
