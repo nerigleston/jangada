@@ -123,6 +123,64 @@ def _warn_budget(comp: Any, gasto: float, max_cost: float) -> None:
     )
 
 
+def _check_tool_timeout(tool_timeout: float | None) -> float | None:
+    if tool_timeout is not None and not tool_timeout > 0:
+        raise ValueError(f"tool_timeout precisa ser maior que zero (recebido: {tool_timeout!r}).")
+    return tool_timeout
+
+
+def _timeout_msg(nome: str, prazo: float) -> str:
+    return f"tool {nome} excedeu o prazo de {prazo:g}s (tool_timeout) e foi interrompida"
+
+
+class _ToolTimeout(Exception):
+    """Prazo da tool estourado (interno: vira tool_result de erro)."""
+
+
+def _call_with_deadline(fn: Callable[[], Any], prazo: float | None) -> Any:
+    """Roda `fn` (sync) com prazo. Sem prazo, roda direto na thread atual. Com
+    prazo, roda numa thread daemon e para de esperar quando o prazo estoura: a
+    thread NÃO é morta (Python não mata thread), então efeitos colaterais da tool
+    podem acontecer depois. Exceção da própria tool (inclusive `TimeoutError`) é
+    repassada como está, sem virar estouro de prazo."""
+    if prazo is None:
+        return fn()
+    import threading
+
+    caixa: dict[str, Any] = {}
+
+    def alvo() -> None:
+        try:
+            caixa["ok"] = fn()
+        except BaseException as e:  # noqa: BLE001 - repassado para quem chamou
+            caixa["erro"] = e
+
+    t = threading.Thread(target=alvo, name="jangada-tool", daemon=True)
+    t.start()
+    t.join(prazo)
+    if t.is_alive():
+        raise _ToolTimeout
+    if "erro" in caixa:
+        raise caixa["erro"]
+    return caixa.get("ok")
+
+
+async def _await_with_deadline(aw: Any, prazo: float | None) -> Any:
+    """Aguarda `aw` com prazo; no estouro cancela a tarefa e levanta `_ToolTimeout`.
+    Usa `asyncio.wait` (não `wait_for`) para não confundir um `TimeoutError`
+    levantado pela própria tool com o estouro do prazo."""
+    if prazo is None:
+        return await aw
+    import asyncio
+
+    tarefa = asyncio.ensure_future(aw)
+    feitas, _ = await asyncio.wait({tarefa}, timeout=prazo)
+    if not feitas:
+        tarefa.cancel()
+        raise _ToolTimeout
+    return tarefa.result()
+
+
 def _check_max_cost(max_cost: float | None) -> float | None:
     if max_cost is not None and max_cost < 0:
         raise ValueError(f"max_cost não pode ser negativo (recebido: {max_cost!r}).")
@@ -219,6 +277,13 @@ class Agent:
     (útil quando uma tool depende do resultado da outra). `None` mantém o padrão
     do provider. Veja `LLM.complete` para o suporte por provider.
 
+    `tool_timeout` (segundos) é o prazo de cada tool call (function tool ou MCP).
+    Estourou, o modelo recebe um tool_result de erro ("excedeu o prazo") e o loop
+    segue, como em qualquer erro de tool; o `tool_trace` registra `is_error=True`.
+    Tool async (e chamada MCP) é cancelada. Tool sync roda numa thread com prazo:
+    a lib para de esperar, mas a thread não é morta e termina sozinha (efeitos
+    colaterais podem acontecer depois). `None` (padrão) = sem prazo.
+
     `skills` recebe Agent Skills (pastas com `SKILL.md`, ou objetos `Skill`): o
     nome e a descrição de cada uma entram no system prompt, e o agente ganha a
     tool `load_skill`, que carrega as instruções completas (e os arquivos da
@@ -243,8 +308,10 @@ class Agent:
         max_cost: float | None = None,
         parallel_tool_calls: bool | None = None,
         skills: list[Any] | str | PathLike[str] | None = None,
+        tool_timeout: float | None = None,
     ) -> None:
         self.llm = llm
+        self.tool_timeout = _check_tool_timeout(tool_timeout)
         self.role = role
         self.goal = goal
         self.backstory = backstory
@@ -454,7 +521,8 @@ class Agent:
             result = call.result(f"tool desconhecida: {call.name}", is_error=True)
         else:
             try:
-                saida = fn(**coerce_args(fn, call.args))
+                args = coerce_args(fn, call.args)
+                saida = _call_with_deadline(lambda: fn(**args), self.tool_timeout)
                 if inspect.isawaitable(saida):  # tool async não roda no loop sync
                     if inspect.iscoroutine(saida):
                         saida.close()
@@ -467,6 +535,8 @@ class Agent:
                     result = call.result(
                         saida if isinstance(saida, (dict, list, tuple)) else str(saida)
                     )
+            except _ToolTimeout:
+                result = call.result(_timeout_msg(call.name, self.tool_timeout), is_error=True)  # type: ignore[arg-type]
             except Exception as e:  # erro vira tool_result p/ o modelo reagir
                 result = call.result(f"erro ao executar {call.name}: {e}", is_error=True)
         if self.on_tool_result is not None:
@@ -548,13 +618,26 @@ class Agent:
         if call.name in self._fns:
             try:
                 fn = self._fns[call.name]
-                saida = fn(**coerce_args(fn, call.args))
+                args = coerce_args(fn, call.args)
+                if self.tool_timeout is not None and not (
+                    inspect.iscoroutinefunction(fn)
+                    or inspect.iscoroutinefunction(getattr(fn, "__call__", None))
+                ):
+                    # tool sync com prazo: roda numa thread para não travar o loop
+                    import asyncio
+
+                    saida = await _await_with_deadline(
+                        asyncio.to_thread(fn, **args), self.tool_timeout)
+                else:
+                    saida = fn(**args)
                 if inspect.isawaitable(saida):  # tool async: aguarda a corrotina
-                    saida = await saida
+                    saida = await _await_with_deadline(saida, self.tool_timeout)
                 # dict/list viram JSON em call.result (não o repr do Python)
                 result = call.result(
                     saida if isinstance(saida, (dict, list, tuple)) else str(saida)
                 )
+            except _ToolTimeout:
+                result = call.result(_timeout_msg(call.name, self.tool_timeout), is_error=True)  # type: ignore[arg-type]
             except Exception as e:
                 result = call.result(f"erro ao executar {call.name}: {e}", is_error=True)
         elif self.mcp_client is not None and not self._mcp_permitida(call.name, mcp_names):
@@ -563,12 +646,15 @@ class Agent:
         elif self.mcp_client is not None:
             from .mcp import _attr, tool_result_text
             try:
-                res = await self.mcp_client.call_tool(call.name, call.args)
+                res = await _await_with_deadline(
+                    self.mcp_client.call_tool(call.name, call.args), self.tool_timeout)
                 # isError=True é uma chamada MCP bem-sucedida que a tool
                 # reportou como falha — sem isso o modelo não sabe que deu erro.
                 # mcp 1.x usa `isError`; o 2.x, `is_error`.
                 result = call.result(tool_result_text(res),
                                      is_error=bool(_attr(res, "isError", "is_error", default=False)))
+            except _ToolTimeout:
+                result = call.result(_timeout_msg(call.name, self.tool_timeout), is_error=True)  # type: ignore[arg-type]
             except Exception as e:
                 result = call.result(f"erro na tool MCP {call.name}: {e}", is_error=True)
         else:

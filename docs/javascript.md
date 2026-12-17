@@ -249,6 +249,14 @@ import { loadSkills } from "jangada-ai/node";
 const fiscal = new Agent(llm, { role: "Assistente fiscal", skills: await loadSkills("./skills") });
 ```
 
+Com `toolTimeoutMs`, cada tool call tem prazo (em ms). Estourou, o modelo recebe
+um tool_result de erro e o loop segue; a tool recebe `ctx.signal`, abortado no
+estouro (veja [Agentes](agents.md#prazo-por-tool-tool_timeout)):
+
+```js
+const atendenteComPrazo = new Agent(llm, { role: "Atendente", tools: [clima], toolTimeoutMs: 5000 });
+```
+
 `Flow` e `Graph` também existem. No `Graph`, a ligação entre nós é `connect()`
 (no Python é `then()`, que em JS tornaria o objeto "thenable").
 

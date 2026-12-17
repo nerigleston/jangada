@@ -255,6 +255,51 @@ está em [Tools](tools.md#uma-tool-call-por-vez-parallel_tool_calls); no Gemini,
 Bedrock e Ollama o parâmetro é descartado. O `run_agent` do MCP aceita o mesmo
 parâmetro.
 
+## Prazo por tool (`tool_timeout`)
+
+`tool_timeout` (em segundos) limita quanto tempo cada tool call pode levar. Se a
+tool não termina no prazo, o modelo recebe um tool_result de erro ("excedeu o
+prazo") e o loop segue, como acontece com qualquer erro de tool: o modelo pode
+tentar outro caminho ou responder com o que já tem. Vale para function tools e
+tools de MCP, em `run`, `arun` e `astream`.
+
+```python
+import time
+
+from jangada_ai import LLM, Agent
+
+def consultar_estoque(sku: str) -> str:
+    "Consulta o estoque de um produto no ERP."
+    time.sleep(30)  # ERP fora do ar: a chamada fica pendurada
+    return "12 unidades"
+
+agente = Agent(
+    LLM("openai", "gpt-4o-mini"),
+    role="Atendente",
+    tools=[consultar_estoque],
+    tool_timeout=5,          # cada tool call tem até 5 segundos
+)
+
+res = agente.run("Tem o SKU A-100 em estoque?")
+for passo in res.tool_trace:
+    print(passo["call"].name, passo["is_error"], passo["result"])
+# consultar_estoque True tool consultar_estoque excedeu o prazo de 5s (tool_timeout) e foi interrompida
+print(res.text)
+```
+
+- Tool async e chamada MCP são **canceladas** no estouro.
+- Tool sync roda numa thread com prazo: a lib para de esperar, mas o Python não
+  mata a thread, então ela termina sozinha e efeitos colaterais (gravar no banco,
+  enviar e-mail) podem acontecer depois que o modelo já recebeu o erro. Para tool
+  que altera dados, prefira prazo no próprio cliente HTTP/banco.
+- Um `TimeoutError` levantado pela própria tool continua sendo um erro comum
+  (`erro ao executar ...`), não um estouro de prazo.
+- `on_tool_result` e o `tool_trace` recebem o erro (`is_error=True`).
+- `None` (padrão) mantém o comportamento sem prazo. Valor zero ou negativo levanta
+  `ValueError`.
+- No TypeScript o parâmetro é `toolTimeoutMs`, em milissegundos, e a tool recebe
+  `ctx.signal`, abortado no estouro.
+
 ## Agent Skills (`skills=`)
 
 `skills=` dá ao agente pastas no formato [Agent Skills](https://agentskills.io/specification)
