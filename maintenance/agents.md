@@ -124,3 +124,10 @@ O que conferir ao atualizar:
   sandbox (item 17 do `tendencias.md`).
 - **TS**: núcleo sem disco (`Skill.fromMarkdown` + `files`); leitura de pasta em
   `jangada-ai/node` (`loadSkills`, `skillFromDir`).
+
+## Prazo por tool call (`tool_timeout`, 1.27.0)
+
+`Agent(tool_timeout=)` (segundos) põe prazo em cada tool call (function e MCP);
+estouro vira tool_result de erro e o loop segue. Detalhes de implementação e
+paridade TS em [tool-timeout.md](tool-timeout.md). O `Squad` copia o agente com
+`copy.copy`, então o prazo vai junto.

@@ -8,6 +8,16 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.27.0] - 2026-12-17
+
+### Adicionado
+- **Prazo por tool call no Agent**: `Agent(..., tool_timeout=5)` (segundos). Se uma
+  tool (function ou MCP) não termina no prazo, o modelo recebe um tool_result de
+  erro ("excedeu o prazo") e o loop segue. Tool async e chamada MCP são canceladas;
+  tool sync roda numa thread com prazo (a thread não é morta). Um `TimeoutError` da
+  própria tool continua sendo erro comum. Vale em `run`, `arun` e `astream`. No TS:
+  `new Agent(llm, { toolTimeoutMs })`, com `ctx.signal` abortado no estouro (1.14.0).
+
 ## [1.26.0] - 2026-12-16
 
 ### Adicionado
