@@ -257,6 +257,20 @@ estouro (veja [Agentes](agents.md#prazo-por-tool-tool_timeout)):
 const atendenteComPrazo = new Agent(llm, { role: "Atendente", tools: [clima], toolTimeoutMs: 5000 });
 ```
 
+Uma tool pode ter prazo próprio com `timeoutMs`, que vence o `toolTimeoutMs` do
+agente (veja [Agentes](agents.md#prazo-próprio-de-uma-tool-to_toolfn-timeout)):
+
+```js
+const relatorio = tool({
+  name: "gerar_relatorio",
+  description: "Gera o relatório de vendas do mês.",
+  parameters: z.object({ mes: z.string() }),
+  execute: async ({ mes }) => `relatório de ${mes}: 1.240 pedidos`,
+  timeoutMs: 60_000,
+});
+const comPrazos = new Agent(llm, { tools: [clima, relatorio], toolTimeoutMs: 5000 });
+```
+
 `Flow` e `Graph` também existem. No `Graph`, a ligação entre nós é `connect()`
 (no Python é `then()`, que em JS tornaria o objeto "thenable").
 

@@ -300,6 +300,56 @@ print(res.text)
 - No TypeScript o parâmetro é `toolTimeoutMs`, em milissegundos, e a tool recebe
   `ctx.signal`, abortado no estouro.
 
+### Prazo próprio de uma tool (`to_tool(fn, timeout=...)`)
+
+Quando uma tool precisa de prazo diferente das outras (um relatório pesado, uma
+consulta que deveria ser instantânea), dê a ela o próprio prazo com
+`to_tool(fn, timeout=...)`, em segundos. Ele vence o `tool_timeout` do agente,
+para mais ou para menos; as tools sem prazo próprio seguem com o do agente.
+
+```python
+import time
+
+from jangada_ai import LLM, Agent
+from jangada_ai.tools import to_tool
+
+def consultar_estoque(sku: str) -> str:
+    "Consulta o estoque de um produto no ERP."
+    time.sleep(30)  # ERP fora do ar: a chamada fica pendurada
+    return "12 unidades"
+
+def gerar_relatorio(mes: str) -> str:
+    "Gera o relatório de vendas do mês (demora cerca de 40 segundos)."
+    return f"relatório de {mes}: 1.240 pedidos"
+
+agente = Agent(
+    LLM("openai", "gpt-4o-mini"),
+    role="Atendente",
+    tools=[
+        consultar_estoque,                          # usa o tool_timeout (5s)
+        to_tool(gerar_relatorio, timeout=60),       # prazo próprio: 60s
+    ],
+    tool_timeout=5,
+)
+
+res = agente.run("Tem o SKU A-100 em estoque?")
+for passo in res.tool_trace:
+    print(passo["call"].name, passo["is_error"], passo["result"])
+# consultar_estoque True tool consultar_estoque excedeu o prazo de 5s (tool_timeout) e foi interrompida
+```
+
+- A mensagem de erro diz de onde veio o prazo: `(tool_timeout)` ou
+  `(timeout da tool)`.
+- `to_tool(fn, timeout=...)` combina com `strict=` e `input_examples=`. Num dict,
+  use a chave `"timeout"`. Zero, negativo ou não número levanta `ValueError`;
+  numa tool nativa (`web_search()`...), `TypeError`.
+- O prazo próprio só vale para function tools. Tools de MCP usam o `tool_timeout`.
+- O `Agent` executa um `Tool` pronto (de `to_tool`, ou de `prebuilt`) pela sua
+  `func`. Um `Tool` sem `func` aparece para o modelo, mas a chamada volta como
+  erro ("não tem função para executar").
+- No TypeScript: `tool({ ..., timeoutMs: 60_000 })` ou
+  `toTool(spec, { timeoutMs: 60_000 })`, em milissegundos.
+
 ## Agent Skills (`skills=`)
 
 `skills=` dá ao agente pastas no formato [Agent Skills](https://agentskills.io/specification)

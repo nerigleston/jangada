@@ -47,6 +47,9 @@ class Tool:
     # Anthropic recebe no campo nativo `input_examples`; nos demais providers os
     # exemplos entram no fim da descrição (ver `description_with_examples`).
     input_examples: list[dict[str, Any]] | None = None
+    # prazo (segundos) de cada chamada desta tool quando o `Agent` a executa.
+    # Vence o `tool_timeout` do Agent. None = usa o do Agent. Não vai ao provider.
+    timeout: float | None = None
 
 
 # `X | None` (PEP 604) tem origin `types.UnionType` no Python 3.10–3.13 (só no
@@ -187,7 +190,8 @@ def _schema_from_callable(fn: Callable[..., Any]) -> Tool:
 
 
 def to_tool(spec: Any, *, strict: bool | None = None,
-            input_examples: list[dict[str, Any]] | None = None) -> Tool:
+            input_examples: list[dict[str, Any]] | None = None,
+            timeout: float | None = None) -> Tool:
     """Normaliza um spec de ferramenta (callable / Pydantic / dict / Tool) em `Tool`.
 
     `strict=True` liga o strict tool use (args sempre válidos no schema) nos
@@ -197,13 +201,18 @@ def to_tool(spec: Any, *, strict: bool | None = None,
     um dict que precisa seguir o schema). Num dict, a chave `"input_examples"`
     faz o mesmo.
 
+    `timeout=` (segundos) é o prazo de cada chamada desta tool quando o `Agent`
+    a executa; vence o `tool_timeout` do Agent. Num dict, a chave `"timeout"`
+    faz o mesmo.
+
     Uma tool NATIVA do provider (`NativeTool`, de `web_search()` etc.) passa
     intacta — ela não vira function; quem a traduz é o adapter."""
-    if strict is not None or input_examples is not None:
+    if strict is not None or input_examples is not None or timeout is not None:
         from .native_tools import NativeTool
 
         if isinstance(spec, NativeTool):
-            opcao = "strict=" if strict is not None else "input_examples="
+            opcao = ("strict=" if strict is not None
+                     else "input_examples=" if input_examples is not None else "timeout=")
             raise TypeError(f"{opcao} só vale para function tools, não para tools nativas.")
         base = to_tool(spec)
         mudancas: dict[str, Any] = {}
@@ -211,6 +220,8 @@ def to_tool(spec: Any, *, strict: bool | None = None,
             mudancas["strict"] = strict
         if input_examples is not None:
             mudancas["input_examples"] = _check_examples(input_examples, base.name)
+        if timeout is not None:
+            mudancas["timeout"] = check_timeout(timeout, base.name)
         return dataclasses.replace(base, **mudancas)
     if isinstance(spec, Tool):
         return spec
@@ -234,10 +245,21 @@ def to_tool(spec: Any, *, strict: bool | None = None,
             strict=spec.get("strict"),
             input_examples=(_check_examples(spec["input_examples"], spec["name"])
                             if spec.get("input_examples") is not None else None),
+            timeout=(check_timeout(spec["timeout"], spec["name"])
+                     if spec.get("timeout") is not None else None),
         )
     if callable(spec):
         return _schema_from_callable(spec)
     raise TypeError(f"Spec de ferramenta inválido: {type(spec)!r}")
+
+
+def check_timeout(timeout: Any, name: str) -> float:
+    """Valida o `timeout` (segundos) de uma tool: número maior que zero."""
+    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not timeout > 0:
+        raise ValueError(
+            f"timeout da tool {name!r} precisa ser um número maior que zero "
+            f"(recebido: {timeout!r}).")
+    return timeout
 
 
 def _check_examples(examples: Any, name: str) -> list[dict[str, Any]]:
