@@ -8,6 +8,20 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.28.0] - 2026-12-18
+
+### Adicionado
+- **Prazo próprio por tool**: `to_tool(fn, timeout=60)` (segundos) dá a uma tool um
+  prazo que vence o `tool_timeout` do `Agent`, para mais ou para menos. A mensagem
+  de erro diz de onde veio o prazo (`tool_timeout` ou `timeout da tool`). Num dict,
+  chave `"timeout"`. No TS: `tool({ timeoutMs })` e `toTool(spec, { timeoutMs })` (1.15.0).
+
+### Corrigido
+- O `Agent` agora executa um `Tool` pronto pela `func`. Antes,
+  `Agent(tools=[to_tool(f, strict=True)])` e `Agent(tools=[tavily_search()])`
+  devolviam "'Tool' object is not callable" ao modelo. Um `Tool` sem `func` volta
+  como tool_result de erro com mensagem clara.
+
 ## [1.27.0] - 2026-12-17
 
 ### Adicionado

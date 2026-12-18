@@ -131,3 +131,11 @@ O que conferir ao atualizar:
 estouro vira tool_result de erro e o loop segue. Detalhes de implementação e
 paridade TS em [tool-timeout.md](tool-timeout.md). O `Squad` copia o agente com
 `copy.copy`, então o prazo vai junto.
+
+## Prazo por tool e `Tool` pronto no Agent (1.28.0)
+
+`to_tool(fn, timeout=)` grava `Tool.timeout`; o `Agent` guarda em `_timeouts` e o
+`_prazo(nome)` escolhe esse antes do `tool_timeout`. Na mesma versão o `Agent`
+passou a executar um `Tool` pronto pela `func` (antes, `Agent(tools=[to_tool(f,
+strict=True)])` e `Agent(tools=[tavily_search()])` falhavam com "'Tool' object is
+not callable"). Detalhes em [tool-timeout.md](tool-timeout.md).

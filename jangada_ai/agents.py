@@ -25,7 +25,7 @@ from os import PathLike
 from typing import Any, Callable
 
 from .message import Message
-from .tools import coerce_args, to_tool
+from .tools import Tool, coerce_args, to_tool
 
 _log = logging.getLogger("jangada_ai")
 
@@ -129,8 +129,8 @@ def _check_tool_timeout(tool_timeout: float | None) -> float | None:
     return tool_timeout
 
 
-def _timeout_msg(nome: str, prazo: float) -> str:
-    return f"tool {nome} excedeu o prazo de {prazo:g}s (tool_timeout) e foi interrompida"
+def _timeout_msg(nome: str, prazo: float, origem: str = "tool_timeout") -> str:
+    return f"tool {nome} excedeu o prazo de {prazo:g}s ({origem}) e foi interrompida"
 
 
 class _ToolTimeout(Exception):
@@ -282,7 +282,9 @@ class Agent:
     segue, como em qualquer erro de tool; o `tool_trace` registra `is_error=True`.
     Tool async (e chamada MCP) é cancelada. Tool sync roda numa thread com prazo:
     a lib para de esperar, mas a thread não é morta e termina sozinha (efeitos
-    colaterais podem acontecer depois). `None` (padrão) = sem prazo.
+    colaterais podem acontecer depois). `None` (padrão) = sem prazo. Uma tool
+    com prazo próprio (`to_tool(fn, timeout=...)`) usa o dela, que vence o
+    `tool_timeout`; o prazo próprio não vale para tools MCP.
 
     `skills` recebe Agent Skills (pastas com `SKILL.md`, ou objetos `Skill`): o
     nome e a descrição de cada uma entram no system prompt, e o agente ganha a
@@ -341,11 +343,29 @@ class Agent:
 
             self.skills = load_skills(*([skills] if isinstance(skills, (str, PathLike)) else skills))
             funcs = [*funcs, skill_tool(self.skills)]
-        # function tools: guarda o schema (Tool) e o callable por nome
+        # function tools: guarda o schema (Tool) e o callable por nome. Um `Tool`
+        # pronto (to_tool(fn, strict=True), prebuilt) roda pela sua `func`; sem
+        # `func`, o modelo a vê, mas a chamada volta como erro.
         self._tools = [to_tool(t) for t in funcs]
-        self._fns: dict[str, Callable[..., Any]] = {
-            t.name: fn for t, fn in zip(self._tools, funcs)
+        self._fns: dict[str, Callable[..., Any]] = {}
+        for t, fn in zip(self._tools, funcs):
+            alvo = t.func if isinstance(fn, Tool) else fn
+            if alvo is not None:
+                self._fns[t.name] = alvo
+        # prazo próprio por tool (to_tool(fn, timeout=...)): vence o tool_timeout
+        self._timeouts: dict[str, float] = {
+            t.name: t.timeout for t in self._tools if t.timeout is not None
         }
+
+    def _prazo(self, nome: str) -> tuple[float | None, str]:
+        """Prazo de uma function tool e de onde ele veio (para a mensagem de erro)."""
+        if nome in self._timeouts:
+            return self._timeouts[nome], "timeout da tool"
+        return self.tool_timeout, "tool_timeout"
+
+    def _sem_func(self, call: Any) -> Any:
+        return call.result(
+            f"tool {call.name} não tem função para executar (Tool sem func)", is_error=True)
 
     # --- prompts ---
     def _tool_opts(self) -> dict[str, Any]:
@@ -517,12 +537,14 @@ class Agent:
                     self.on_tool_result(call, result)
                 return result
         fn = self._fns.get(call.name)
+        prazo, origem = self._prazo(call.name)
         if fn is None:
-            result = call.result(f"tool desconhecida: {call.name}", is_error=True)
+            result = (self._sem_func(call) if any(t.name == call.name for t in self._tools)
+                      else call.result(f"tool desconhecida: {call.name}", is_error=True))
         else:
             try:
                 args = coerce_args(fn, call.args)
-                saida = _call_with_deadline(lambda: fn(**args), self.tool_timeout)
+                saida = _call_with_deadline(lambda: fn(**args), prazo)
                 if inspect.isawaitable(saida):  # tool async não roda no loop sync
                     if inspect.iscoroutine(saida):
                         saida.close()
@@ -536,7 +558,7 @@ class Agent:
                         saida if isinstance(saida, (dict, list, tuple)) else str(saida)
                     )
             except _ToolTimeout:
-                result = call.result(_timeout_msg(call.name, self.tool_timeout), is_error=True)  # type: ignore[arg-type]
+                result = call.result(_timeout_msg(call.name, prazo, origem), is_error=True)  # type: ignore[arg-type]
             except Exception as e:  # erro vira tool_result p/ o modelo reagir
                 result = call.result(f"erro ao executar {call.name}: {e}", is_error=True)
         if self.on_tool_result is not None:
@@ -616,10 +638,11 @@ class Agent:
                     await _maybe_await(self.on_tool_result, call, result)
                 return result
         if call.name in self._fns:
+            prazo, origem = self._prazo(call.name)
             try:
                 fn = self._fns[call.name]
                 args = coerce_args(fn, call.args)
-                if self.tool_timeout is not None and not (
+                if prazo is not None and not (
                     inspect.iscoroutinefunction(fn)
                     or inspect.iscoroutinefunction(getattr(fn, "__call__", None))
                 ):
@@ -627,19 +650,21 @@ class Agent:
                     import asyncio
 
                     saida = await _await_with_deadline(
-                        asyncio.to_thread(fn, **args), self.tool_timeout)
+                        asyncio.to_thread(fn, **args), prazo)
                 else:
                     saida = fn(**args)
                 if inspect.isawaitable(saida):  # tool async: aguarda a corrotina
-                    saida = await _await_with_deadline(saida, self.tool_timeout)
+                    saida = await _await_with_deadline(saida, prazo)
                 # dict/list viram JSON em call.result (não o repr do Python)
                 result = call.result(
                     saida if isinstance(saida, (dict, list, tuple)) else str(saida)
                 )
             except _ToolTimeout:
-                result = call.result(_timeout_msg(call.name, self.tool_timeout), is_error=True)  # type: ignore[arg-type]
+                result = call.result(_timeout_msg(call.name, prazo, origem), is_error=True)  # type: ignore[arg-type]
             except Exception as e:
                 result = call.result(f"erro ao executar {call.name}: {e}", is_error=True)
+        elif any(t.name == call.name for t in self._tools):
+            result = self._sem_func(call)
         elif self.mcp_client is not None and not self._mcp_permitida(call.name, mcp_names):
             result = call.result(
                 f"tool MCP não permitida: {call.name} (fora das tools oferecidas)", is_error=True)
