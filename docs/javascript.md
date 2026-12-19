@@ -271,6 +271,17 @@ const relatorio = tool({
 const comPrazos = new Agent(llm, { tools: [clima, relatorio], toolTimeoutMs: 5000 });
 ```
 
+Com `runTimeoutMs`, a execução inteira (chamadas ao modelo e tool calls) tem prazo.
+Estourou, o agente aborta o que está em andamento e devolve o que já tem com
+`stoppedByTimeout: true`; `result.messages` pode voltar como `history` para retomar
+(veja [Agentes](agents.md#prazo-da-execução-inteira-run_timeout)):
+
+```js
+const rapido = new Agent(llm, { tools: [clima], toolTimeoutMs: 20_000, runTimeoutMs: 25_000 });
+const r = await rapido.run("Como está o tempo em Recife?");
+if (r.stoppedByTimeout) console.log("parou no prazo:", r.toolTrace);
+```
+
 `Flow` e `Graph` também existem. No `Graph`, a ligação entre nós é `connect()`
 (no Python é `then()`, que em JS tornaria o objeto "thenable").
 

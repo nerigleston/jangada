@@ -37,4 +37,5 @@ modelos, headers beta e preços mudam com frequência).
 - [first-token-timeout.md](first-token-timeout.md): prazo para o 1º pedaço do stream
 - [chunk-timeout.md](chunk-timeout.md): prazo entre pedaços do stream
 - [tool-timeout.md](tool-timeout.md): prazo por tool call no Agent (`tool_timeout`) e por tool (`to_tool(fn, timeout=)`)
+- [run-timeout.md](run-timeout.md): prazo da execução inteira no Agent (`run_timeout`)
 - [budget.md](budget.md): teto de gasto por janela/usuário (`Budget`)

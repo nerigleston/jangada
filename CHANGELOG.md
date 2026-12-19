@@ -8,6 +8,17 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.29.0] - 2026-12-19
+
+### Adicionado
+- **Prazo da execução inteira no Agent**: `Agent(..., run_timeout=25)` (segundos)
+  limita chamadas ao modelo e tool calls de `run`/`arun`/`astream`. Estourou, o
+  agente para e devolve o que já tem com `AgentResult.stopped_by_timeout=True`. No
+  async, a chamada ao modelo e a tool em andamento são canceladas; as tool calls
+  que faltavam recebem tool_result de erro, então `res.messages` pode voltar como
+  `history=` para retomar. No `astream` sem tools, o stream é cortado no meio. No
+  TS: `new Agent(llm, { runTimeoutMs })` e `stoppedByTimeout` (1.16.0).
+
 ## [1.28.0] - 2026-12-18
 
 ### Adicionado
