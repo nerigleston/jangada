@@ -181,6 +181,81 @@ async def _await_with_deadline(aw: Any, prazo: float | None) -> Any:
     return tarefa.result()
 
 
+def _check_run_timeout(run_timeout: float | None) -> float | None:
+    if run_timeout is not None and not run_timeout > 0:
+        raise ValueError(f"run_timeout precisa ser maior que zero (recebido: {run_timeout!r}).")
+    return run_timeout
+
+
+class _RunTimeout(Exception):
+    """Prazo da execução inteira (`run_timeout`) estourado (interno)."""
+
+
+def _fim(run_timeout: float | None) -> float | None:
+    """Instante (monotonic) em que a execução precisa parar; None = sem prazo."""
+    if run_timeout is None:
+        return None
+    import time
+
+    return time.monotonic() + run_timeout
+
+
+def _restante(fim: float | None) -> float | None:
+    if fim is None:
+        return None
+    import time
+
+    return fim - time.monotonic()
+
+
+def _esgotou(fim: float | None) -> bool:
+    resta = _restante(fim)
+    return resta is not None and resta <= 0
+
+
+def _sync_until(fn: Callable[[], Any], fim: float | None) -> Any:
+    """Roda `fn` (sync) até o fim da execução; estourou, levanta `_RunTimeout`.
+    Com prazo, `fn` roda numa thread que não é morta (como no `tool_timeout`)."""
+    if fim is None:
+        return fn()
+    resta = _restante(fim)
+    if resta is None or resta <= 0:
+        raise _RunTimeout
+    try:
+        return _call_with_deadline(fn, resta)
+    except _ToolTimeout:
+        raise _RunTimeout from None
+
+
+async def _async_until(aw: Any, fim: float | None) -> Any:
+    """Aguarda `aw` até o fim da execução; estourou, cancela e levanta `_RunTimeout`."""
+    if fim is None:
+        return await aw
+    resta = _restante(fim)
+    if resta is None or resta <= 0:
+        if inspect.iscoroutine(aw):
+            aw.close()
+        raise _RunTimeout
+    try:
+        return await _await_with_deadline(aw, resta)
+    except _ToolTimeout:
+        raise _RunTimeout from None
+
+
+def _warn_run_timeout(run_timeout: float) -> None:
+    warnings.warn(
+        f"agente atingiu run_timeout={run_timeout:g}s antes da resposta final; a "
+        "resposta devolvida não é a final do modelo. Aumente run_timeout ou retome "
+        "com history=result.messages.",
+        stacklevel=3,
+    )
+
+
+def _sem_prazo_msg(nome: str, run_timeout: float, interrompida: bool) -> str:
+    acao = "foi interrompida" if interrompida else "não foi executada"
+    return f"tool {nome} {acao}: o prazo da execução de {run_timeout:g}s (run_timeout) acabou"
+
+
 def _check_max_cost(max_cost: float | None) -> float | None:
     if max_cost is not None and max_cost < 0:
         raise ValueError(f"max_cost não pode ser negativo (recebido: {max_cost!r}).")
@@ -207,6 +282,10 @@ class AgentResult:
     # pendentes (as tools pedidas não foram executadas). Como em
     # `stopped_by_limit`, `text` NÃO é a resposta final do modelo.
     stopped_by_budget: bool = False
+    # True quando a execução parou por bater em `run_timeout` antes da resposta
+    # final. `text` NÃO é a resposta final; `messages` termina num ponto válido
+    # para retomar (tool calls sem resultado recebem um tool_result de erro).
+    stopped_by_timeout: bool = False
     # {"call", "result", "is_error"} de TODAS as tool calls do turno (function
     # tools e MCP), na ordem — útil para observabilidade/auditoria.
     tool_trace: list[dict] = field(default_factory=list)
@@ -286,6 +365,16 @@ class Agent:
     com prazo próprio (`to_tool(fn, timeout=...)`) usa o dela, que vence o
     `tool_timeout`; o prazo próprio não vale para tools MCP.
 
+    `run_timeout` (segundos) é o prazo da execução inteira (`run`/`arun`/`astream`):
+    chamadas ao modelo e tool calls. Estourou, o agente para e devolve o que já
+    tem com `stopped_by_timeout=True`: a chamada ao modelo em andamento é
+    descartada (no async é cancelada; no sync roda numa thread que não é morta, e
+    o custo dela não entra na conta), a tool em andamento é interrompida como no
+    `tool_timeout` e as tool calls que faltavam recebem um tool_result de erro, de
+    modo que `result.messages` pode voltar como `history=` para retomar. O que
+    venceu primeiro vale: o prazo da tool vira erro de tool e o loop segue; o da
+    execução encerra o loop. `None` (padrão) = sem prazo.
+
     `skills` recebe Agent Skills (pastas com `SKILL.md`, ou objetos `Skill`): o
     nome e a descrição de cada uma entram no system prompt, e o agente ganha a
     tool `load_skill`, que carrega as instruções completas (e os arquivos da
@@ -311,9 +400,11 @@ class Agent:
         parallel_tool_calls: bool | None = None,
         skills: list[Any] | str | PathLike[str] | None = None,
         tool_timeout: float | None = None,
+        run_timeout: float | None = None,
     ) -> None:
         self.llm = llm
         self.tool_timeout = _check_tool_timeout(tool_timeout)
+        self.run_timeout = _check_run_timeout(run_timeout)
         self.role = role
         self.goal = goal
         self.backstory = backstory
@@ -362,6 +453,47 @@ class Agent:
         if nome in self._timeouts:
             return self._timeouts[nome], "timeout da tool"
         return self.tool_timeout, "tool_timeout"
+
+    def _sem_prazo(self, call: Any, interrompida: bool) -> Any:
+        return call.result(
+            _sem_prazo_msg(call.name, self.run_timeout, interrompida), is_error=True)  # type: ignore[arg-type]
+
+    def _tools_sync(self, calls: list[Any], fim: float | None, trace: list[dict]) -> tuple[list[Any], bool]:
+        """Executa as tool calls de um passo até o fim da execução. Devolve os
+        resultados (um por call, sempre) e se o prazo da execução acabou."""
+        results: list[Any] = []
+        acabou = False
+        for c in calls:
+            acabou = acabou or _esgotou(fim)
+            if acabou:
+                r = self._sem_prazo(c, False)
+            else:
+                try:
+                    r = _sync_until(lambda c=c: self._exec_sync(c), fim)
+                except _RunTimeout:
+                    acabou = True
+                    r = self._sem_prazo(c, True)
+            trace.append({"call": c, "result": r.content, "is_error": r.is_error})
+            results.append(r)
+        return results, acabou
+
+    async def _tools_async(self, calls: list[Any], fim: float | None, trace: list[dict],
+                           mcp_names: set[str] | None) -> tuple[list[Any], bool]:
+        results: list[Any] = []
+        acabou = False
+        for c in calls:
+            acabou = acabou or _esgotou(fim)
+            if acabou:
+                r = self._sem_prazo(c, False)
+            else:
+                try:
+                    r = await _async_until(self._exec_async(c, mcp_names), fim)
+                except _RunTimeout:
+                    acabou = True
+                    r = self._sem_prazo(c, True)
+            trace.append({"call": c, "result": r.content, "is_error": r.is_error})
+            results.append(r)
+        return results, acabou
 
     def _sem_func(self, call: Any) -> Any:
         return call.result(
@@ -492,11 +624,17 @@ class Agent:
         trace: list[dict] = []
         comp = None
         por_orcamento = False
+        por_prazo = False
+        fim = _fim(self.run_timeout)
         i = 0
         for i in range(1, self.max_iterations + 1):
-            comp = self.llm.complete(None, history=history, system=self.system_prompt(),
-                                     tools=(self._tools + self._native) or None,
-                                     **self._tool_opts())
+            try:
+                comp = _sync_until(lambda: self.llm.complete(
+                    None, history=history, system=self.system_prompt(),
+                    tools=(self._tools + self._native) or None, **self._tool_opts()), fim)
+            except _RunTimeout:
+                por_prazo = True
+                break
             if comp.cost is None:
                 cost_known = False
             cost += comp.cost or 0.0
@@ -509,20 +647,22 @@ class Agent:
                 _warn_budget(comp, cost, self.max_cost)  # type: ignore[arg-type]
                 break
             history.append(comp.assistant_message())
-            results = []
-            for c in comp.tool_calls:
-                r = self._exec_sync(c)
-                trace.append({"call": c, "result": r.content, "is_error": r.is_error})
-                results.append(r)
+            results, por_prazo = self._tools_sync(comp.tool_calls, fim, trace)
             history.append(Message.tool_results(*results))
+            if por_prazo:
+                break
         else:
             comp = _warn_limit(comp, self.max_iterations)
+        if por_prazo:
+            _warn_run_timeout(self.run_timeout)  # type: ignore[arg-type]
         texto = comp.text if comp else ""
-        self._remember(task, texto, final=not (comp and comp.tool_calls))
+        self._remember(task, texto, final=not (por_prazo or (comp and comp.tool_calls)))
         return AgentResult(text=texto, messages=history, usage=usage, cost=cost,
                            cost_complete=cost_known, iterations=i,
-                           stopped_by_limit=bool(comp and comp.tool_calls) and not por_orcamento,
-                           stopped_by_budget=por_orcamento, tool_trace=trace)
+                           stopped_by_limit=(bool(comp and comp.tool_calls)
+                                             and not por_orcamento and not por_prazo),
+                           stopped_by_budget=por_orcamento, stopped_by_timeout=por_prazo,
+                           tool_trace=trace)
 
     def _exec_sync(self, call: Any) -> Any:
         if self.on_tool_call is not None:
@@ -581,6 +721,7 @@ class Agent:
         self, task: str, *, context: str | None = None,
         history: list[Message] | None = None,
     ) -> AgentResult:
+        fim = _fim(self.run_timeout)
         mcp = await self._mcp_agent_tools()
         mcp_names = self._nomes_mcp(mcp)
         tools = list(self._tools) + list(self._native) + mcp
@@ -591,10 +732,16 @@ class Agent:
         trace: list[dict] = []
         comp = None
         por_orcamento = False
+        por_prazo = False
         i = 0
         for i in range(1, self.max_iterations + 1):
-            comp = await self.llm.acomplete(None, history=history, system=self.system_prompt(),
-                                            tools=tools or None, **self._tool_opts())
+            try:
+                comp = await _async_until(self.llm.acomplete(
+                    None, history=history, system=self.system_prompt(),
+                    tools=tools or None, **self._tool_opts()), fim)
+            except _RunTimeout:
+                por_prazo = True
+                break
             if comp.cost is None:
                 cost_known = False
             cost += comp.cost or 0.0
@@ -607,20 +754,22 @@ class Agent:
                 _warn_budget(comp, cost, self.max_cost)  # type: ignore[arg-type]
                 break
             history.append(comp.assistant_message())
-            results = []
-            for c in comp.tool_calls:
-                r = await self._exec_async(c, mcp_names)
-                trace.append({"call": c, "result": r.content, "is_error": r.is_error})
-                results.append(r)
+            results, por_prazo = await self._tools_async(comp.tool_calls, fim, trace, mcp_names)
             history.append(Message.tool_results(*results))
+            if por_prazo:
+                break
         else:
             comp = _warn_limit(comp, self.max_iterations)
+        if por_prazo:
+            _warn_run_timeout(self.run_timeout)  # type: ignore[arg-type]
         texto = comp.text if comp else ""
-        self._remember(task, texto, final=not (comp and comp.tool_calls))
+        self._remember(task, texto, final=not (por_prazo or (comp and comp.tool_calls)))
         return AgentResult(text=texto, messages=history, usage=usage, cost=cost,
                            cost_complete=cost_known, iterations=i,
-                           stopped_by_limit=bool(comp and comp.tool_calls) and not por_orcamento,
-                           stopped_by_budget=por_orcamento, tool_trace=trace)
+                           stopped_by_limit=(bool(comp and comp.tool_calls)
+                                             and not por_orcamento and not por_prazo),
+                           stopped_by_budget=por_orcamento, stopped_by_timeout=por_prazo,
+                           tool_trace=trace)
 
     async def _exec_async(self, call: Any, mcp_names: set[str] | None = None) -> Any:
         """Executa uma tool call (function local ou MCP). `mcp_names` = nomes das
@@ -711,6 +860,7 @@ class Agent:
         stream não expõe usage.
         """
         self.last_stream_result: AgentResult | None = None
+        fim = _fim(self.run_timeout)
         mcp = await self._mcp_agent_tools()
         mcp_names = self._nomes_mcp(mcp)
         tools = list(self._tools) + list(self._native) + mcp
@@ -718,13 +868,32 @@ class Agent:
         tem_tool_no_hist = any(getattr(m, "role", None) == "tool" for m in hist)
         if not tools and not tem_tool_no_hist:
             partes: list[str] = []
-            async for token in self.llm.astream(None, history=hist, system=self.system_prompt()):
-                partes.append(token)
-                yield token
+            por_prazo = False
+            fluxo = self.llm.astream(None, history=hist, system=self.system_prompt()).__aiter__()
+            try:
+                while True:
+                    try:
+                        token = await _async_until(fluxo.__anext__(), fim)
+                    except StopAsyncIteration:
+                        break
+                    except _RunTimeout:
+                        por_prazo = True
+                        break
+                    partes.append(token)
+                    yield token
+            finally:
+                if por_prazo and hasattr(fluxo, "aclose"):
+                    try:
+                        await fluxo.aclose()
+                    except Exception:  # noqa: BLE001 - só liberando o stream
+                        pass
+            if por_prazo:
+                _warn_run_timeout(self.run_timeout)  # type: ignore[arg-type]
             texto = "".join(partes)
-            self._remember(task, texto)
+            self._remember(task, texto, final=not por_prazo)
             self.last_stream_result = AgentResult(text=texto, messages=hist,
-                                                  cost_complete=False, iterations=1)
+                                                  cost_complete=False, iterations=1,
+                                                  stopped_by_timeout=por_prazo)
             return
         usage: dict[str, int] = {}
         cost = 0.0
@@ -732,10 +901,16 @@ class Agent:
         trace: list[dict] = []
         comp = None
         por_orcamento = False
+        por_prazo = False
         i = 0
         for i in range(1, self.max_iterations + 1):
-            comp = await self.llm.acomplete(None, history=hist, system=self.system_prompt(),
-                                            tools=tools or None, **self._tool_opts())
+            try:
+                comp = await _async_until(self.llm.acomplete(
+                    None, history=hist, system=self.system_prompt(),
+                    tools=tools or None, **self._tool_opts()), fim)
+            except _RunTimeout:
+                por_prazo = True
+                break
             if comp.cost is None:
                 cost_known = False
             cost += comp.cost or 0.0
@@ -748,24 +923,24 @@ class Agent:
                 _warn_budget(comp, cost, self.max_cost)  # type: ignore[arg-type]
                 break
             hist.append(comp.assistant_message())
-            results = []
-            for c in comp.tool_calls:
-                r = await self._exec_async(c, mcp_names)
-                trace.append({"call": c, "result": r.content, "is_error": r.is_error})
-                results.append(r)
+            results, por_prazo = await self._tools_async(comp.tool_calls, fim, trace, mcp_names)
             hist.append(Message.tool_results(*results))
+            if por_prazo:
+                break
         else:
             comp = _warn_limit(comp, self.max_iterations)
+        if por_prazo:
+            _warn_run_timeout(self.run_timeout)  # type: ignore[arg-type]
         texto = (comp.text if comp else "") or ""
-        parou = bool(comp and comp.tool_calls)
+        parou = por_prazo or bool(comp and comp.tool_calls)
         passo = max(1, int(chunk_size))
         for k in range(0, len(texto), passo):
             yield texto[k:k + passo]
         self._remember(task, texto, final=not parou)
         self.last_stream_result = AgentResult(
             text=texto, messages=hist, usage=usage, cost=cost, cost_complete=cost_known,
-            iterations=i, stopped_by_limit=parou and not por_orcamento,
-            stopped_by_budget=por_orcamento, tool_trace=trace)
+            iterations=i, stopped_by_limit=parou and not por_orcamento and not por_prazo,
+            stopped_by_budget=por_orcamento, stopped_by_timeout=por_prazo, tool_trace=trace)
 
 
 # ----------------------------- time (squad) -----------------------------

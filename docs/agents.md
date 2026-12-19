@@ -350,6 +350,72 @@ for passo in res.tool_trace:
 - No TypeScript: `tool({ ..., timeoutMs: 60_000 })` ou
   `toTool(spec, { timeoutMs: 60_000 })`, em milissegundos.
 
+## Prazo da execução inteira (`run_timeout`)
+
+`run_timeout` (em segundos) limita a execução inteira do agente: todas as chamadas
+ao modelo e todas as tool calls de um `run`, `arun` ou `astream`. Estourou, o
+agente para e devolve o que já tem, com `stopped_by_timeout=True`. Serve para
+quem precisa responder dentro de um tempo fixo (um webhook, um atendimento por
+chat) e prefere uma resposta parcial a ficar esperando.
+
+```python
+import asyncio
+
+from jangada_ai import LLM, Agent
+
+async def consultar_pedido(numero: str) -> str:
+    "Consulta o status de um pedido no ERP."
+    await asyncio.sleep(1)
+    return f"pedido {numero}: enviado"
+
+async def rastrear_entrega(codigo: str) -> str:
+    "Consulta a transportadora (às vezes demora muito)."
+    await asyncio.sleep(60)
+    return "saiu para entrega"
+
+agente = Agent(
+    LLM("openai", "gpt-4o-mini"),
+    role="Atendente",
+    tools=[consultar_pedido, rastrear_entrega],
+    tool_timeout=20,   # cada tool call tem até 20 s
+    run_timeout=25,    # a execução inteira tem até 25 s
+)
+
+async def main():
+    res = await agente.arun("Onde está o pedido 123? Rastreie a entrega também.")
+    if res.stopped_by_timeout:
+        print("parou no prazo; passos feitos:")
+        for passo in res.tool_trace:
+            print(" ", passo["call"].name, passo["is_error"], passo["result"])
+        # para continuar depois, sem perder o que já foi feito:
+        # res2 = await agente.arun("continue", history=res.messages)
+    else:
+        print(res.text)
+
+asyncio.run(main())
+```
+
+- O que vencer primeiro vale. O prazo da tool (`tool_timeout` ou
+  `to_tool(fn, timeout=)`) vira tool_result de erro e o loop segue; o da execução
+  encerra o loop.
+- No `arun`/`astream`, a chamada ao modelo e a tool em andamento são
+  **canceladas**. No `run` (sync), a chamada ao modelo roda numa thread que não é
+  morta: a lib para de esperar, o custo dela não entra em `res.cost` e a thread
+  termina sozinha. O mesmo vale para tool sync (veja `tool_timeout` acima).
+- As tool calls do passo que não rodaram recebem um tool_result de erro ("não foi
+  executada: o prazo da execução de 25s (run_timeout) acabou"); a que estava
+  rodando recebe "foi interrompida". Assim `res.messages` termina num ponto válido
+  e pode voltar como `history=` para retomar.
+- `res.text` é o texto do último passo concluído, não a resposta final. A resposta
+  parcial não vai para a `memory=`. A lib emite um `UserWarning`.
+- No `astream` sem tools (streaming real), o prazo corta o stream no meio:
+  `last_stream_result.text` traz o que já saiu.
+- `None` (padrão) mantém o comportamento sem prazo. Zero ou negativo levanta
+  `ValueError`.
+- No TypeScript o parâmetro é `runTimeoutMs`, em milissegundos; o `signal` da
+  chamada ao modelo e o `ctx.signal` da tool são abortados no estouro, e o
+  resultado traz `stoppedByTimeout`.
+
 ## Agent Skills (`skills=`)
 
 `skills=` dá ao agente pastas no formato [Agent Skills](https://agentskills.io/specification)

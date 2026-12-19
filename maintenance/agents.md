@@ -139,3 +139,10 @@ paridade TS em [tool-timeout.md](tool-timeout.md). O `Squad` copia o agente com
 passou a executar um `Tool` pronto pela `func` (antes, `Agent(tools=[to_tool(f,
 strict=True)])` e `Agent(tools=[tavily_search()])` falhavam com "'Tool' object is
 not callable"). Detalhes em [tool-timeout.md](tool-timeout.md).
+
+## Prazo da execução inteira (1.29.0)
+
+`Agent(run_timeout=)` limita modelo + tools de `run`/`arun`/`astream` e devolve
+`AgentResult.stopped_by_timeout`. O `Squad` copia o agente com `copy.copy`, então
+o prazo vai junto, mas vale por agente (não há prazo do time). Detalhes e paridade
+TS em [run-timeout.md](run-timeout.md).
