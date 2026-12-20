@@ -508,6 +508,42 @@ print(res.cost, res.stopped_by_budget)
   Os `Agent` originais não são alterados (a lib usa uma cópia rasa com o teto
   restante).
 
+### Prazo do time (`run_timeout`)
+
+`Squad(run_timeout=...)` (em segundos) limita o tempo do time inteiro, por
+execução. Cada agente roda com o prazo que sobrou e para como descrito em
+[Prazo da execução inteira](#prazo-da-execução-inteira-run_timeout): devolve o que
+já tem.
+
+```python
+from jangada_ai import LLM, Agent, Squad
+
+llm = LLM("openai", "gpt-4o-mini")
+pesquisador = Agent(llm, role="Pesquisador", goal="levantar fatos")
+escritor = Agent(llm, role="Escritor", goal="escrever um texto claro")
+
+squad = Squad([pesquisador, escritor], run_timeout=30)
+res = squad.run("Escreva um parágrafo sobre jangadas nordestinas.")
+if res.stopped_by_timeout:
+    print("parou no prazo; quem rodou:", list(res.outputs))
+print(res.text)
+```
+
+- **Sequencial**: cada agente roda com o menor entre o `run_timeout` dele e o que
+  sobrou do time. Se o prazo acabar, os agentes seguintes não rodam e
+  `res.outputs` traz só quem rodou.
+- **Hierárquico**: o gerente roda com o prazo do time e cada delegação com o que
+  sobrou. Uma delegação pedida com o prazo esgotado é recusada (o gerente recebe a
+  recusa como resultado da tool).
+- `SquadResult.stopped_by_timeout=True` indica que o prazo interrompeu o time.
+  Os `Agent` originais não são alterados (cópia rasa com o prazo restante).
+- Combina com `max_cost`: o que acabar primeiro para o time. No `arun`, o que está
+  em andamento é cancelado; no `run` (sync), a lib para de esperar e a thread
+  termina sozinha, como no `Agent`.
+- `None` (padrão) = sem prazo. Zero ou negativo levanta `ValueError`.
+- No TypeScript: `new Squad(agentes, { runTimeoutMs: 30_000 })` e
+  `res.stoppedByTimeout`.
+
 ## Planejamento
 
 `plan()` decompõe um objetivo numa lista ordenada de tarefas (structured output):

@@ -8,6 +8,17 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.30.0] - 2026-12-20
+
+### Adicionado
+- **Prazo do time no Squad**: `Squad([...], run_timeout=30)` (segundos) limita o
+  time inteiro, por execução. Cada agente roda com o menor entre o próprio
+  `run_timeout` e o que sobrou do time; no modo sequencial os agentes seguintes não
+  rodam quando o prazo acaba, no hierárquico o gerente roda com o prazo do time e
+  uma delegação pedida com o prazo esgotado é recusada.
+  `SquadResult.stopped_by_timeout=True` indica a parada. No TS:
+  `new Squad(agentes, { runTimeoutMs })` e `stoppedByTimeout` (1.17.0).
+
 ## [1.29.0] - 2026-12-19
 
 ### Adicionado

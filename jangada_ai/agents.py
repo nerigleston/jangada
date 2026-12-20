@@ -314,6 +314,9 @@ class SquadResult:
     # True se o time parou por bater em `max_cost`: algum agente parou no meio,
     # um agente da sequência não rodou ou uma delegação foi recusada.
     stopped_by_budget: bool = False
+    # True se o time parou por bater em `run_timeout`: algum agente parou no
+    # meio, um agente da sequência não rodou ou uma delegação foi recusada.
+    stopped_by_timeout: bool = False
 
 
 # ----------------------------- agente -----------------------------
@@ -964,10 +967,19 @@ class Squad:
     se ele acabar. No hierárquico, o gerente conta o próprio gasto mais o das
     delegações, e uma delegação pedida com o teto esgotado é recusada. Em ambos,
     `SquadResult.stopped_by_budget=True` indica a parada.
+
+    `run_timeout` (segundos) é o prazo do time inteiro, por execução. Cada agente
+    roda com o `run_timeout` que sobrou do time (ou com o próprio, se for menor) e
+    para como descrito em `Agent`: devolve o que já tem. No modo sequencial, os
+    agentes seguintes não rodam se o prazo acabar. No hierárquico, o gerente roda
+    com o prazo do time, cada delegação com o que sobrou, e uma delegação pedida
+    com o prazo esgotado é recusada. Em ambos, `SquadResult.stopped_by_timeout=True`
+    indica a parada. `None` (padrão) = sem prazo.
     """
 
     def __init__(self, agents: list[Agent], *, manager: Agent | None = None,
-                 context: str = "last", max_cost: float | None = None) -> None:
+                 context: str = "last", max_cost: float | None = None,
+                 run_timeout: float | None = None) -> None:
         if not agents:
             raise ValueError("Squad precisa de pelo menos um agente.")
         if context not in ("last", "full"):
@@ -978,6 +990,7 @@ class Squad:
         # "full" passa o transcript acumulado (todas as saídas rotuladas por papel).
         self.context = context
         self.max_cost = _check_max_cost(max_cost)
+        self.run_timeout = _check_run_timeout(run_timeout)
 
     def _with_budget(self, agent: Agent, gasto: float) -> Agent:
         """O agente com o teto que sobrou do time (cópia rasa só se precisar)."""
@@ -989,6 +1002,24 @@ class Squad:
         a = copy.copy(agent)
         a.max_cost = restante
         return a
+
+    @staticmethod
+    def _with_deadline(agent: Agent, fim: float | None) -> Agent:
+        """O agente com o prazo que sobrou do time (cópia rasa só se precisar).
+        Quem chama já conferiu que o prazo não acabou."""
+        resta = _restante(fim)
+        if resta is None:
+            return agent
+        resta = max(resta, 1e-3)
+        if agent.run_timeout is not None and agent.run_timeout <= resta:
+            return agent
+        a = copy.copy(agent)
+        a.run_timeout = resta
+        return a
+
+    def _limits(self, agent: Agent, gasto: float, fim: float | None) -> Agent:
+        """O agente com o teto de custo e o prazo que sobraram do time."""
+        return self._with_deadline(self._with_budget(agent, gasto), fim)
 
     def _esgotado(self, gasto: float) -> bool:
         return self.max_cost is not None and gasto >= self.max_cost
@@ -1005,12 +1036,12 @@ class Squad:
     # --- sequencial ---
     def _run_sequential(self, task: str) -> SquadResult:
         acc = _SeqAcc(self)
+        fim = _fim(self.run_timeout)
         for agent, key in zip(self.agents, self._output_keys()):
-            if self._esgotado(acc.cost):
-                acc.stopped_by_budget = True
+            if acc.parar(fim):
                 break
             t0 = time.perf_counter()
-            res = self._with_budget(agent, acc.cost).run(task, context=acc.handoff())
+            res = self._limits(agent, acc.cost, fim).run(task, context=acc.handoff())
             acc.add(agent, key, res, time.perf_counter() - t0)
         return acc.result()
 
@@ -1019,6 +1050,7 @@ class Squad:
         self, *, is_async: bool = False,
         sink: list[tuple[Agent, str, AgentResult, float]] | None = None,
         recusas: list[str] | None = None,
+        fim: float | None = None, sem_prazo: list[str] | None = None,
     ) -> list[Callable[..., Any]]:
         """Tools `delegar_para_<papel>` (uma por membro). `is_async=True` gera
         corrotinas que usam `m.arun` — não bloqueia o event loop e preserva
@@ -1041,6 +1073,12 @@ class Squad:
                     return sum(r.cost for _, _, r, _ in sink) if sink is not None else 0.0
 
                 def recusa() -> str | None:
+                    if _esgotou(fim):
+                        if sem_prazo is not None:
+                            sem_prazo.append(m.role)
+                        return (f"delegação a '{m.role}' recusada: o prazo do time "
+                                f"(run_timeout={self.run_timeout:g}s) acabou. "
+                                "Responda com o que já tem.")
                     if not self._esgotado(gasto()):
                         return None
                     if recusas is not None:
@@ -1054,7 +1092,7 @@ class Squad:
                         if msg is not None:
                             return msg
                         t0 = time.perf_counter()
-                        res = await self._with_budget(m, gasto()).arun(tarefa)
+                        res = await self._limits(m, gasto(), fim).arun(tarefa)
                         return registra(res, time.perf_counter() - t0)
                 else:
                     def delegar(tarefa: str) -> str:  # type: ignore[misc]
@@ -1062,7 +1100,7 @@ class Squad:
                         if msg is not None:
                             return msg
                         t0 = time.perf_counter()
-                        res = self._with_budget(m, gasto()).run(tarefa)
+                        res = self._limits(m, gasto(), fim).run(tarefa)
                         return registra(res, time.perf_counter() - t0)
                 return delegar
 
@@ -1078,13 +1116,15 @@ class Squad:
         self, *, is_async: bool = False,
         sink: list[tuple[Agent, str, AgentResult, float]] | None = None,
         recusas: list[str] | None = None,
+        fim: float | None = None, sem_prazo: list[str] | None = None,
     ) -> Agent:
         """Cópia do gerente + tools de delegação. É uma **cópia rasa** (não uma
         reconstrução campo a campo): `on_tool_call`/`on_tool_result` (veto de
         tool), `mcp_client`/`mcp_allowed_tools`/`mcp_tools_cache`, memória e
         qualquer campo futuro seguem valendo no modo hierárquico."""
         g = copy.copy(self.manager)
-        extras = self._delegation_tools(is_async=is_async, sink=sink, recusas=recusas)
+        extras = self._delegation_tools(is_async=is_async, sink=sink, recusas=recusas,
+                                        fim=fim, sem_prazo=sem_prazo)
         novas = [to_tool(f) for f in extras]
         g._tools = [*self.manager._tools, *novas]
         g._fns = {**self.manager._fns, **{t.name: f for t, f in zip(novas, extras)}}
@@ -1094,7 +1134,8 @@ class Squad:
                 g.max_cost = self.max_cost
             itens = sink if sink is not None else []
             g._spent_by_others = lambda: sum(r.cost for _, _, r, _ in itens)
-        return g
+        # o gerente roda com o prazo do time (ou com o próprio, se for menor)
+        return self._with_deadline(g, fim)
 
     @staticmethod
     def _fns_of(agent: Agent) -> list[Callable[..., Any]]:
@@ -1102,7 +1143,8 @@ class Squad:
 
     def _hier_result(self, res: AgentResult,
                      sink: list[tuple[Agent, str, AgentResult, float]],
-                     recusas: list[str] | None = None) -> SquadResult:
+                     recusas: list[str] | None = None,
+                     sem_prazo: list[str] | None = None) -> SquadResult:
         usage = dict(res.usage)
         cost = res.cost
         cost_known = res.cost_complete
@@ -1119,30 +1161,39 @@ class Squad:
         outputs[self.manager.role] = res.text
         parou = (res.stopped_by_budget or bool(recusas)
                  or any(r.stopped_by_budget for _, _, r, _ in sink))
+        sem_tempo = (res.stopped_by_timeout or bool(sem_prazo)
+                     or any(r.stopped_by_timeout for _, _, r, _ in sink))
         return SquadResult(text=res.text, outputs=outputs, usage=usage, cost=cost,
-                           cost_complete=cost_known, steps=steps, stopped_by_budget=parou)
+                           cost_complete=cost_known, steps=steps, stopped_by_budget=parou,
+                           stopped_by_timeout=sem_tempo)
 
     def run(self, task: str) -> SquadResult:
         if self.manager is None:
             return self._run_sequential(task)
         sink: list[tuple[Agent, str, AgentResult, float]] = []
         recusas: list[str] = []
-        res = self._manager_agent(sink=sink, recusas=recusas).run(task)
-        return self._hier_result(res, sink, recusas)
+        sem_prazo: list[str] = []
+        fim = _fim(self.run_timeout)
+        res = self._manager_agent(sink=sink, recusas=recusas, fim=fim,
+                                  sem_prazo=sem_prazo).run(task)
+        return self._hier_result(res, sink, recusas, sem_prazo)
 
     async def arun(self, task: str) -> SquadResult:
         if self.manager is not None:
             sink: list[tuple[Agent, str, AgentResult, float]] = []
             recusas: list[str] = []
-            res = await self._manager_agent(is_async=True, sink=sink, recusas=recusas).arun(task)
-            return self._hier_result(res, sink, recusas)
+            sem_prazo: list[str] = []
+            fim = _fim(self.run_timeout)
+            res = await self._manager_agent(is_async=True, sink=sink, recusas=recusas,
+                                            fim=fim, sem_prazo=sem_prazo).arun(task)
+            return self._hier_result(res, sink, recusas, sem_prazo)
         acc = _SeqAcc(self)
+        fim = _fim(self.run_timeout)
         for agent, key in zip(self.agents, self._output_keys()):
-            if self._esgotado(acc.cost):
-                acc.stopped_by_budget = True
+            if acc.parar(fim):
                 break
             t0 = time.perf_counter()
-            res = await self._with_budget(agent, acc.cost).arun(task, context=acc.handoff())
+            res = await self._limits(agent, acc.cost, fim).arun(task, context=acc.handoff())
             acc.add(agent, key, res, time.perf_counter() - t0)
         return acc.result()
 
@@ -1161,6 +1212,15 @@ class _SeqAcc:
         self.texto = ""
         self.steps: list[SquadStep] = []
         self.stopped_by_budget = False
+        self.stopped_by_timeout = False
+
+    def parar(self, fim: float | None) -> bool:
+        """True se o próximo agente não deve rodar (teto ou prazo do time acabou)."""
+        if self.squad._esgotado(self.cost):
+            self.stopped_by_budget = True
+        elif _esgotou(fim):
+            self.stopped_by_timeout = True
+        return self.stopped_by_budget or self.stopped_by_timeout
 
     def handoff(self) -> str | None:
         return self.squad._handoff_context(self.contexto, self.transcript)
@@ -1175,11 +1235,13 @@ class _SeqAcc:
         self.cost_known = self.cost_known and res.cost_complete
         self.steps.append(SquadStep(agent.role, dict(res.usage), res.cost, res.cost_complete, dt))
         self.stopped_by_budget = self.stopped_by_budget or res.stopped_by_budget
+        self.stopped_by_timeout = self.stopped_by_timeout or res.stopped_by_timeout
 
     def result(self) -> SquadResult:
         return SquadResult(text=self.texto, outputs=self.outputs, usage=self.usage,
                            cost=self.cost, cost_complete=self.cost_known, steps=self.steps,
-                           stopped_by_budget=self.stopped_by_budget)
+                           stopped_by_budget=self.stopped_by_budget,
+                           stopped_by_timeout=self.stopped_by_timeout)
 
 
 # ----------------------------- planejamento -----------------------------
