@@ -42,8 +42,24 @@ do `max_iterations` (flag no resultado + `UserWarning`/`console.warn`), com
 - No stream sem tools, `fluxo.return()` é chamado sem `await` (o gerador pode estar
   parado num `await` e o `return()` ficaria na fila).
 
+## Prazo do time no `Squad` (1.30.0 / 1.17.0, rotina de 2026-12-20)
+
+- `Squad(run_timeout=)` / `new Squad(agentes, { runTimeoutMs })`. O instante final
+  é marcado no início do `run`/`arun`.
+- Sequencial: antes de cada agente, `_SeqAcc.parar(fim)` confere teto de custo e
+  prazo; o agente roda com `run_timeout = min(próprio, restante)` (cópia rasa, o
+  original não muda). `stopped_by_timeout` do agente sobe para o `SquadResult`.
+- Hierárquico: o gerente recebe o prazo do time (o mesmo mecanismo de cópia); cada
+  `delegar_para_*` roda o membro com o restante e recusa com mensagem quando o
+  prazo já acabou (`sem_prazo`). Como o membro tem prazo menor ou igual ao do
+  gerente, ele em geral termina antes e o custo dele entra na conta; se o gerente
+  cancelar a delegação no meio, o custo dela se perde (como a chamada ao modelo
+  abandonada no `Agent`).
+- TS: no hierárquico, a delegação também repassa o `ctx.signal` da tool para o
+  `run` do membro, então o abort do prazo do gerente chega ao membro.
+
 ## Fora do escopo (candidatos)
 
-- Teto de tempo no `Squad` e no `run_agent` do MCP.
+- Teto de tempo no `run_agent` do MCP.
 - Prazo passado por chamada (`agent.run(..., timeout=)`), como no Pydantic AI.
 - Expor o prazo restante para as tools (o `ctx.remaining_time()` do Pydantic AI).

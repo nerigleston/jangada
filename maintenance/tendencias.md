@@ -141,6 +141,8 @@ A jangada se destaca na abstração entre providers (thinking blocks preservados
 
 - 2026-12-19: nenhuma release nova relevante de framework de agente (LiteLLM 1.115.0-rc.1 de 16/12 trouxe chat persistente no gateway, artifacts hospedados e limite de IP por chave, tudo de proxy, [release notes](https://docs.litellm.ai/release_notes/v1.115.0rc1/v1-115-0-rc-1); nada de dezembro achado para AI SDK, Pydantic AI e OpenAI Agents SDK). Escolhido o prazo da execução inteira, anotado como fora do escopo em 17/12: `Agent(run_timeout=)` (TS: `runTimeoutMs`), no molde do `timeout=` por run do Pydantic AI, que cancela modelo e tools e levanta `RunTimedOut` com as mensagens para retomar ([timeouts](https://pydantic.dev/docs/ai/core-concepts/timeouts/)), e do `totalMs` do AI SDK. Diferença: aqui não há exceção, segue o padrão do `max_cost` (flag `stopped_by_timeout` + aviso). Fora do escopo: prazo no `Squad` e no `run_agent`, prazo por chamada (`run(..., timeout=)`) e prazo restante visível para a tool.
 
+- 2026-12-20: nenhuma release nova relevante (Pydantic AI segue na 2.80.0 de 08/12, [newreleases](https://newreleases.io/project/pypi/pydantic-ai/release/2.80.0); LiteLLM na 1.115.0-rc.1 de 16/12, só recursos de proxy, [release notes](https://docs.litellm.ai/release_notes/v1.115.0rc1/v1-115-0-rc-1); nada de dezembro achado para o OpenAI Agents SDK). Escolhido o prazo do time no `Squad`, anotado como fora do escopo em 19/12: `Squad(run_timeout=)` (TS: `runTimeoutMs`), com cada agente rodando com o que sobrou do prazo, no mesmo molde do `max_cost` do `Squad`. Fora do escopo: prazo no `run_agent` do MCP, prazo por chamada (`run(..., timeout=)`) e prazo restante visível para a tool.
+
 ---
 
 ## Registro da rotina

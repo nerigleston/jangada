@@ -143,6 +143,12 @@ not callable"). Detalhes em [tool-timeout.md](tool-timeout.md).
 ## Prazo da execução inteira (1.29.0)
 
 `Agent(run_timeout=)` limita modelo + tools de `run`/`arun`/`astream` e devolve
-`AgentResult.stopped_by_timeout`. O `Squad` copia o agente com `copy.copy`, então
-o prazo vai junto, mas vale por agente (não há prazo do time). Detalhes e paridade
-TS em [run-timeout.md](run-timeout.md).
+`AgentResult.stopped_by_timeout`. Detalhes e paridade TS em
+[run-timeout.md](run-timeout.md).
+
+## Prazo do time (1.30.0)
+
+`Squad(run_timeout=)` (TS: `runTimeoutMs`) limita o time inteiro e devolve
+`SquadResult.stopped_by_timeout`. Cada agente roda com uma cópia rasa que recebe o
+menor entre o prazo dele e o que sobrou (`Squad._with_deadline`, combinado ao teto
+de custo em `Squad._limits`). Detalhes em [run-timeout.md](run-timeout.md).

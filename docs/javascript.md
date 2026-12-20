@@ -282,6 +282,15 @@ const r = await rapido.run("Como está o tempo em Recife?");
 if (r.stoppedByTimeout) console.log("parou no prazo:", r.toolTrace);
 ```
 
+No `Squad`, `runTimeoutMs` limita o time inteiro: cada agente roda com o que sobrou
+e `stoppedByTimeout` indica a parada (veja [Agentes](agents.md#prazo-do-time-run_timeout)):
+
+```js
+const time = new Squad([pesquisador, redator], { runTimeoutMs: 30_000 });
+const rs = await time.run("jangadas no Ceará");
+if (rs.stoppedByTimeout) console.log("parou no prazo; quem rodou:", Object.keys(rs.outputs));
+```
+
 `Flow` e `Graph` também existem. No `Graph`, a ligação entre nós é `connect()`
 (no Python é `then()`, que em JS tornaria o objeto "thenable").
 
