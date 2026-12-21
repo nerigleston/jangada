@@ -152,3 +152,8 @@ not callable"). Detalhes em [tool-timeout.md](tool-timeout.md).
 `SquadResult.stopped_by_timeout`. Cada agente roda com uma cópia rasa que recebe o
 menor entre o prazo dele e o que sobrou (`Squad._with_deadline`, combinado ao teto
 de custo em `Squad._limits`). Detalhes em [run-timeout.md](run-timeout.md).
+
+## Aprovação com resposta (1.31.0)
+
+`on_tool_call` aceita `ToolDenied(message)` e `ToolApproved(override_args=)` além de
+`False`. Detalhes e decisões em `maintenance/tool-approval.md`.

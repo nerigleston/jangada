@@ -291,6 +291,24 @@ const rs = await time.run("jangadas no Ceará");
 if (rs.stoppedByTimeout) console.log("parou no prazo; quem rodou:", Object.keys(rs.outputs));
 ```
 
+O `onToolCall` pode negar com motivo (`new ToolDenied("...")`, que vai ao modelo) ou
+aprovar com outros argumentos (`new ToolApproved({ overrideArgs })`). Veja
+[Agentes](agents.md#aprovar-negar-com-motivo-ou-corrigir-os-argumentos-toolapprovedtooldenied):
+
+```js
+import { Agent, LLM, ToolApproved, ToolDenied } from "jangada-ai";
+
+const financeiro = new Agent(new LLM("openai", "gpt-4o-mini"), {
+  tools: [transferir],
+  onToolCall: (call) => {
+    const valor = Number(call.args.valor ?? 0);
+    if (valor > 1000) return new ToolDenied("acima de R$ 1000 só na agência");
+    if (valor > 100) return new ToolApproved({ overrideArgs: { ...call.args, valor: 100 } });
+    return true;
+  },
+});
+```
+
 `Flow` e `Graph` também existem. No `Graph`, a ligação entre nós é `connect()`
 (no Python é `then()`, que em JS tornaria o objeto "thenable").
 

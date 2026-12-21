@@ -815,6 +815,8 @@ async def run_agent(
     `on_tool_result(call, result)` (sync ou async) são chamados a cada tool
     call; se `on_tool_call` devolver `False`, a chamada é VETADA (o modelo
     recebe um `tool_result` de erro, sem a tool executar de verdade).
+    `ToolDenied("motivo")` veta com a mensagem dada e `ToolApproved(override_args=
+    {...})` executa com outros argumentos (de `jangada_ai.tools`).
 
     `tools=` pula o `client.list_tools()` (e o round-trip que ele faz) e usa a
     lista já pronta — útil pra evitar relistar as tools em toda chamada (ex.:
@@ -881,11 +883,12 @@ async def run_agent(
                 results.append(result)
                 continue
             veto = await _maybe_await(on_tool_call, call) if on_tool_call else None
-            if veto is False:
-                result = call.result("chamada de tool vetada por on_tool_call", is_error=True)
-            else:
+            from .tools import apply_approval
+
+            executa, result = apply_approval(call, veto)
+            if result is None:
                 try:
-                    res = await client.call_tool(call.name, call.args)
+                    res = await client.call_tool(executa.name, executa.args)
                     # isError=True é uma chamada MCP BEM-SUCEDIDA que a tool
                     # reportou como falha — sem isso o modelo recebe o erro como
                     # se fosse resultado normal e não tem como reagir de propósito.
@@ -893,7 +896,7 @@ async def run_agent(
                 except Exception as e:  # erro vira tool_result p/ o modelo reagir
                     result = call.result(f"erro ao executar a tool: {e}", is_error=True)
             if on_tool_result:
-                await _maybe_await(on_tool_result, call, result)
+                await _maybe_await(on_tool_result, executa, result)
             tool_trace.append({"call": call, "result": result.content, "is_error": result.is_error})
             results.append(result)
         msgs.append(comp.assistant_message())

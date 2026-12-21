@@ -25,7 +25,7 @@ from os import PathLike
 from typing import Any, Callable
 
 from .message import Message
-from .tools import Tool, coerce_args, to_tool
+from .tools import Tool, apply_approval, coerce_args, to_tool
 
 _log = logging.getLogger("jangada_ai")
 
@@ -339,7 +339,10 @@ class Agent:
     MCP, passe `mcp_client=MCPClient(...)` — disponível só no `arun` (async).
     `mcp_allowed_tools` restringe quais tools do MCP ficam visíveis. `on_tool_call`/
     `on_tool_result` (sync ou async no `arun`; só sync no `run`) rodam a cada tool
-    call (function ou MCP) — se `on_tool_call` devolver `False`, a chamada é vetada.
+    call (function ou MCP) — se `on_tool_call` devolver `False`, a chamada é vetada;
+    `ToolDenied("motivo")` veta mandando o motivo ao modelo e `ToolApproved(
+    override_args={...})` executa com outros argumentos (o `tool_trace` guarda o
+    pedido original do modelo; o `on_tool_result` recebe a chamada executada).
     `mcp_tools_cache` pula o `list_tools()` do MCP (e o round-trip que ele faz) toda
     vez que `arun`/`astream` roda — liste uma vez com `await mcp_tools(mcp_client)`
     e passe aqui; sem isso, cada chamada relista as tools do zero (mesmo com
@@ -674,11 +677,11 @@ class Agent:
                 if inspect.iscoroutine(veto):
                     veto.close()
                 return call.result("on_tool_call é assíncrono: use Agent.arun (não run)", is_error=True)
-            if veto is False:
-                result = call.result("chamada de tool vetada por on_tool_call", is_error=True)
+            call, negada = apply_approval(call, veto)
+            if negada is not None:
                 if self.on_tool_result is not None:
-                    self.on_tool_result(call, result)
-                return result
+                    self.on_tool_result(call, negada)
+                return negada
         fn = self._fns.get(call.name)
         prazo, origem = self._prazo(call.name)
         if fn is None:
@@ -784,11 +787,11 @@ class Agent:
         if self.on_tool_call is not None:
             from .mcp import _maybe_await
             veto = await _maybe_await(self.on_tool_call, call)
-            if veto is False:
-                result = call.result("chamada de tool vetada por on_tool_call", is_error=True)
+            call, negada = apply_approval(call, veto)
+            if negada is not None:
                 if self.on_tool_result is not None:
-                    await _maybe_await(self.on_tool_result, call, result)
-                return result
+                    await _maybe_await(self.on_tool_result, call, negada)
+                return negada
         if call.name in self._fns:
             prazo, origem = self._prazo(call.name)
             try:

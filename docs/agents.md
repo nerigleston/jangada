@@ -70,6 +70,58 @@ async with MCPClient("https://seu-mcp/mcp/") as mcp:
     print((await agente.arun("Liste os produtos")).text)
 ```
 
+### Aprovar, negar com motivo ou corrigir os argumentos (`ToolApproved`/`ToolDenied`)
+
+Além de `False`, o `on_tool_call` pode devolver:
+
+- **`ToolDenied("motivo")`**: veta a chamada e manda o motivo ao modelo como
+  `tool_result` de erro. O modelo sabe por que foi negado e pode pedir outra coisa
+  ou explicar ao usuário. `False` continua valendo, com a mensagem padrão.
+- **`ToolApproved(override_args={...})`**: executa a tool com outros argumentos
+  (ex.: o usuário corrigiu o valor antes de aprovar). Sem `override_args`, roda com
+  os argumentos do modelo, igual a devolver `True`/`None`.
+
+Vale para function tools e tools MCP, no `run`, `arun`, `astream` e no `run_agent`
+do MCP. O `tool_trace` guarda o pedido original do modelo; o `on_tool_result`
+recebe a chamada executada (com os argumentos trocados). É o mesmo modelo de
+`ToolApproved`/`ToolDenied` do Pydantic AI, aqui sem pausar a execução: a decisão
+sai do callback (um `input()`, uma regra de negócio, uma consulta ao banco).
+
+```python
+from jangada_ai import LLM, Agent, ToolApproved, ToolDenied
+
+LIMITE = 100.0
+
+
+def transferir(valor: float, destino: str) -> str:
+    """Transfere um valor (em reais) para a conta de destino."""
+    return f"transferidos R$ {valor:.2f} para {destino}"
+
+
+def aprovar(call):
+    if call.name != "transferir":
+        return True
+    valor = float(call.args.get("valor", 0))
+    if valor <= LIMITE:
+        return True
+    resposta = input(f"Transferir R$ {valor:.2f}? [s/n/novo valor] ").strip().lower()
+    if resposta == "s":
+        return ToolApproved()
+    if resposta.replace(".", "", 1).isdigit():
+        return ToolApproved(override_args={**call.args, "valor": float(resposta)})
+    return ToolDenied(f"o usuário não aprovou a transferência de R$ {valor:.2f}")
+
+
+llm = LLM("openai", "gpt-4o-mini")
+agente = Agent(llm, role="Assistente financeiro", tools=[transferir], on_tool_call=aprovar)
+res = agente.run("Transfira 250 reais para a conta 123")
+print(res.text)
+print(res.tool_trace[0]["call"].args, res.tool_trace[0]["result"])
+```
+
+No TypeScript: `new ToolApproved({ overrideArgs })` e `new ToolDenied("motivo")`,
+devolvidos pelo `onToolCall` do `Agent` e do `runAgent`.
+
 ## Conversa multi-turno (`history=`)
 
 `run`/`arun` aceitam um `history` de turnos anteriores (`list[Message]`) — eles

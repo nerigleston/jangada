@@ -143,6 +143,8 @@ A jangada se destaca na abstração entre providers (thinking blocks preservados
 
 - 2026-12-20: nenhuma release nova relevante (Pydantic AI segue na 2.80.0 de 08/12, [newreleases](https://newreleases.io/project/pypi/pydantic-ai/release/2.80.0); LiteLLM na 1.115.0-rc.1 de 16/12, só recursos de proxy, [release notes](https://docs.litellm.ai/release_notes/v1.115.0rc1/v1-115-0-rc-1); nada de dezembro achado para o OpenAI Agents SDK). Escolhido o prazo do time no `Squad`, anotado como fora do escopo em 19/12: `Squad(run_timeout=)` (TS: `runTimeoutMs`), com cada agente rodando com o que sobrou do prazo, no mesmo molde do `max_cost` do `Squad`. Fora do escopo: prazo no `run_agent` do MCP, prazo por chamada (`run(..., timeout=)`) e prazo restante visível para a tool.
 
+- 2026-12-21: nenhuma release nova relevante (LiteLLM segue na 1.115.0-rc.1 de 16/12, [release notes](https://docs.litellm.ai/release_notes/v1.115.0rc1/v1-115-0-rc-1); OpenAI Agents SDK na 0.26.1 de 30/11 por fonte secundária, [remio](https://www.remio.ai/post/openai-agents-sdk-v0-26-1-fixes-state-and-streaming); nada de dezembro achado para Pydantic AI e AI SDK). Escolhido um pedaço do item 2 (HITL) que não depende da retomada serializável: o `on_tool_call` passa a aceitar `ToolDenied(message)` e `ToolApproved(override_args=)`, com os mesmos nomes e campos do Pydantic AI ([deferred tools](https://pydantic.dev/docs/ai/tools-toolsets/deferred-tools/)). Do item 2 seguem pendentes `needs_approval` por tool e a retomada serializável.
+
 ---
 
 ## Registro da rotina

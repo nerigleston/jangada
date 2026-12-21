@@ -61,7 +61,7 @@ from .observability import feedback, observability_session
 from .observability import flush as flush_observability
 from .prompts import PromptVersion
 from .stepback import astep_back, step_back
-from .tools import Tool, coerce_args, to_tool
+from .tools import Tool, ToolApproved, ToolDenied, coerce_args, to_tool
 from .interactions import (
     DEEP_RESEARCH_AGENT,
     GeminiInteractions,
@@ -153,6 +153,8 @@ __all__ = [
     "PromptVersion",
     "Tool",
     "to_tool",
+    "ToolApproved",
+    "ToolDenied",
     "coerce_args",
     "GeminiInteractions",
     "InteractionResult",
