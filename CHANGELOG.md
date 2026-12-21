@@ -8,6 +8,18 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.31.0] - 2026-12-21
+
+### Adicionado
+- **Aprovação com resposta no `on_tool_call`**: além de `False`, o callback do
+  `Agent` (run/arun/astream) e do `run_agent` do MCP pode devolver
+  `ToolDenied("motivo")`, que veta a chamada e manda o motivo ao modelo como
+  tool_result de erro, ou `ToolApproved(override_args={...})`, que executa a tool
+  com outros argumentos. O `tool_trace` guarda o pedido original; o
+  `on_tool_result` recebe a chamada executada. `False`/`True`/`None` seguem como
+  antes. No TS: `new ToolDenied(msg)`/`new ToolApproved({ overrideArgs })` no
+  `onToolCall` (1.18.0).
+
 ## [1.30.0] - 2026-12-20
 
 ### Adicionado

@@ -52,6 +52,45 @@ class Tool:
     timeout: float | None = None
 
 
+@dataclass
+class ToolApproved:
+    """Resposta de `on_tool_call` que aprova a tool call, opcionalmente com
+    outros argumentos. `override_args` substitui os args pedidos pelo modelo
+    (ex.: o usuário corrigiu o valor antes de aprovar). `None` = roda com os
+    args originais, igual a devolver `True`/`None`."""
+    override_args: dict[str, Any] | None = None
+
+
+VETO_PADRAO = "chamada de tool vetada por on_tool_call"
+
+
+@dataclass
+class ToolDenied:
+    """Resposta de `on_tool_call` que nega a tool call. `message` vai ao modelo
+    como tool_result de erro, para ele saber o motivo e reagir (pedir outra
+    coisa, explicar ao usuário). Devolver `False` continua valendo e usa a
+    mensagem padrão."""
+    message: str = VETO_PADRAO
+
+
+def apply_approval(call: Any, decisao: Any) -> tuple[Any, Any]:
+    """Interpreta o retorno de `on_tool_call`. Devolve `(call, negada)`: se a
+    chamada foi negada, `negada` é o tool_result de erro e `call` não deve
+    rodar; senão `negada` é `None` e `call` é a chamada a executar (com os
+    `override_args` aplicados, se vieram)."""
+    if decisao is False:
+        return call, call.result(VETO_PADRAO, is_error=True)
+    if isinstance(decisao, ToolDenied):
+        return call, call.result(decisao.message or VETO_PADRAO, is_error=True)
+    if isinstance(decisao, ToolApproved) and decisao.override_args is not None:
+        if not isinstance(decisao.override_args, dict):
+            raise TypeError(
+                f"ToolApproved.override_args precisa ser dict, veio "
+                f"{type(decisao.override_args).__name__}")
+        return dataclasses.replace(call, args=dict(decisao.override_args)), None
+    return call, None
+
+
 # `X | None` (PEP 604) tem origin `types.UnionType` no Python 3.10–3.13 (só no
 # 3.14 ele passou a ser `typing.Union`) — os dois precisam ser reconhecidos.
 _UNION_ORIGINS: tuple[Any, ...] = (typing.Union, getattr(types, "UnionType", typing.Union))
