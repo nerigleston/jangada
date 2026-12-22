@@ -541,7 +541,60 @@ Pendências (NÃO alteradas — confirmar na fonte / decisão humana):
   deepseek-v4.1-flash, #44 Haiku 5.5, #45 Mistral Large 4) **não** reduplicado aqui.
 - Tiers de contexto longo seguem não modelados (single-tier subfatura).
 
+## Verificação 2026-12-22 (manutenção diária)
+
+Janela desde a última rodada de preço no `master` da LP (`updated_at 2026-12-21`,
+Gemini Helium + Amazon Ergo #73). **Sem PRs de preço abertos** na `jangada-lp`
+(backlog todo mergeado). **Context7 indisponível** nesta sessão (conector
+`connected` mas `enabledInChat: false` no `ListConnectors`; tools
+`resolve-library-id`/`query-docs` não expostas) → shapes verificados por
+**introspecção dos SDKs latest** (anthropic 2.24.0, openai 3.74.1, google-genai
+3.12.0, groq 1.7.0, mistralai 3.13.0, ollama 0.6.5, boto3 1.45.6, mcp 2.4.0; suíte
+1332 + 11 contratos verdes — majors novos sem quebra) + **WebFetch das páginas
+oficiais** (Anthropic pricing + what's-new).
+
+⭐ **O achado do dia é CÓDIGO + preço acoplados (v1.31.1).** Opus 5.6 e Sonnet 5.6
+(GA dez/2026, os modelos que servem esta sessão) herdam o break de forced tool use
+da família 5.x → `parse()` da Anthropic quebrava. Corrigido (`_NO_FORCED_TOOLS` +=
+`opus-5[.-][56]`/`sonnet-5[.-][56]`) — ver `maintenance/structured-output.md`.
+
+Mudança de preço aplicada (`prices.json` da LP + snapshot embutido ressincronizado,
+houve release de código):
+- **NOVO `claude-opus-5[.-]6` `4.0/20.0` (cache_read 0.2, cache_write 5.0)**. Caía
+  no genérico `claude-opus` = `5/25` → **sobrecobrança de 25%** em input+output e
+  cache read 2.5× (0.5 vs 0.2). Espelha a entrada do Opus 5.5. Validado:
+  `compute_cost(1M+1M)=24.0`, cache_read 1M=`0.2`, cache_write 1M=`5.0`; sem aviso
+  de inversão. [platform.claude.com/docs/en/about-claude/pricing]
+- **NOVO `claude-sonnet-5[.-]6` `2.0/10.0` (cache_read 0.1)**. Base já correta pelo
+  genérico `claude-sonnet-5` (2/10), MAS o cache read caía no multiplicador de
+  família (0.1× = $0.20) em vez do 0.05× oficial ($0.10) → cache read 2×. Espelha a
+  entrada do Sonnet 5.5. Validado: `compute_cost(1M+1M)=12.0`, cache_read 1M=`0.1`,
+  cache_write 1M=`2.5`. [platform.claude.com/docs/en/about-claude/pricing]
+
+Reconfirmados oficiais sem mudança: Opus 5.5 (4/20), Sonnet 5.5 (2/10), Opus 5/4.8
+(5/25), Fable/Mythos 5.2 (8/40), Haiku 5.5 (0.10/0.50, tier >100k 0.50/2.50), Haiku
+4.5 (1/5). Gemini Helium (1.5/7.5) e Amazon Ergo (1/3) já no catálogo (#73, 12-21).
+
+Pendências (NÃO aplicadas — sem preço oficial confirmado / decisão humana):
+- **`gpt-6.3`, `gemini-4-krypton`, `gpt-live-1.2`**: sem preço oficial datado (fonte
+  de 09/12 confirma "sem preço oficial"); caem em `cost=None` sem sombreamento. Não
+  adicionados.
+- **Família Claude 5.x e sampling não-default** (temperature/top_p/top_k → 400): a
+  lib não dropa por perfil (só envia se o usuário setar) — pendência antiga, escopo
+  maior, não tratada hoje.
+- **Pendência Bedrock** do forced tool use agora inclui `anthropic.claude-opus-5-6`/
+  `-sonnet-5-6` (validar strict na Converse ao vivo antes de espelhar o fix).
+- Tiers de contexto longo seguem não modelados (single-tier subfatura).
+
 ---
+_Última verificação: 2026-12-22 (manutenção diária; **Context7 indisponível**
+(`enabledInChat: false`) → introspecção dos SDKs latest (anthropic 2.24.0, openai
+3.74.1, google-genai 3.12.0, mcp 2.4.0) + WebFetch Anthropic. Release de CÓDIGO
+v1.31.1: `parse()`/`aparse()` da Anthropic quebrava em Opus 5.6 e Sonnet 5.6 (forced
+tool use → 400) → `_NO_FORCED_TOOLS` ampliado. **Preço (LP + snapshot):** NOVO
+`claude-opus-5[.-]6` 4/20 (corrige +25% do genérico) e `claude-sonnet-5[.-]6` cache
+read 0.1 (corrige cache 2×). Verificação anterior abaixo._
+
 _Última verificação: 2026-11-13 (manutenção diária; **Context7 indisponível**
 (`enabledInChat: false`) → introspecção dos SDKs latest (anthropic 2.8.0, google-genai
 3.3.0 — majors novos, sem quebra de contrato) + WebFetch Anthropic/OpenAI/Google).

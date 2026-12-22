@@ -97,6 +97,28 @@ validar ao vivo antes. (2) migração p/ structured output **nativo**
 (`messages.parse(output_format=)`, GA) segue como oportunidade — não aplicada
 (auto+strict resolve o break com blast radius mínimo)._
 
+_⚠️ Atualização 2026-12-22 (v1.31.1) — **Opus 5.6 e Sonnet 5.6 herdaram o break**:
+os modelos `claude-opus-5-6` e `claude-sonnet-5-6` (GA dez/2026) rejeitam forced
+tool use (400), como toda a família Claude 5.5+. O what's-new do Opus 5.6 afirma
+explicitamente que ele "accepts the same thinking, effort, and **tool choice
+settings** as Claude Opus 5.5"; o Sonnet 5.6 é a mesma geração e mantém o regime de
+structured outputs (ambos listados em `supportedModels` de strict tool use). O regex
+`_NO_FORCED_TOOLS` cobria só `opus-5[.-]5`/`sonnet-5[.-]5` → `parse()`/`aparse()`
+estourava 400 nos 5.6. Ampliado para `opus-5[.-][56]`/`sonnet-5[.-][56]`; mesmo
+caminho auto+strict dos 5.5. **Context7 indisponível** nesta sessão (conector
+`connected` mas `enabledInChat: false`) → shape do SDK verificado por introspecção
+(anthropic 2.24.0) + suíte completa; comportamento do modelo confirmado por WebFetch
+das páginas oficiais. Testes: `test_anthropic_parse_opus56_usa_auto_e_strict` e
+`...sonnet56...` (+ async e o UnsupportedError do complete no Opus 5.6). Preço:
+Opus 5.6 = 4/20 (caía no genérico `claude-opus` 5/25 → sobrecobrança de 25%) e
+cache dos 5.6 (read 0.05x) corrigidos em entradas próprias no `prices.json` da LP
+(PR de preço separado). Fontes:
+platform.claude.com/docs/en/models/opus-5-6/whats-new-opus-5-6,
+.../sonnet-5-6/whats-new-sonnet-5-6,
+.../agents-and-tools/tool-use/strict-tool-use. Pendência Bedrock segue idêntica
+(agora `anthropic.claude-opus-5-6`/`-sonnet-5-6` também). Nota lateral da família
+(temperature/top_p/top_k não-default → 400) segue não aplicada (decisão humana)._
+
 _⚠️ Atualização 2026-11-13 (publicada na v1.14.4) — **Fable 5.2 e Mythos 5.2 herdaram o break**:
 os modelos `claude-fable-5-2` e `claude-mythos-5-2` (GA 2026-11-09) rejeitam forced
 tool use (400 `invalid_request_error`), como toda a família Claude 5.x. O regex
