@@ -375,6 +375,62 @@ async def test_anthropic_aparse_sonnet55_usa_auto_e_strict():
     assert kw["tools"][0]["strict"] is True
 
 
+def test_anthropic_parse_opus56_usa_auto_e_strict():
+    # Opus 5.6 (GA 2026-12) herda o break: o what's-new afirma que ele "accepts the
+    # same thinking, effort, and tool choice settings as Claude Opus 5.5" → forced
+    # tool use dá 400. parse cai para auto + strict. Fonte:
+    # platform.claude.com/docs/en/models/opus-5-6/whats-new-opus-5-6.
+    prov = AnthropicProvider(model="claude-opus-5-6")
+    blocks = [_Obj(type="tool_use", input={"nome": "Ivo"})]
+    prov._client, m = _anthropic_client(_anthropic_resp(blocks))
+    comp = prov.parse(MSGS, P)
+    assert comp.parsed == P(nome="Ivo")
+    kw = m.calls[-1]
+    assert kw["tool_choice"] == {"type": "auto"}       # NÃO force (evita 400)
+    assert kw["tools"][0]["strict"] is True             # strict tool use
+    assert kw["tools"][0]["input_schema"]["additionalProperties"] is False
+
+
+async def test_anthropic_aparse_opus56_usa_auto_e_strict():
+    # paridade async do caminho auto+strict no Opus 5.6.
+    prov = AnthropicProvider(model="claude-opus-5-6")
+    blocks = [_Obj(type="tool_use", input={"nome": "Joa"})]
+    prov._aclient, m = _anthropic_aclient(_anthropic_resp(blocks))
+    comp = await prov.aparse(MSGS, P)
+    assert comp.parsed == P(nome="Joa")
+    kw = m.calls[-1]
+    assert kw["tool_choice"] == {"type": "auto"}
+    assert kw["tools"][0]["strict"] is True
+
+
+def test_anthropic_parse_sonnet56_usa_auto_e_strict():
+    # Sonnet 5.6 (GA 2026-12) é a mesma geração do 5.5 e mantém o regime de
+    # structured outputs (strict tool use em supportedModels) → forced tool use dá
+    # 400. parse cai para auto + strict. Fonte:
+    # platform.claude.com/docs/en/models/sonnet-5-6/whats-new-sonnet-5-6.
+    prov = AnthropicProvider(model="claude-sonnet-5-6")
+    blocks = [_Obj(type="tool_use", input={"nome": "Lia"})]
+    prov._client, m = _anthropic_client(_anthropic_resp(blocks))
+    comp = prov.parse(MSGS, P)
+    assert comp.parsed == P(nome="Lia")
+    kw = m.calls[-1]
+    assert kw["tool_choice"] == {"type": "auto"}
+    assert kw["tools"][0]["strict"] is True
+    assert kw["tools"][0]["input_schema"]["additionalProperties"] is False
+
+
+async def test_anthropic_aparse_sonnet56_usa_auto_e_strict():
+    # paridade async do caminho auto+strict no Sonnet 5.6.
+    prov = AnthropicProvider(model="claude-sonnet-5-6")
+    blocks = [_Obj(type="tool_use", input={"nome": "Mia"})]
+    prov._aclient, m = _anthropic_aclient(_anthropic_resp(blocks))
+    comp = await prov.aparse(MSGS, P)
+    assert comp.parsed == P(nome="Mia")
+    kw = m.calls[-1]
+    assert kw["tool_choice"] == {"type": "auto"}
+    assert kw["tools"][0]["strict"] is True
+
+
 def _tool_clima(cidade: str) -> str:
     """Consulta o clima de uma cidade."""
     return cidade
@@ -395,6 +451,15 @@ def test_anthropic_complete_tool_choice_auto_opus55_ok():
     prov._client, m = _anthropic_client(_anthropic_resp([_Obj(type="text", text="x")]))
     prov.complete(MSGS, tools=[_tool_clima], tool_choice="auto")
     assert m.calls[-1]["tool_choice"] == {"type": "auto"}
+
+
+def test_anthropic_complete_forced_tool_choice_opus56_levanta():
+    # complete com tool_choice forçado no Opus 5.6 falha alto e claro (não 400 cru).
+    from jangada_ai.errors import UnsupportedError
+    prov = AnthropicProvider(model="claude-opus-5-6")
+    prov._client, _ = _anthropic_client(_anthropic_resp([_Obj(type="text", text="x")]))
+    with pytest.raises(UnsupportedError):
+        prov.complete(MSGS, tools=[_tool_clima], tool_choice="required")
 
 
 def test_anthropic_complete_forced_tool_choice_sonnet55_levanta():
