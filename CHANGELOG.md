@@ -8,6 +8,22 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.31.2] - 2026-12-28
+
+### Corrigido
+- **Profile de thinking do Gemini cobre o `gemini-helium`** (GA 2026-12-18): o
+  Helium é da geração Gemini 4 e usa `thinking_level` (como argon/carbon/neon/
+  hydrogen), mas o ID não traz o prefixo de versão (`gemini-helium`, não
+  `gemini-4-helium`), então escapava do regex `gemini-(?:[3-9]|[1-9]\d)` e o
+  `thinking_budget` cru vazava para a API (400) em vez de ser convertido para
+  `thinking_level`. O regex agora casa também os codinomes de elemento sem
+  prefixo de versão. Mesma classe do fix do Gemini 4 Argon (v1.9.4) e do
+  gpt-6-sol. Fonte: ai.google.dev/gemini-api/docs/thinking.
+
+> Nota de ordenação: a v1.31.1 está reservada pelo PR aberto #160 (fix do
+> `parse()` da Anthropic em Opus 5.6 / Sonnet 5.6). Mergeie #160 antes deste, ou
+> reconcilie a numeração na ordem de merge.
+
 ## [1.31.0] - 2026-12-21
 
 ### Adicionado

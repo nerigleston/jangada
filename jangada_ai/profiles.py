@@ -154,17 +154,20 @@ register_profile(
     ),
 )
 
-# Gemini 3.x em diante (inclui 3.5 e o Gemini 4 Argon, GA 2026-10-13): sampling
-# ignorado/rejeitado + thinking_level (thinking_budget retorna 400). A regex
-# abrange gemini-3..9 e majors de dois dígitos — mesma lição do gpt-5+ acima: um
-# major novo da MESMA família (Gemini 4) não pode escapar do profile e cair em
-# `thinking_budget` cru (400) nem receber sampling que a API ignora/recusa.
-# Fontes: ai.google.dev/gemini-api/docs/thinking (thinking_level LOW/MEDIUM/HIGH;
-# thinking_budget e level="MINIMAL" dão 400) e .../docs/latest-model (temperature/
-# top_p/top_k ignorados no gemini-4-argon).
+# Gemini 3.x em diante (inclui 3.5, o Gemini 4 Argon GA 2026-10-13 e o
+# Gemini Helium GA 2026-12-18): sampling ignorado/rejeitado + thinking_level
+# (thinking_budget retorna 400). A regex abrange gemini-3..9, majors de dois
+# dígitos E os codinomes de elemento SEM prefixo de versão (hoje `gemini-helium`,
+# que é da geração Gemini 4 mas não traz o "4-" como argon/carbon/neon/hydrogen).
+# Mesma lição do gpt-5+ e do gemini-4-argon: um modelo da MESMA família não pode
+# escapar do profile e cair em `thinking_budget` cru (400) nem receber sampling
+# que a API ignora/recusa. Codinome de elemento prefix-less novo → adicionar aqui.
+# Fontes: ai.google.dev/gemini-api/docs/thinking (gemini-helium usa thinking_level
+# minimal/low/medium/high/xhigh, thinking on por default; gemini-3.x/4 rejeitam
+# thinking_budget) e .../docs/latest-model (sampling ignorado no Gemini 4).
 register_profile(
     "gemini",
-    r"gemini-(?:[3-9]|[1-9]\d)(?!\d)",
+    r"gemini-(?:(?:[3-9]|[1-9]\d)(?!\d)|helium)",
     Profile(
         drop=("temperature", "top_p", "top_k", "candidate_count"),
         transform=_gemini3_thinking,
