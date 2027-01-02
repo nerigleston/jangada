@@ -585,6 +585,30 @@ def test_profile_gemini4_argon_herda_regra_do_3x():
     assert out3["thinking_level"] == "MEDIUM"
 
 
+def test_profile_gemini_helium_herda_regra_do_4():
+    """Gemini Helium (GA 2026-12-18) é da geração Gemini 4 e usa o MESMO contrato:
+    thinking_level (thinking_budget dá 400) + sampling ignorado. O ID NÃO traz o
+    prefixo de versão ("gemini-helium", não "gemini-4-helium"), então o regex
+    gemini-3+ precisa pegá-lo explicitamente (senão `thinking_budget` cru vaza e
+    estoura 400 — mesma classe do gemini-4-argon/gpt-6-sol).
+    Fonte: ai.google.dev/gemini-api/docs/thinking."""
+    from jangada_ai.profiles import apply_profile
+    out, warnings = apply_profile(
+        "gemini", "gemini-helium", {"thinking_budget": 8192, "temperature": 0.7, "top_p": 0.9}
+    )
+    assert out["thinking_level"] == "HIGH"  # helium não é flash -> sobe p/ HIGH
+    assert "thinking_budget" not in out
+    assert "temperature" not in out
+    assert "top_p" not in out
+    assert warnings
+    # budget baixo -> LOW
+    out2, _ = apply_profile("gemini", "gemini-helium", {"thinking_budget": 0})
+    assert out2["thinking_level"] == "LOW"
+    # thinking_level explícito passa intacto
+    out3, _ = apply_profile("gemini", "gemini-helium", {"thinking_level": "MEDIUM"})
+    assert out3["thinking_level"] == "MEDIUM"
+
+
 def test_profile_gemini25_nao_e_capturado_pela_regra_3mais():
     """A regex gemini-3+ NÃO pode capturar o 2.5 (que segue thinking_budget nativo)."""
     from jangada_ai.profiles import apply_profile

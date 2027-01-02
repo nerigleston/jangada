@@ -90,7 +90,22 @@ Roda **depois** do `_translate` de cada adapter (canônico → nativo → profil
 empacotamento em ThinkingConfig).
 
 ---
-_Última verificação: 2026-10-15 (manutenção diária; **Context7 indisponível** na
+_Última verificação: 2026-12-28 (manutenção diária; **Context7 indisponível** →
+shapes por introspecção dos SDKs latest instalados (anthropic 2.25.0, openai 3.76.1,
+google-genai 3.12.0, groq 1.7.0, mistralai 3.14.0, mcp 2.4.1; suíte completa +
+`test_sdk_contracts` verdes) + WebFetch das páginas oficiais Google (pricing + thinking).
+**Alterado (v1.31.2):** o regex de thinking do Gemini (`gemini-(?:[3-9]|[1-9]\d)`)
+foi ampliado para cobrir também os **codinomes de elemento SEM prefixo de versão** —
+hoje o **`gemini-helium`** (GA 2026-12-18), que é geração Gemini 4 e usa `thinking_level`
+(argon/carbon/neon/hydrogen já casavam pelo "4-"), mas escapava por não ter dígito após
+`gemini-`. Sem o fix, `thinking_budget` cru vazava e estourava 400 — mesma classe do
+gemini-4-argon (v1.9.4) e do gpt-6-sol. Confirmado na fonte oficial que o helium usa
+`thinking_level` (minimal/low/medium/high/xhigh, thinking on por default):
+ai.google.dev/gemini-api/docs/thinking. Teste:
+`test_adapters.py::test_profile_gemini_helium_herda_regra_do_4`. Reverifique na próxima
+manutenção — ver CLAUDE.md._
+
+_Verificação anterior: 2026-10-15 (manutenção diária; **Context7 indisponível** na
 sessão → shapes por introspecção dos SDKs latest instalados + WebFetch das páginas
 oficiais Google). **Alterado (v1.9.4):** a regra de thinking do Gemini foi ampliada
 de `gemini-3` para `gemini-(?:[3-9]|[1-9]\d)` para incluir o **Gemini 4 Argon**
