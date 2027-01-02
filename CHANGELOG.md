@@ -8,6 +8,20 @@ e o projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/)
 
 ## [Unreleased]
 
+## [1.31.1] - 2026-12-22
+
+### Corrigido
+- **`parse()`/`aparse()` da Anthropic em Opus 5.6 e Sonnet 5.6**: esses modelos
+  (GA 2026-12) herdam o breaking change da família Claude 5.x — `tool_choice` do
+  tipo `tool`/`any` (forced tool use) retorna 400. O `parse` força a tool `extract`,
+  então quebrava nesses modelos. O regex `_NO_FORCED_TOOLS` foi ampliado para
+  `opus-5[.-][56]`/`sonnet-5[.-][56]`, caindo no caminho `tool_choice="auto"` +
+  strict tool use (a migração recomendada), como já acontece em Opus/Sonnet 5.5 e
+  Fable/Mythos 5.1/5.2. O what's-new do Opus 5.6 afirma que ele aceita "the same
+  thinking, effort, and tool choice settings as Claude Opus 5.5". Fontes:
+  platform.claude.com/docs/en/models/opus-5-6/whats-new-opus-5-6,
+  .../sonnet-5-6/whats-new-sonnet-5-6.
+
 ## [1.31.0] - 2026-12-21
 
 ### Adicionado
